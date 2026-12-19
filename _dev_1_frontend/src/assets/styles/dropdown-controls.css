@@ -1,0 +1,6 @@
+/* 单选入口与后续多选列表之间的分隔线。 */
+.dropdown-exclusive-divider {
+  height: 1px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--border-color) 72%, transparent);
+}

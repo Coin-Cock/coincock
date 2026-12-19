@@ -1,0 +1,50 @@
+name: Ubuntu installer
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 检出触发构建的源码
+        shell: bash
+        env:
+          WORKFLOW_TOKEN: ${{ github.token }}
+        run: |
+          credential=$(printf 'x-access-token:%s' "$WORKFLOW_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$credential"
+          export FETCH_AUTH_HEADER="Authorization: Basic $credential"
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git --config-env=http.extraHeader=FETCH_AUTH_HEADER fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Package installer
+        run: |
+          for language in zh en; do
+            installer="coincock-install-$language.sh"
+            python3 _deploy/build_bundle.py --language "$language" "$installer"
+            sha256sum "$installer" > "$installer.sha256"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coincock-ubuntu-installer
+          path: |
+            coincock-install-zh.sh
+            coincock-install-zh.sh.sha256
+            coincock-install-en.sh
+            coincock-install-en.sh.sha256
+            _deploy/connect-vps.ps1
+      - name: Attach installer to published release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COINCOCK_RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$COINCOCK_RELEASE_TAG" coincock-install-{zh,en}.sh{,.sha256} _deploy/connect-vps.ps1

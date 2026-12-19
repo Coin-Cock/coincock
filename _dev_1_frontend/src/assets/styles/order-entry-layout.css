@@ -1,0 +1,212 @@
+/* 按表单作用域引用，避免影响卡片和共享控件内部布局。 */
+.form-row {
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.form-row > .form-item-group {
+  margin-bottom: 0;
+}
+
+.form-row.order-entry-aligned-row {
+  display: var(--order-entry-row-display, grid);
+}
+
+.form-row.order-entry-aligned-row,
+.order-entry-field-row {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  align-items: stretch;
+  row-gap: 0;
+}
+
+.order-entry-field-row {
+  display: grid;
+  grid-template-rows: auto auto;
+}
+
+/* 只共享行高。每组填满外层分配的列宽，内部字段不能反过来决定列宽。 */
+.order-entry-aligned-row > .form-item-group,
+.order-entry-field-row > .order-entry-field,
+.order-entry-aligned-fields > .order-entry-field {
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.order-entry-aligned-row > .form-item-group:not(.order-entry-aligned-fields),
+.order-entry-field-row > .order-entry-field,
+.order-entry-aligned-fields > .order-entry-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.order-entry-aligned-fields {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  row-gap: 0;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.order-entry-aligned-row > .form-item-group > .order-entry-row-content {
+  grid-row: 1 / -1;
+}
+
+.order-entry-aligned-row > .form-item-group > .order-entry-row-control,
+.order-entry-field > .order-entry-row-control {
+  grid-row: 2;
+}
+
+.order-entry-aligned-row > .form-item-group > .order-entry-picker-wrapper {
+  display: contents;
+}
+
+.order-entry-aligned-row > .form-item-group :deep(.order-entry-aligned-picker) {
+  display: grid;
+  grid-row: span 2;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  align-items: start;
+  align-self: stretch;
+}
+
+.order-entry-label-slot {
+  display: flex;
+}
+
+.form-row.relative-row {
+  padding: 0;
+  margin-left: 0;
+  width: 100%;
+}
+
+.form-row.relative-row > .dashed-outline {
+  inset: -8px;
+}
+
+.form-row :deep(.pm-identifier-picker__label-row),
+.form-item-group > label,
+.form-item-group .order-entry-amount-label,
+.sub-item-col > label,
+.sub-setting > label,
+.sub-group > label,
+.twap-row-two-left__item > label,
+.twbp-row-two-left__item > label,
+.order-entry-field > label,
+.order-entry-field > .label-row,
+.order-entry-row-label,
+.form-item-group .label-row,
+.form-item-group .label-row-check,
+.form-item-group .amount-label-row,
+.form-item-group .flip-amount-slider-row,
+.form-item-group .order-entry-label-slot,
+.form-item-group .split-labels-row,
+.form-item-group .callback-labels-row,
+.form-item-group .order-mode-label-row,
+.form-item-group .top-row-dynamic,
+.form-item-group > .slider-row-full {
+  height: auto;
+  min-height: 18px;
+  line-height: 18px;
+  margin-top: 0;
+  margin-bottom: 4px;
+  align-items: end;
+}
+
+.order-entry-aligned-row > .form-item-group > :is(label, .label-row, .label-row-check,
+  .amount-label-row, .flip-amount-slider-row, .split-labels-row, .callback-labels-row,
+  .order-mode-label-row, .top-row-dynamic, .slider-row-full, .binance-slider-wrapper),
+.order-entry-field > :is(label, .label-row),
+.order-entry-aligned-row > .form-item-group :deep(.order-entry-row-label),
+.order-entry-aligned-row :deep(.order-entry-aligned-picker > .pm-identifier-picker__label-row) {
+  align-self: end;
+}
+
+.form-item-group > label,
+.form-item-group .order-entry-amount-label,
+.order-entry-field > label,
+label.order-entry-row-label,
+.sub-item-col > label,
+.sub-setting > label,
+.sub-group > label,
+.twap-row-two-left__item > label,
+.twbp-row-two-left__item > label,
+.order-entry-field > .label-row label,
+.order-entry-row-label label,
+.form-item-group .label-row label,
+.form-item-group .label-row-check label,
+.form-item-group .amount-label-row label,
+.form-item-group .top-row-dynamic > label,
+.form-item-group .split-labels-row label,
+.form-item-group .callback-labels-row label,
+.form-item-group .order-mode-label-row label {
+  line-height: 18px;
+  margin-top: 0;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.form-item-group :is(.label-row, .label-row-check, .amount-label-row, .top-row-dynamic,
+  .split-labels-row, .callback-labels-row, .order-mode-label-row) label,
+.order-entry-field > .label-row label,
+.order-entry-row-label label {
+  margin-bottom: 0;
+}
+
+.form-row :deep(.pm-identifier-picker__label) {
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.form-item-group .label-row > :deep(.refresh-btn:not(.refresh-btn--inline)) {
+  top: auto;
+  bottom: 2px;
+  height: auto;
+}
+
+.form-item-group :is(.label-row, .label-row-check, .order-mode-label-row)
+  > :deep(:is(.info-icon-wrapper, .floating-tooltip-trigger:has(> .info-icon-wrapper))),
+.form-item-group .label-row > :deep(.refresh-btn--inline) {
+  margin-bottom: 2px;
+}
+
+/* 滑块替代标签时，标签与控件的间距只由外层占位负责。 */
+.form-item-group .top-row-dynamic > .slider-row-full {
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+}
+
+.form-item-group .top-row-dynamic > .split-labels-row {
+  width: 100%;
+  margin: 0;
+}
+
+.form-item-group .binance-slider-wrapper {
+  height: 100%;
+  margin: 0;
+}
+
+.form-item-group > .binance-slider-wrapper {
+  height: 18px;
+  margin-bottom: 4px;
+}
+
+.form-row :deep(.guarded-action-button > .action-btn:not(.attached-btn)) {
+  margin-top: 0;
+  height: 40px;
+}
+
+.form-row :deep(.guarded-action-button > .attached-btn) {
+  height: 28px;
+}

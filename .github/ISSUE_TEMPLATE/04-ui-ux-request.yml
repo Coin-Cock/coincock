@@ -1,0 +1,25 @@
+name: UI/UX improvement / UI/UX 体验需求
+description: Improve the clarity or usability of a working feature. / 现有功能可用，希望界面更清楚、操作更方便。
+title: "[UI/UX Improvement] "
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Page or control / 涉及的页面或控件
+      description: Name the page and where to find the control. / 写明页面与具体入口。
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: Current difficulty / 当前使用中遇到的不便
+      description: Give an example of a step that is hard to find, understand, or complete. / 举例说明哪一步难找、难懂或操作繁琐。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested improvement / 希望如何改善
+      description: Describe the experience you want. Redacted mockups are welcome. / 描述期望的体验。可附脱敏示意图。
+    validations:
+      required: true

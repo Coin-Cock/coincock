@@ -1,0 +1,2 @@
+class SpotBitgetExecutionMixin:
+    pass

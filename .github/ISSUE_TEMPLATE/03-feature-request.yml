@@ -1,0 +1,23 @@
+name: Feature request / 新功能需求
+description: Request a capability CoinCock does not currently offer. / 希望 CoinCock 能完成一项目前做不到的操作。
+title: "[Feature Request] "
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use case / 使用场景
+      description: What are you trying to do, and where do you get stuck? / 您要完成什么？现有功能卡在哪一步？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Requested capability / 希望新增的功能
+      description: Describe the most important action and its expected result. / 描述最重要的操作与预期结果。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround / 当前替代办法
+      description: If you have one, describe how you handle this today. / 如果有，说明您目前如何处理。

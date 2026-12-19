@@ -1,0 +1,5 @@
+.task-order-table { overflow-x: auto; padding-top: 4px; }
+table { width: 100%; border-collapse: collapse; font-size: inherit; }
+th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+th { padding-top: 2px; padding-bottom: 4px; }
+td { color: var(--text-primary); }

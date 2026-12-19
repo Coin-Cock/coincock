@@ -1,0 +1,43 @@
+/* 与状态抽屉共用展开条件、时长和缓动，限定为当前卡片的直属头部。 */
+.trading-card-header > .trading-card-header-actions > :is(button:not(.icon-btn), .start-btn-wrapper) {
+  interpolate-size: allow-keywords;
+  width: max-content;
+  min-width: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    width 0.14s ease,
+    padding-inline 0.14s ease,
+    border-inline-width 0.14s ease,
+    margin-left 0.14s ease,
+    margin-right 0.14s ease,
+    opacity 0.14s ease,
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    visibility 0s;
+}
+
+.trading-card-header:has(> :is(.left, .ph-left) > .status-action-group:is(:hover, :focus-within))
+  > .trading-card-header-actions > :is(button:not(.icon-btn), .start-btn-wrapper) {
+  width: 0;
+  padding-inline: 0;
+  border-inline-width: 0;
+  margin-left: 0;
+  margin-right: calc(-1 * var(--trading-card-header-action-gap));
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    width 0.14s ease,
+    padding-inline 0.14s ease,
+    border-inline-width 0.14s ease,
+    margin-left 0.14s ease,
+    margin-right 0.14s ease,
+    opacity 0.14s ease,
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    visibility 0s 0.14s;
+}

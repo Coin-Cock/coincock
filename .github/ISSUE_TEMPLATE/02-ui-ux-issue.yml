@@ -1,0 +1,25 @@
+name: UI/UX issue / UI/UX 问题
+description: An existing interface is broken or behaves unexpectedly. / 已有界面显示异常，或交互不能按预期操作。
+title: "[UI/UX Issue] "
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Page and environment / 页面与环境
+      description: Include the page, version, and OS. Add theme, language, or window size if relevant. / 写明页面、CoinCock 版本、操作系统。主题、语言或窗口大小相关时也请注明。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Where did you start, and what did you click? / 从哪个页面开始，点击了什么？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior / 预期效果与实际效果
+      description: Describe the difference. Redacted screenshots or recordings are welcome. / 说明差异。可附已遮盖隐私信息的截图或录屏。
+    validations:
+      required: true

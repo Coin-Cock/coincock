@@ -1,0 +1,989 @@
+.discord-monitor-task-config {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(300px, 1.1fr);
+  gap: 18px;
+}
+
+.discord-monitor-task-config__controls {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.discord-monitor-task-config__form,
+.discord-monitor-task-config__tasks {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--bg-card);
+}
+
+.discord-monitor-task-config__grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.discord-monitor-task-config label,
+.discord-monitor-task-config__grid label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.discord-monitor-task-config input,
+.discord-monitor-task-config select,
+.discord-monitor-task-config textarea {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.discord-monitor-task-config textarea {
+  resize: vertical;
+}
+
+.discord-monitor-task-config__keywords {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.discord-monitor-task-config__toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 14px;
+}
+
+.discord-monitor-task-config__toggles label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.discord-monitor-task-config__toggles input[type='text'] {
+  width: 72px;
+}
+
+.discord-monitor-task-config__create {
+  min-height: 27px;
+  margin-top: 14px;
+  padding: 4px 9px;
+  border: 1px solid #5865f2;
+  border-radius: 5px;
+  background: var(--bg-card);
+  color: #8f9bff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.discord-monitor-task-config__create:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.discord-monitor-task-config__tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.discord-monitor-task-config__groups-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.discord-monitor-task-config__groups-toolbar h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.discord-monitor-task-config__add-group-pill {
+  min-height: 26px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.discord-monitor-task-config__add-group-pill:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+
+.discord-monitor-task-config__state {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.discord-monitor-task-config__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.discord-monitor-task-config__group {
+  position: relative;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.discord-monitor-task-config__group::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  opacity: 0;
+  background: var(--drag-drop-indicator-color);
+  box-shadow: var(--drag-drop-indicator-shadow);
+}
+
+.discord-monitor-task-config__group.has-drop-before::after {
+  top: -6px;
+  opacity: 1;
+}
+
+.discord-monitor-task-config__group.has-drop-after::after {
+  bottom: -6px;
+  opacity: 1;
+}
+
+.discord-monitor-task-config__group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 0;
+}
+
+.discord-monitor-task-config__group-leading {
+  display: grid;
+  grid-template-rows: 10px 10px;
+  flex: 0 0 10px;
+  width: 10px;
+  height: 24px;
+  gap: 4px;
+}
+
+.discord-monitor-task-config__group-leading-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 10px;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 2px !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  cursor: pointer;
+}
+
+.discord-monitor-task-config__group-leading-btn:hover:not(:disabled) {
+  color: var(--accent-gold) !important;
+  background: transparent !important;
+}
+
+.discord-monitor-task-config__handle {
+  display: grid;
+  grid-template-columns: repeat(2, 2px);
+  grid-template-rows: repeat(2, 2px);
+  place-content: center;
+  place-items: center;
+  gap: 2px;
+  cursor: grab;
+  transform: translateY(1px);
+}
+
+.discord-monitor-task-config__handle span {
+  display: block;
+  width: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.discord-monitor-task-config__fold svg {
+  width: 8px;
+  height: 8px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s ease;
+}
+
+.discord-monitor-task-config__fold.collapsed svg {
+  transform: rotate(-90deg);
+}
+
+.discord-monitor-task-config__default {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  min-height: 22px !important;
+  padding: 0 !important;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 8px !important;
+  background: var(--bg-input) !important;
+}
+
+.discord-monitor-task-config__default.active {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath fill='none' stroke='%2322c55e' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.8' d='M3.2 9.3 7.2 13.2 14.8 4.9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 14px 14px !important;
+}
+
+.discord-monitor-task-config__group-title {
+  flex: 1;
+  min-width: 0;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-primary);
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  line-height: 1.2;
+  text-align: left;
+  cursor: text !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discord-monitor-task-config__group-input {
+  flex: 1;
+  height: 28px !important;
+  min-width: 0;
+  padding: 0 8px !important;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 6px !important;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 20px !important;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.discord-monitor-task-config__mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  cursor: pointer;
+}
+
+.discord-monitor-task-config__mini:disabled,
+.discord-monitor-task-config__mini.is-disabled {
+  color: color-mix(in srgb, var(--text-secondary) 45%, transparent) !important;
+  cursor: not-allowed;
+}
+
+.discord-monitor-task-config__mini:hover:not(:disabled):not(.is-disabled) {
+  color: var(--accent-gold) !important;
+  background: transparent !important;
+}
+
+.discord-monitor-task-config__confirm-group-btn {
+  color: var(--accent-green) !important;
+}
+
+.discord-monitor-task-config__delete-group-btn:hover:not(:disabled):not(.is-disabled) {
+  color: var(--accent-red) !important;
+}
+
+.discord-monitor-task-config__confirm-group-btn svg,
+.discord-monitor-task-config__delete-group-btn svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  fill: none;
+}
+
+.discord-monitor-task-config__confirm-group-btn path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.discord-monitor-task-config__task-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 0 0;
+}
+
+.discord-monitor-task-config__task-list.is-empty-drop-target {
+  position: relative;
+  min-height: 14px;
+}
+
+.discord-monitor-task-config__task-list.is-empty-drop-target::before {
+  content: '';
+  display: block;
+  height: 2px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.discord-monitor-task-config__task-list.is-empty-drop-target-active::before {
+  background: var(--drag-drop-indicator-color);
+  box-shadow: var(--drag-drop-indicator-shadow);
+}
+
+.discord-monitor-task-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-card);
+  overflow: visible;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+
+.discord-monitor-task-card.is-disabled {
+  opacity: 0.66;
+}
+
+.discord-monitor-task-card.is-dragging {
+  opacity: 0.42;
+}
+
+.discord-monitor-task-card.is-focused {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-gold) 38%, transparent);
+}
+
+.discord-monitor-task-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 999px;
+  opacity: 0;
+  background: var(--drag-drop-indicator-color);
+  box-shadow: var(--drag-drop-indicator-shadow);
+}
+
+.discord-monitor-task-card.has-drop-before::after {
+  top: -6px;
+  opacity: 1;
+}
+
+.discord-monitor-task-card.has-drop-after::after {
+  bottom: -6px;
+  opacity: 1;
+}
+
+.discord-monitor-task-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 8px 5px 5px;
+  border-bottom: 1px solid var(--border-color);
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+  background: var(--bg-header);
+  cursor: pointer;
+  user-select: none;
+}
+
+.discord-monitor-task-card.is-collapsed .discord-monitor-task-card-header {
+  border-bottom-color: transparent;
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+}
+
+.discord-monitor-task-card-header__left,
+.discord-monitor-task-card-header__right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.discord-monitor-task-card-header__left {
+  gap: 4.5px;
+}
+
+.discord-monitor-task-card-header__right {
+  gap: 4px;
+  margin-left: auto;
+}
+
+.discord-monitor-task-card-header button {
+  min-height: 0 !important;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.discord-monitor-task-card-header__logo {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
+  opacity: 0.96;
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(214, 220, 228, 0.94) 24%,
+      rgba(168, 176, 187, 0.9) 52%,
+      rgba(116, 124, 136, 0.86) 76%,
+      rgba(228, 233, 240, 0.9) 100%
+    );
+  -webkit-mask-image: var(--discord-monitor-task-logo-mask);
+  mask-image: var(--discord-monitor-task-logo-mask);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: 88% auto;
+  mask-size: 88% auto;
+  filter:
+    drop-shadow(0 0 0.55px rgba(255, 255, 255, 0.55))
+    drop-shadow(0 1px 1px rgba(0, 0, 0, 0.58))
+    drop-shadow(0 0 8px rgba(255, 255, 255, 0.08));
+}
+
+.discord-monitor-task-card-header__drag-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5px;
+  height: 20px;
+  margin-left: -5px;
+  padding: 0 0 0 5px !important;
+  border: none !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: var(--text-tertiary) !important;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.discord-monitor-task-card-header__drag-zone:active {
+  cursor: grabbing;
+}
+
+.discord-monitor-task-card-header__drag {
+  display: grid;
+  grid-template-columns: repeat(2, 4px);
+  grid-template-rows: repeat(2, 4px);
+  place-content: center;
+  place-items: center;
+  gap: 3px;
+  width: 20px;
+  height: 20px;
+}
+
+.discord-monitor-task-card-header__drag span {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.discord-monitor-task-card-header__icon-btn {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--text-tertiary) !important;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.discord-monitor-task-card-header__icon-btn svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.discord-monitor-task-card-header__icon-btn:hover {
+  color: var(--text-primary) !important;
+  transform: scale(1.1);
+}
+
+.discord-monitor-task-card-header__gear {
+  width: 16px;
+  height: 16px;
+  margin-left: -2px;
+}
+
+.discord-monitor-task-card-header__gear:hover {
+  color: var(--accent-gold) !important;
+  transform: rotate(30deg);
+}
+
+.discord-monitor-task-card-header__type-tag {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: var(--bg-segment);
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.discord-monitor-task-card-header__status-tag {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.discord-monitor-task-card-header__status-tag.running {
+  background: var(--accent-green);
+  color: #fff;
+}
+
+.discord-monitor-task-card-header__status-tag.paused {
+  background: var(--status-paused-bg);
+  color: var(--status-paused-color);
+}
+
+.discord-monitor-task-card-header__status-tag.pending {
+  background: #455a64;
+  color: #fff;
+}
+
+.discord-monitor-task-card-header__status-tag.loading {
+  background: #607d8b;
+  color: #fff;
+  animation: pulse-opacity 1.5s infinite;
+}
+
+.discord-monitor-task-card-header__alias-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 3.5px;
+}
+
+.discord-monitor-task-card-header__alias-btn,
+.discord-monitor-task-card-header__copy-btn {
+  position: relative;
+  width: 13px;
+  height: 13px;
+}
+
+.discord-monitor-task-card-header__alias-btn::after,
+.discord-monitor-task-card-header__copy-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.discord-monitor-task-card-header__alias-btn svg,
+.discord-monitor-task-card-header__copy-btn svg {
+  width: 11px;
+  height: 11px;
+}
+
+.discord-monitor-task-card-header__copy-btn {
+  margin-left: 1px;
+}
+
+.discord-monitor-task-card-header__alias-popup {
+  position: absolute;
+  top: 130%;
+  left: 50%;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background-color: #2b3139;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  transform: translateX(-50%);
+}
+
+.discord-monitor-task-card-header__alias-popup::after {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-left: -5px;
+  border-width: 5px;
+  border-style: solid;
+  border-color: transparent transparent #2b3139 transparent;
+}
+
+.discord-monitor-task-card-header__alias-input {
+  width: 150px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 2px 6px !important;
+  border: 1px solid #474d57 !important;
+  border-radius: 2px !important;
+  outline: none;
+  background-color: #1e2329 !important;
+  color: var(--text-primary) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  line-height: normal !important;
+}
+
+.discord-monitor-task-card-header__alias-input:focus {
+  border-color: var(--accent-gold) !important;
+}
+
+.discord-monitor-task-card-header__alias-confirm {
+  min-width: 24px;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 2px 4px !important;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 2px !important;
+  background-color: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 10px;
+  font-weight: 400 !important;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.discord-monitor-task-card-header__alias-confirm:hover {
+  border-color: var(--accent-gold) !important;
+  color: var(--accent-gold) !important;
+}
+
+.discord-monitor-task-card-header__identity {
+  display: inline-flex;
+  align-items: center;
+  max-width: 180px;
+  margin-right: 6px;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.discord-monitor-task-card-header__identity.is-alias {
+  padding: 1px 6px !important;
+  border-radius: 4px !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: var(--text-primary) !important;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.discord-monitor-task-card-header__identity.is-id {
+  color: var(--text-tertiary) !important;
+  font-family: monospace;
+  font-size: 12px;
+  font-weight: 400 !important;
+}
+
+.discord-monitor-task-card-header__identity.fake-identity-text.is-alias,
+.discord-monitor-task-card-header__identity.fake-identity-text.is-id {
+  color: var(--accent-gold) !important;
+  cursor: default;
+}
+
+.discord-monitor-task-card-header__identity:active {
+  transform: translateY(1px);
+}
+
+.discord-monitor-task-card-header__action {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px !important;
+  border: 1px solid currentColor !important;
+  border-radius: 4px !important;
+  background: none !important;
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.discord-monitor-task-card-header__action.is-pause {
+  color: #3390ec !important;
+}
+
+.discord-monitor-task-card-header__action.is-pause:hover {
+  border-color: #3390ec !important;
+  background: #3390ec !important;
+  color: #fff !important;
+}
+
+.discord-monitor-task-card-header__action.is-start {
+  color: var(--accent-green) !important;
+}
+
+.discord-monitor-task-card-header__action.is-start:hover {
+  border-color: var(--accent-green) !important;
+  background: var(--accent-green) !important;
+  color: #fff !important;
+}
+
+.discord-monitor-task-card-header__action.is-pause.is-pending:disabled,
+.discord-monitor-task-card-header__action.is-start.is-pending:disabled {
+  background: transparent !important;
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.discord-monitor-task-card-header__action.is-pause.is-pending:disabled {
+  border-color: #3390ec !important;
+  color: #3390ec !important;
+}
+
+.discord-monitor-task-card-header__action.is-start.is-pending:disabled {
+  border-color: var(--accent-green) !important;
+  color: var(--accent-green) !important;
+}
+
+.discord-monitor-task-card-header__action.is-delete {
+  color: var(--accent-red) !important;
+}
+
+.discord-monitor-task-card-header__action.is-delete:hover {
+  border-color: var(--accent-red) !important;
+  background: var(--accent-red) !important;
+  color: #fff !important;
+}
+
+.discord-monitor-task-card__body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+  background: var(--bg-body);
+  font-size: 13px;
+}
+
+.discord-monitor-task-card__meta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.discord-monitor-task-card__meta-item {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.discord-monitor-task-card__label {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.discord-monitor-task-card__meta-item strong {
+  min-width: 0;
+  color: inherit;
+  font-family: var(--font-binance);
+  font-size: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.discord-monitor-task-card__settings-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.discord-monitor-task-card__settings-label,
+.discord-monitor-task-card__settings-check,
+.discord-monitor-task-card__settings-keywords {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.discord-monitor-task-card__settings-check {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.discord-monitor-task-card__settings-keywords {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.discord-monitor-task-card__settings-keywords textarea {
+  min-height: 72px;
+}
+
+.discord-monitor-task-card__settings-toggle-group {
+  display: inline-flex;
+  height: 18px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+}
+
+.discord-monitor-task-card__settings-inline-toggle-btn {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition:
+    color 0.16s ease,
+    transform 0.16s ease,
+    opacity 0.16s ease;
+}
+
+.discord-monitor-task-card__settings-inline-toggle-btn.is-active {
+  color: #3390ec;
+}
+
+.discord-monitor-task-card__settings-inline-toggle-btn:hover:not(:disabled) {
+  color: var(--text-secondary);
+  transform: translateY(-0.5px);
+}
+
+.discord-monitor-task-card__settings-inline-toggle-btn.is-active:hover:not(:disabled) {
+  color: var(--accent-gold);
+}
+
+.discord-monitor-task-card__settings-inline-toggle-btn:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.discord-monitor-task-card__settings-inline-toggle-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.discord-monitor-task-config__floating-tooltip {
+  position: fixed;
+  z-index: var(--z-floating-tooltip, 2147483000);
+  max-width: min(320px, calc(100vw - 20px));
+  min-width: 76px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-segment);
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+  user-select: text;
+  transform: translateY(-100%);
+}
+
+@media (max-width: 640px) {
+  .discord-monitor-task-config {
+    grid-template-columns: 1fr;
+  }
+
+  .discord-monitor-task-card-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .discord-monitor-task-card-header__right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .discord-monitor-task-card__meta-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

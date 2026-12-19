@@ -1,0 +1,1813 @@
+{
+  "cf_merge": {
+    "title": "Merge Positions",
+    "label": "Merge Positions",
+    "hint": "Any unfinished subtasks will be canceled first. The merge will wait for their data.",
+    "empty": "No positions yet",
+    "summary": "Merge Summary",
+    "closed_progress": "Fully Closed",
+    "protection": "The merged position keeps the auto-replenish and protection settings of the lowest-numbered selected position. That toggle determines whether auto orders are created.",
+    "status_column": "Status",
+    "status_ready": "This position has no unfinished subtasks and can be merged immediately.",
+    "status_pending": "This position has unfinished subtasks. They will be canceled first, and the merge will wait for complete position data.",
+    "status_empty": "This position has zero remaining size and can be merged immediately.",
+    "refresh": "Refresh Positions",
+    "read_failed": "Couldn't load positions. Refresh and try again.",
+    "confirming": "Checking the merge status on the server. Please wait.",
+    "merge_cancel_unavailable": "Couldn't confirm subtask cancellations. The merge was skipped. Check the plan log.",
+    "merge_data_incomplete": "Position fill data is incomplete. The merge was skipped. Check the plan log.",
+    "slot": "#{index}",
+    "slot_note": " ( {note} )",
+    "slot_with_note": "{slot} ( {note} )",
+    "slot_column": "Pos No.",
+    "average_column": "Avg Px",
+    "quantity_column": "Qty",
+    "loading": "Loading positions",
+    "position": "{label}: {quantity}",
+    "result": "After Merge: {label}",
+    "select_two": "Select at least two positions.",
+    "execute": "Confirm Merge",
+    "executing": "Merging positions",
+    "confirm": "Merge these positions?\n\n{before}\n\nAfter Merge: {label}: {quantity}\n\nUnfinished subtasks will be canceled automatically first. The merge will wait for complete data.\nKeep this window open until the merge finishes. Positions will be renumbered, and affected CTRL tasks will fail.",
+    "merge_plan_unavailable": "This plan can't merge positions yet. Wait until it is running normally.",
+    "merge_in_progress": "A merge is already in progress. Wait for it to finish.",
+    "merge_timeout": "The merge timed out. Check the plan status and try again.",
+    "merge_state_changed": "Position data changed. Refresh the positions, select them again, and confirm.",
+    "merge_selection_invalid": "Select at least two different positions.",
+    "merge_close_in_progress": "The plan is processing a close order. Wait for it to finish before merging.",
+    "merge_protection_invalid": "The merged Avg Px is incompatible with the retained position's protection settings. Adjust those settings first.",
+    "merge_failed": "Merge failed. Check the plan log and verify the position status."
+  },
+  "cpm_spot_cost": {
+    "dialog": {
+      "child_missing_cost": "This CPM plan is in P&L mode and needs spot Avg Entry to calculate PnL.\n\nThe configured pairs ({pairs}) have no valid Avg Entry in their tradable spot accounts under Position Data. PnL can't be calculated.\n\nGo to Settings > Position Data and find the exchange. Enter an Avg Entry above 0 for the current spot position, or discard this subtask setup.",
+      "switch_missing_cost": "Switching this CPM plan to P&L mode requires spot Avg Entry to calculate PnL.\n\nThese subtasks have no valid Avg Entry in their corresponding tradable spot accounts under Position Data:\n{pairs}\n\nGo to Settings > Position Data and enter an Avg Entry above 0. Confirm to cancel and remove these subtasks. Cancel to keep them and abandon the switch to P&L mode."
+    }
+  },
+  "manual_dispatch": {
+    "text": {
+      "auto_dispatch": "Auto-Dispatch Subtasks",
+      "pending_dispatch_indicator": "!"
+    },
+    "tooltip": {
+      "dispatch_mode_auto_fixed": "Dispatch Mode (Fixed): Auto",
+      "dispatch_mode_manual_fixed": "Dispatch Mode (Fixed): Manual",
+      "auto_dispatch_inactive": "Controls whether the tasks configured in each position of this plan dispatch automatically.\n\nWhile off, no position's subtasks dispatch automatically.\nClick a position's rocket button to dispatch all subtasks in that position only. Any subtasks previously added to that position will dispatch as well.\n\nCurrent: Off",
+      "auto_dispatch_active": "Controls whether the tasks configured in each position of this plan dispatch automatically.\nWhile on, configured and submitted subtasks dispatch automatically once the plan is running normally.\n\nCurrent: On",
+      "dispatch_slot_empty": "This position can't dispatch yet. Configure at least one subtask first.",
+      "dispatch_slot": "Manual Dispatch for this position"
+    },
+    "dialog": {
+      "confirm_start_manual": "Start the plan?\n\nTrading Pair: {p0}\nTotal: {p1}\n\nConfigured manual tasks will stay Pending Dispatch. Click each group's rocket button once the plan is running normally.",
+      "dispatch_failed": "Dispatch failed: {p0}",
+      "plan_not_running": "Manual Dispatch is available once the plan is running normally.",
+      "slot_locked": "Unlock this group before dispatching it manually.",
+      "slot_not_found": "Task group not found.",
+      "dispatch_in_progress": "This group is dispatching. Please wait.",
+      "child_not_waiting": "This task is no longer Pending Dispatch. Refresh and try again.",
+      "unsupported_plan": "This plan doesn't support Manual Dispatch by group."
+    }
+  },
+  "cfswing_auto_order_reissue": {
+    "text": {
+      "automatically_reissued_position_changes": "Automatically replenishes when the position changes",
+      "click_to_reissue": "Click to Reissue This Order",
+      "failed": "Order reissue unconfirmed",
+      "timeout": "Timed out waiting for the reissue. Check the latest tray status.",
+      "unavailable": "This order cannot be reissued right now. Check the position and tray status."
+    }
+  },
+  "plan_slot_common": {
+    "text": {
+      "current_tray_unavailable_filled": "Tray unavailable (already had a live fill)"
+    }
+  },
+  "base_plan_card": {
+    "tooltip": {
+      "set_alias": "Set Alias",
+      "configuration_policy_details": "Configure Plan Details",
+      "copy_this_plan": "Copy Plan",
+      "fixed_header_id_label": "ID :",
+      "delete_record": "Delete Record",
+      "active_subtask_count_param0": "Active Subtasks: {p0}",
+      "ended_subtask_count_param0": "Ended Subtasks: {p0}"
+    },
+    "text": {
+      "is_pinned": "Unpin",
+      "pin_to_top": "Pin",
+      "mistake": "Error",
+      "to_be_configured": "DRAFT",
+      "fake": "Fake",
+      "currency": "Coins",
+      "thumbnail_account": "Acct",
+      "thumbnail_trading_pair": "Trading Pair",
+      "thumbnail_mixed": "Mixed",
+      "thumbnail_task_count": "Tasks",
+      "thumbnail_task_count_active": "Active",
+      "thumbnail_task_count_all": "All"
+    },
+    "placeholder": {
+      "enter_alias": "Enter alias..."
+    },
+    "button": {
+      "launch_strategy": "Start Plan",
+      "cancel_plans": "Cancel Plan"
+    }
+  },
+  "base_plan_settings": {
+    "text": {
+      "cancel": "Cancel",
+      "save_failed": "Couldn't save changes",
+      "unknown_error": "Unknown error",
+      "save_changes": "Save Changes"
+    },
+    "tooltip": {
+      "policy_details_configuration": "Plan Detail Settings"
+    }
+  },
+  "base_plan_slot": {
+    "tooltip": {
+      "edit_alias": "Edit Alias"
+    },
+    "placeholder": {
+      "enter_alias": "Enter alias..."
+    }
+  },
+  "distribution_plan_settings": {
+    "tooltip": {
+      "policy_details_configuration": "Plan Detail Settings"
+    },
+    "error": {
+      "distribution_plansettings_unrecognized_plan_type_param0": "[Distribution_PlanSettings] Unrecognized plan type: {p0}"
+    }
+  },
+  "plan_list": {
+    "error": {
+      "planlist_unrecognized_plan_type_param0": "[PlanList] Unrecognized plan type: {p0}"
+    },
+    "dialog": {
+      "operation_failed_param0": "Action failed: {p0}",
+      "confirm_delete_all_status_plan_records_param0": "Delete all \"{p0}\" plan records?",
+      "no_status_plan_records_to_delete_param0": "There are no \"{p0}\" plan records to delete.",
+      "batch_delete_plan_records_pending_history_process_param0_param1": "Deleted {p0} records. Kept {p1} records that haven't been added to process history yet."
+    }
+  },
+  "plan_card_tree": {
+    "status": {
+      "waiting_trigger": "TREE WAITING"
+    },
+    "button": {
+      "expand_plans": "Expand",
+      "collapse_plans": "Collapse",
+      "recall_plan": "Recall",
+      "start_tree": "Start Strategy Tree"
+    },
+    "text": {
+      "empty_tree": "No Dependency Tree to display",
+      "waiting_config": "DRAFT"
+    },
+    "tooltip": {
+      "type_label": "Type",
+      "status_label": "Status",
+      "alias_label": "Alias",
+      "id_label": "ID",
+      "plan_id_label": "Plan ID",
+      "plan_status_label": "Plan Status",
+      "plan_alias_label": "Plan Alias",
+      "head_id_label": "Lead Order ID",
+      "head_type_label": "Lead Order Type",
+      "head_status_label": "Lead Order Status",
+      "head_alias_label": "Lead Order Alias",
+      "relay_mode_cancel_other": "Cancel the other order after either order fills",
+      "relay_mode_keep_other": "Keep the other order after either order fills",
+      "start_tree": "Cascade Start all unstarted plans in this Strategy Tree"
+    },
+    "dialog": {
+      "started_no_action_required": "All plans in the Strategy Tree have already started."
+    }
+  },
+  "cfswing_pnl_price": {
+    "label": "{symbol} {priceType} Px",
+    "last": "Last",
+    "mark": "Mark",
+    "switch_failed": "Couldn't change the PnL price type. Try again."
+  },
+  "plan_card_cfswing01": {
+    "status": {
+      "to_be_configured": "DRAFT"
+    },
+    "text": {
+      "stopping_strategy": "Stop Plan",
+      "cancel_plans": "Cancel Plan",
+      "not_selected": "Not Selected",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "currency": "Coins",
+      "not_started": "Not Started",
+      "is_chase": "All Chase",
+      "whole_city_flat": "All MKT",
+      "is_chase_2": "Use LIMIT_CHASE (take liquidity after a 10-minute timeout)",
+      "use_market_strategy_immediate_market_price_execution": "Use MARKET (execute immediately at market)",
+      "confirm_execution_param0": "⚠️ Confirm \"{p0}\"?\n\n",
+      "operation_perform_following_process": "This will run the following steps:\n",
+      "immediately_stop_slash_cancel_ongoing_position_opening_tasks_entry": "1. Stop or cancel all active Entry tasks immediately.\n",
+      "calculate_current_total_remaining_positions": "2. Calculate the total remaining position size.\n",
+      "param0_closes_positions": "3. Close all remaining positions via {p0}.\n\n",
+      "sure_want_continue": "Continue?",
+      "should_show_close_avg": "{p0} Avg Exit Px",
+      "total_currency_amount_currently_opened": "Total Base Qty Opened",
+      "current_total_cost_holding_positions": "Total Cost Basis",
+      "global_stop_loss_trigger_price": "Global SL Trigger Px",
+      "never_trigger": "Never Trigger",
+      "current_profit_loss_achieved": "Current Realized PnL",
+      "current_unrealized_profit_loss": "Current Unrealized PnL",
+      "current": "Current",
+      "break_even_price": "BreakEven Price",
+      "pullback": "Pullback",
+      "rebound": "Bounce",
+      "average_price": "Avg Px",
+      "end_time": "End Time: ",
+      "start_time": "Start Time: ",
+      "capital_guaranteed_premium_requirements_warehouse_default": "BE Premium per Pos (Fixed): ",
+      "capital_guaranteed_activation_ratio_fixed": "BE Trigger % (Fixed): ",
+      "profit_loss_ratio_fixed": "R:R (Fixed): ",
+      "global_stop_loss_ratio_default": "Global SL % (Default): ",
+      "orientation_fixed": "Side (Fixed): ",
+      "trading_pair_fixed": "Trading Pair (Fixed): ",
+      "account_number_fixed": "Acct (Fixed): "
+    },
+    "dialog": {
+      "sure_delete_policy_record": "Delete this strategy record?",
+      "select_trading_account_top_first": "Select a Trading Acct at the top first.",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "Start the plan?\n\nTrading Pair: {p0}\nTotal: {p1}\n\nConfigured subtasks will dispatch automatically after launch.",
+      "auto_close_orders_toggle_failed_param0": "Couldn't update the auto-order toggle: {p0}",
+      "slot_lock_toggle_failed_param0": "Couldn't update the position lock: {p0}",
+      "startup_failed_param0": "Launch failed: {p0}",
+      "execution_failed_param0": "Execution failed: {p0}"
+    },
+    "tooltip": {
+      "plan_started": "Plan started",
+      "message": "Automatically dispatched {p0} configured subtasks.",
+      "instruction_sent": "Command Sent",
+      "message_2": "Settling the full close...",
+      "add_new_position": "Add Pos",
+      "hide_closed_slots": "Hide Fully Closed Positions",
+      "show_closed_slots": "Show Fully Closed Positions",
+      "break_even_title": "About the BreakEven Price",
+      "break_even_line_1_param0": "This is the adjusted {p0} Avg Px after accounting for realized PnL.",
+      "break_even_line_2_param0": "If the price {p0} to this level, realized and unrealized PnL offset one another. Total PnL is about 0.",
+      "break_even_tail_profit_pullback": "At this price, realized gains are given back in full. Current unrealized losses offset them entirely.",
+      "break_even_tail_loss_neutralized": "At this price, realized losses are wiped out. Current unrealized gains offset them entirely.",
+      "break_even_tail_zero": "Realized PnL is 0, so this price equals the current Avg Entry.",
+      "full_chasing_orders_closing_positions_cancel_open_orders_use_limitchase_strategy_timeout_order_taking": "Cancel active subtasks and stop Auto-Replenish across all positions. Close every position via CHASE. The Strat Plan ends once execution is complete.",
+      "close_positions_full_market_price_cancel_open_orders_immediately_close_current_positions_market_price": "Close every position via MARKET. The Strat Plan ends once execution is complete."
+    }
+  },
+  "plan_card_cfswing02": {
+    "status": {
+      "to_be_configured": "DRAFT"
+    },
+    "text": {
+      "stopping_strategy": "Stop Plan",
+      "cancel_plans": "Cancel Plan",
+      "not_selected": "Not Selected",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "currency": "Coins",
+      "not_started": "Not Started",
+      "is_chase": "All Chase",
+      "whole_city_flat": "All MKT",
+      "is_chase_2": "Use LIMIT_CHASE (take liquidity after a 10-minute timeout)",
+      "use_market_strategy_immediate_market_price_execution": "Use MARKET (execute immediately at market)",
+      "confirm_execution_param0": "⚠️ Confirm \"{p0}\"?\n\n",
+      "operation_perform_following_process": "This will run the following steps:\n",
+      "immediately_stop_slash_cancel_ongoing_position_opening_tasks_entry": "1. Stop or cancel all active Entry tasks immediately.\n",
+      "calculate_current_total_remaining_positions": "2. Calculate the total remaining position size.\n",
+      "param0_closes_positions": "3. Close all remaining positions via {p0}.\n\n",
+      "sure_want_continue": "Continue?",
+      "should_show_close_avg": "{p0} Avg Exit Px",
+      "total_currency_amount_currently_opened": "Total Base Qty Opened",
+      "current_total_cost_holding_positions": "Total Cost Basis",
+      "current_profit_loss_achieved": "Current Realized PnL",
+      "current_unrealized_profit_loss": "Current Unrealized PnL",
+      "current": "Current",
+      "break_even_price": "BreakEven Price",
+      "pullback": "Pullback",
+      "rebound": "Bounce",
+      "average_price": "Avg Px",
+      "end_time": "End Time: ",
+      "start_time": "Start Time: ",
+      "capital_guaranteed_premium_requirements_warehouse_default": "BE Premium per Pos (Fixed): ",
+      "baseline_mode_fixed": "Baseline Mode (Fixed): ",
+      "baseline_param": "Baseline Parameter",
+      "baseline_mode_sl": "SL Px + R:R",
+      "baseline_mode_tp": "TP Px + R:R",
+      "baseline_mode_sl_ratio": "SL % + R:R",
+      "baseline_mode_tp_ratio": "TP % + R:R",
+      "baseline_param_sl_price": "SL Px",
+      "baseline_param_tp_price": "TP Px",
+      "baseline_param_sl_ratio": "SL %",
+      "baseline_param_tp_ratio": "TP %",
+      "orientation_fixed": "Side (Fixed): ",
+      "trading_pair_fixed": "Trading Pair (Fixed): ",
+      "account_number_fixed": "Acct (Fixed): "
+    },
+    "dialog": {
+      "sure_delete_policy_record": "Delete this strategy record?",
+      "select_trading_account_top_first": "Select a Trading Acct at the top first.",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "Start the plan?\n\nTrading Pair: {p0}\nTotal: {p1}\n\nConfigured subtasks will dispatch automatically after launch.",
+      "auto_close_orders_toggle_failed_param0": "Couldn't update the auto-order toggle: {p0}",
+      "slot_lock_toggle_failed_param0": "Couldn't update the position lock: {p0}",
+      "startup_failed_param0": "Launch failed: {p0}",
+      "execution_failed_param0": "Execution failed: {p0}"
+    },
+    "tooltip": {
+      "plan_started": "Plan started",
+      "message": "Automatically dispatched {p0} configured subtasks.",
+      "instruction_sent": "Command Sent",
+      "message_2": "Settling the full close...",
+      "add_new_position": "Add Pos",
+      "hide_closed_slots": "Hide Fully Closed Positions",
+      "show_closed_slots": "Show Fully Closed Positions",
+      "break_even_title": "About the BreakEven Price",
+      "break_even_line_1_param0": "This is the adjusted {p0} Avg Px after accounting for realized PnL.",
+      "break_even_line_2_param0": "If the price {p0} to this level, realized and unrealized PnL offset one another. Total PnL is about 0.",
+      "break_even_tail_profit_pullback": "At this price, realized gains are given back in full. Current unrealized losses offset them entirely.",
+      "break_even_tail_loss_neutralized": "At this price, realized losses are wiped out. Current unrealized gains offset them entirely.",
+      "break_even_tail_zero": "Realized PnL is 0, so this price equals the current Avg Entry.",
+      "full_chasing_orders_closing_positions_cancel_open_orders_use_limitchase_strategy_timeout_order_taking": "Cancel active subtasks and stop Auto-Replenish across all positions. Close every position via CHASE. The Strat Plan ends once execution is complete.",
+      "close_positions_full_market_price_cancel_open_orders_immediately_close_current_positions_market_price": "Close every position via MARKET. The Strat Plan ends once execution is complete."
+    }
+  },
+  "plan_card_cpm": {
+    "status": {
+      "warning_canceling_running_alert_task_result": "⚠️ Canceling a running alert task will do the following:\n\n",
+      "policy_forced_suspension": "1. Force the strategy to pause.\n",
+      "formula_confirmation_status_cleared_need_reconfigured": "2. Clear the formula and its confirmation. You'll need to configure it again.\n",
+      "task_card_permanently_deleted": "3. Permanently delete the task and its card.\n\n",
+      "sure_want_continue": "Continue?"
+    },
+    "text": {
+      "click_small_gear_upper_left_corner_first_fill_total_profit_loss_triggers_position_closing": "Click the gear in the upper left. Enter the total PnL that triggers a close, or configure the alert group and enter its formula.",
+      "stopping_strategy": "Stop Plan",
+      "cancel_plans": "Cancel Plan",
+      "pause_current_policy_editing_policy_details_configuration": "Pause this strategy before editing its settings.",
+      "configuration_policy_details": "Configure Plan Details",
+      "pingduo": "(Close Long)",
+      "flat": "(Close Short)",
+      "currency": "Coins",
+      "parse_error": "[Parse Error]",
+      "awaiting_formula_sync": "[Awaiting First Sync]",
+      "established": "[True]",
+      "partially_established": "[Partially True]",
+      "not_established": "[None True]",
+      "position_opening_status_unfinished_there_sub_task_planned_position_closing_quantity_greater_actual_position": "Position opening incomplete. At least one subtask is set to close more than the position size on the exchange.",
+      "not_completed_slash_progress": "Incomplete / In Progress",
+      "total_profit_loss": "Total PnL",
+      "alarm_group_formula": "Alert Group Formula",
+      "cpm_param0_formula_confirmation_status_invalid_confirm_again": "[CPM-{p0}] Formula confirmation is no longer valid. Confirm again.",
+      "is_cpm_paused": "Resume Plan",
+      "pause_plan": "Pause Plan",
+      "total_p_l_based_imported_positions": "Total PnL (Imported Positions)",
+      "alert_combinations_formula_based": "Alert Combination (Formula-Based)",
+      "open_a_position": "Open Pos / Buy",
+      "close_position": "Close Pos / Sell",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "pinduo": "Close Long",
+      "empty": "Close Short",
+      "market_price": "MARKET",
+      "follow_up_order_1s": "Chase (1s)",
+      "is_filling": "Processing...",
+      "group_by_currency": "Group by Asset",
+      "group_by_account": "Group by Acct",
+      "one_click_filling": "Auto-Fill",
+      "unconditional_trigger": "Trigger Uncond",
+      "current_total_floating_profit_loss_param0s_per_once": "Current Total Unrealized PnL (every {p0}s)",
+      "fetching_data": "Fetching data",
+      "waiting_for_all_pnl_data": "Waiting for all P&L data",
+      "total_profit_loss_triggers_joint_opening_closing_positions": "Total PnL Trigger for Coordinated Entry/Exit",
+      "one_click_configuration_filling": "Quick Fill Config",
+      "real_account": "Live Trading Acct",
+      "analog_disk": "Demo Trading",
+      "positions_different_currencies_same_account_combined_displayed": "Positions in different assets under the same acct are grouped together.",
+      "close_long": "Close Long",
+      "close_short": "Close Short",
+      "accounts_account_aliases_simulation_slash_test_slash_demo_automatically_excluded": "* Automatically excludes accts with \"Test\", \"Demo\", or either Chinese demo marker (U+6A21 or U+62DF) in the alias.",
+      "only_includes_accounts_account_alias_simulation_slash_test_slash_demo": "* Only includes accts with \"Test\", \"Demo\", or either Chinese demo marker (U+6A21 or U+62DF) in the alias.",
+      "end_time": "End Time: ",
+      "start_time": "Start Time: ",
+      "closing_method_default": "Close Method (Default):",
+      "orientation_default": "Side (Default):",
+      "position_fixed": "Pos (Fixed):",
+      "joint_opening_closing_conditions_default": "Coordinated Entry/Exit Conditions (Default):"
+    },
+    "progress": {
+      "progress": "Auto-Filling"
+    },
+    "dialog": {
+      "no_matching_position_param0_detected": "No matching [{p0}] positions found.",
+      "select_one_closing_direction": "Select at least one side to close.",
+      "modifying_running_alert_group_configuration_requires_pausing_policy_clicking_ok_automatically_pause_strategy_reset": "⚠️ Editing a running alert group requires pausing the strategy.\n\nConfirm to pause it automatically and reset formula confirmation.",
+      "failed_dispatch_task_param0": "Couldn't dispatch task: {p0}",
+      "operation_failed_param0": "Action failed: {p0}",
+      "confirm_delete_alert_task_formula_cleared": "Delete this alert task? The formula will be cleared.",
+      "confirm_stop_slash_cancel_task": "Stop or cancel this task?",
+      "sure_delete_policy_record": "Delete this strategy record?",
+      "cpm_plan_startup_failed_pnl_trigger_mode_total_profit_loss_threshold_cannot_0_empty": "Couldn't start CPM. In PnL trigger mode, the total PnL threshold can't be zero or blank. Set it on the details page.",
+      "cpm_plan_startup_failed_alert_combination_mode_formula_not_set_not_confirmed_set_details": "Couldn't start CPM. In Alert Combination mode, set and confirm the formula on the details page.",
+      "warning_current_total_floating_profit_loss_param0_u_reached_trigger_condition_param1_u_started": "⚠️ Current total unrealized PnL ({p0} U) has reached the trigger ({p1} U).\n\nStarting now will execute the coordinated entry or exit immediately.\n\nContinue?",
+      "confirm_launch_plan_strategy_type_conditional_joint_opening_closing_positions_trigger_condition_joint_opening": "Start the plan?\n\nStrategy Type: Conditional Coordinated Entry/Exit\nCoordinated Entry/Exit Trigger: {p0}\n\nConfigured subtasks will dispatch automatically after launch.",
+      "startup_failed_param0": "Launch failed: {p0}",
+      "confirm_force_trigger_i_ignore_current_conditions_directly_trigger_execution_joint_opening_closing_positions": "⚠️ Force Trigger?\n\nSkip the current conditions and execute the coordinated entry or exit now?\n\nThis immediately executes every entry or exit subtask outside the alert group!",
+      "trigger_failed_param0": "Trigger failed: {p0}",
+      "warning_current_total_floating_profit_loss_param0_u_reached_trigger_condition_param1_u_restored": "⚠️ Current total unrealized PnL ({p0} U) has reached the trigger ({p1} U).\n\nResuming now will execute the coordinated entry or exit immediately.\n\nContinue?",
+      "cpm_plan_recovery_failed_alarm_combination_mode_formula_not_confirmed_set_details_page": "Couldn't resume CPM. In Alert Combination mode, confirm the formula on the details page first.",
+      "warning_current_alert_status_met_formula_conditions_formula_param0_status_established_restored_immediately_joint": "⚠️ The current alert states satisfy the formula.\n\nFormula: {p0}\nStatus: [True]\n\nResuming now will execute the coordinated entry or exit immediately.\n\nContinue?",
+      "recovery_failed_param0": "Couldn't resume: {p0}",
+      "pause_failed_param0": "Couldn't pause: {p0}",
+      "firm_offer": "Live Trading",
+      "simulation": "Demo",
+      "joint_execution_triggered_cannot_add_or_configure_new_subtasks": "Coordinated entry or exit has triggered. You can no longer add positions or tasks, or confirm new subtask settings."
+    },
+    "tooltip": {
+      "filling_completed": "✅ Auto-Fill Complete",
+      "message": "Check against the exchange for any missing positions.\nIf data is incomplete, click \"📥\" in the right sidebar to refresh positions, then run Auto-Fill again.",
+      "position_param0": "Pos #{p0}",
+      "alert_removed": "Alert Removed",
+      "message_2": "The strategy is paused and the task was deleted. Set up the formula again.",
+      "plan_started": "Plan started",
+      "message_3": "Automatically dispatched {p0} configured subtasks.",
+      "trigger_command_sent": "Trigger Command Sent",
+      "message_4": "CPM is processing the Force Trigger request...",
+      "cpm_paused": "CPM Paused",
+      "message_5": "Pausing CPM also pauses the alert group. Total unrealized PnL monitoring continues and cannot trigger a close while paused.",
+      "add_new_position": "Add Pos",
+      "click_automatically_fill_currencies_default_closing_direction_accounts_slots_strategy_card": "Auto-fill the strategy card's slots with all assets on the default closing side across all accts.",
+      "ignore_conditions_directly_execute_joint_opening_closing_positions": "Skip the conditions and execute the coordinated entry or exit now",
+      "joint_execution_triggered_cannot_add_slot": "Coordinated entry or exit has triggered. You can no longer add positions.",
+      "joint_execution_triggered_cannot_pause": "Coordinated entry or exit has triggered. Pause is disabled."
+    }
+  },
+  "plan_card_handoff": {
+    "status": {
+      "to_be_configured": "DRAFT",
+      "stop_request_failed": "Stop request failed: ",
+      "trigger_condition_none": "Activation Condition: None"
+    },
+    "text": {
+      "stopping_strategy": "Stop Plan",
+      "cancel_plans": "Cancel Plan",
+      "not_selected": "Not Selected",
+      "completed_passed_relay_single_tp_single_only": "Follow-Up Order A (or TP) complete (subtask level)",
+      "completed_passed_relay_single_b_sl_single_only": "Follow-Up Order B (or SL) complete (subtask level)",
+      "completed_overall": "Strat Plan complete (plan level)",
+      "none_immediately": "None (Immediate)",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "close_long": "Close Long",
+      "close_short": "Close Short",
+      "open_a_position": "Open Pos",
+      "close_position": "Close Pos",
+      "currency": "Coins",
+      "my_level_str": "Current Level: L{p0}",
+      "pre_dependency_param0_param1": "Upstream Dependency: {p0} {p1}",
+      "trigger_condition_tp": "Follow-Up Order A (or TP) complete (subtask level)",
+      "trigger_condition_b_sl": "Follow-Up Order B (or SL) complete (subtask level)",
+      "trigger_condition_anyway": "Strat Plan complete (plan level)",
+      "trigger_condition_any_completed": "Either Follow-Up Order complete (subtask level)",
+      "cascade_start_confirmation": "[🚀 Confirm Cascade Start]\n\n",
+      "entire_strategy_tree_including_plan_launched_soon_total_param0_plans_launched": "This starts the entire Strategy Tree, including this plan. {p0} plans are queued to start.\n\n",
+      "sure_want_execute_one_click": "Start them all now?",
+      "orientation_fixed": "Side (Fixed): ",
+      "price_trigger_fixed": "Price Trigger (Fixed): ",
+      "trading_pair_fixed": "Trading Pair (Fixed): ",
+      "pre_trigger_conditions_fixed": "Upstream Trigger Conditions (Default): ",
+      "relay_order_type_fixed": "Follow-Up Order Type (Fixed): ",
+      "account_number_fixed": "Acct (Fixed): "
+    },
+    "progress": {
+      "queued": "Waiting for Handoff conditions...",
+      "waiting_strategy_execution": "Waiting for strategy execution..."
+    },
+    "dialog": {
+      "failed_dispatch_task_param0": "Couldn't dispatch task: {p0}",
+      "sure_delete_policy_record": "Delete this strategy record?",
+      "confirm_deletion_draft_plan": "Delete this draft plan?",
+      "confirm_stop_strategy_cancel_subtasks_together": "Stop the strategy? All subtasks will also be canceled.",
+      "select_trading_account_top_first": "Select a Trading Acct at the top first.",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "Start the plan?\n\nTrading Pair: {p0}\nTotal: {p1}\n\nConfigured subtasks will dispatch automatically after launch.",
+      "startup_failed_param0": "Launch failed: {p0}",
+      "front_end_strategy_l_param0_not_started_yet_starting_plan_alone_waiting_state_until": "⚠️ The upstream plan (L{p0}) hasn't started.\n\nStarting this plan on its own leaves it waiting until the upstream plan runs and meets the trigger conditions.\n\nContinue?",
+      "plans_strategy_tree_started_no_action_required": "All plans in the Strategy Tree have already started."
+    },
+    "tooltip": {
+      "plan_started": "Plan started",
+      "message": "Automatically dispatched {p0} configured subtasks.",
+      "start_tree": "Start the full Strategy Tree\nTrigger all runnable strategies in order\nKeep existing dependencies"
+    },
+    "label": {
+      "start_time": "Start Time",
+      "end_time": "End Time"
+    },
+    "button": {
+      "start_tree": "Start Strategy Tree"
+    }
+  },
+  "plan_card_scaled": {
+    "status": {
+      "to_be_configured": "DRAFT"
+    },
+    "text": {
+      "stopping_strategy": "Stop Plan",
+      "cancel_plans": "Cancel Plan",
+      "not_selected": "Not Selected",
+      "scaled": "Scaled Orders",
+      "none_immediately": "None (Immediate)",
+      "universal_price_trigger": "Universal - Price Trigger",
+      "exclusive_ordinary_limit_price": "Specific - Standard LMT",
+      "exclusive_cond_order_limit_price": "Specific - Cond. Order Limit",
+      "exclusive_capital_loss": "Specific - BE",
+      "dedicated_needle_pick_up_list": "Specific - WICK",
+      "exchange_limit_order_range_default": "Exchange LMT Range (Default)",
+      "cond_order_limit_price_range_default": "Cond. Order Limit Range (Default)",
+      "breakeven_activation_ratio_interval_default": "BE Activation Ratio Range (Default)",
+      "pin_offset_proportion_interval_default": "Wick Offset Ratio Range (Default)",
+      "price_range_default": "Price Range (Default)",
+      "end_time": "End Time: ",
+      "start_time": "Start Time: ",
+      "piece_parameter_type_fixed": "Scale Basis (Fixed): ",
+      "price_trigger_fixed": "Price Trigger (Fixed): ",
+      "trading_pair_default": "Trading Pair (Default): ",
+      "current_total_coin_qty": "Current Total Base Qty",
+      "current_avg_price": "Current Avg Px",
+      "current_prefix": "Current ",
+      "open_long_word": "Open Long",
+      "open_short_word": "Open Short",
+      "close_long_word": "Close Long",
+      "close_short_word": "Close Short",
+      "total_coin_qty_suffix": " Total Base Qty",
+      "avg_suffix": " Avg Px",
+      "account_number_fixed": "Acct (Fixed): ",
+      "finish_plan": "Complete",
+      "finish_plan_early": "Finish Early"
+    },
+    "dialog": {
+      "sure_delete_policy_record": "Delete this strategy record?",
+      "select_trading_account_top_first": "Select a Trading Acct at the top first.",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "Start the plan?\n\nTrading Pair: {p0}\nTotal: {p1}\n\nConfigured subtasks will dispatch automatically after launch.",
+      "startup_failed_param0": "Launch failed: {p0}",
+      "subtask_amount_param0_exceeds_remaining_quota_param1_param2": "Subtask Order Amt {p0} {p2} exceeds this slot's remaining allocation of {p1} {p2}. Reduce the amount or adjust the allocation.",
+      "confirm_finish_plan_cancel_unfinished_subtasks": "Finish early?\n\nThis ends the current SCALED plan immediately and cancels all unfinished subtasks.\n\nContinue?",
+      "finish_plan_failed_param0": "Couldn't finish the plan: {p0}"
+    },
+    "tooltip": {
+      "plan_started": "Plan started",
+      "message_2": "Automatically dispatched {p0} configured subtasks.",
+      "finalize_requested": "SCALED is wrapping up",
+      "finalize_waiting_children": "The plan's Terminal State will be confirmed once all subtasks end."
+    }
+  },
+  "plan_card_gc": {
+    "dialog": {
+      "confirm_finish_plan_all_children_terminal_only": "Mark as complete?\n\nThis marks the current GC plan as complete and leaves all subtasks as they are.\n\nContinue?",
+      "finish_plan_failed_param0": "Couldn't finish the plan: {p0}"
+    },
+    "tooltip": {
+      "info_title": "GC (Generic Container)",
+      "info_line_1_tag": "Purpose",
+      "info_line_1_desc": ": Group subtasks in one Strat Plan.",
+      "info_line_2_tag": "Upstream plan",
+      "info_line_2_desc": ": Optionally select a plan that must trigger GC.",
+      "info_line_3_tag": "Trigger condition",
+      "info_line_3_desc": ": If you select an upstream plan, set the condition GC must wait for.",
+      "info_line_4_tag": "Dispatch",
+      "info_line_4_desc": ": Enable Auto Dispatch to send configured subtasks once GC is active. Otherwise, dispatch them by group.",
+      "info_line_5_tag": "Completion",
+      "info_line_5_desc": ": GC keeps running after its subtasks end. You can mark it complete once all subtasks have ended.",
+      "pre_trigger_conditions_fixed": "Upstream Trigger Conditions (Fixed): ",
+      "start_time": "Start Time: ",
+      "end_time": "End Time: ",
+      "plan_finalized": "GC Plan Complete",
+      "finish_plan_summary_param0_param1_param2": "Subtask Terminal States: {p1}/{p2} completed ({p0} canceled)."
+    }
+  },
+  "plan_terminal_close_transcription": {
+    "text": {
+      "button": "Convert-to-Close"
+    },
+    "tooltip": {
+      "button": "Convert filled Open Position or Buy subtasks into a draft plan for closing those positions. The original quantities carry over.\nSet the draft plan type under Settings > Trading Panel Preferences > Plan Type for Convert-to-Close.",
+      "draft_created": "Convert-to-Close Draft Created"
+    },
+    "dialog": {
+      "execution_mode_confirm": "How should the converted subtasks execute?\n\nOK = MARKET\nCancel = CHASE",
+      "merge_positions_confirm": "Merge matching positions into a single close task?\n\nOpening subtasks match if they share all four attributes:\n1. Instrument\n2. Side\n3. Market Type\n4. Exchange\n\nOK = Merge\nCancel = Convert Separately",
+      "create_failed": "Couldn't create the Convert-to-Close draft."
+    }
+  },
+  "plan_slot_gc": {
+    "text": {
+      "avg_price": "Avg Px",
+      "qty": "Qty",
+      "ended_task_avg_price_param0": "Ended Task {p0} Avg Px",
+      "ended_task_qty_param0": "Ended Task {p0} Qty",
+      "task_missing_params_param0_param1": "Task #{p0} missing params: {p1}"
+    },
+    "tooltip": {
+      "view_ended_task_stats": "View Ended Task Stats"
+    }
+  },
+  "plan_cfswing01": {
+    "tooltip": {
+      "chicken_feet_strategy_01_band_slash_pin_only": "🐓 CFSwing 01 (CFswing01)",
+      "chicken_feet_strategy_operation_discipline": "🛡️ CFSwing Rules",
+      "message": "Do not close positions managed by this strategy manually in the exchange app.\nClosing them externally can desync the ledger.\nAlways use Manual Close in the strategy card.",
+      "click_to_fill_global_stop_loss_ratio": "Click to fill the Global SL Ratio with this value."
+    },
+    "text": {
+      "cost_u": "Cost (U)",
+      "quantity": "Qty",
+      "is_submitting": "Creating...",
+      "generate_strategy_cards": "Create Strat Plan Cards",
+      "this_strategy_adopts": "This strategy uses ",
+      "multi_threaded_position_isolation": "multi-threaded position isolation",
+      "architecture_support": ", supports ",
+      "fund_withdrawal": "capital recovery",
+      "and": " and ",
+      "dynamic_correction": "Dynamic Adjustment",
+      "specially_designed_high_frequency_bands_pin_market_conditions": ", and is designed for high-frequency swing and wick trading.",
+      "orientation_lock": "0. Side Lock",
+      "direction_long_slash_short_needs_clear_starting_strategy_positions_single_strategy_instance_only_allowed": "Choose a side (Open Long or Open Short) before starting. All positions within one strategy instance must trade on that side. Hedging across sides is prohibited.",
+      "estimated_stop_loss_helper": "0.5 Est SL Calculator",
+      "estimated_stop_loss_helper_desc": "Enter the estimated global Avg Px and SL Px on the right of the first row. The calculator uses the selected side to work out the Est SL %. Click Est SL to fill in the Global SL % below.",
+      "independent_positions": "1. Independent Positions",
+      "concept_independent_positions_introduced_minimum_management_unit_strategy_supports_multiple_positions_concurrently_position_independent": "Each position is managed independently. The strategy can run several positions at once, each with its own lifecycle, cost basis, and state.",
+      "take_profit_capital_guarantee_module": "2. TP & BE",
+      "position_opened_completed_system_automatically_derive_based_average_transaction_price_immediately": "Once an entry fills, the system immediately uses its Avg Fill Px to generate a ",
+      "take_profit_order_tp": "TP Order",
+      "breakeven_be": "BE Stop",
+      "system_takes_automatically_adjust_order_quantity_remaining_position_changes": ". The system manages both orders and adjusts their quantities as the remaining position size changes.",
+      "dynamic_closing_positions": "3. Dynamic Pos Closing",
+      "liquidation_order_position_completed_system_recover_part_original_cost_remaining_balance_global_plan_realizing": "When any exit order fills, the original cost of the closed size goes back into the plan's available allocation. Closing releases principal. The remaining closable size updates in real time to match the position's actual exposure.",
+      "global_circuit_breaker": "4. Global Circuit Breaker",
+      "strategic_risk_control_real_time_monitoring_total_net_value_positions_once": "Strategy-wide risk control tracks the combined equity of all positions in real time. Once the ",
+      "total_floating_loss_ratio": "Total Unrealized Loss %",
+      "threshold_reached_circuit_breaker_mechanism_triggered_immediately_positions_cleared_market_price_strategy_terminated": " hits the threshold, the breaker immediately closes all positions at market and ends the strategy.",
+      "entry_operations_opened_slash_closed_positions": "5. Record Existing Entries or Exits",
+      "opened_position_entry_manual_entry": "Manual Entry (Opened Positions)",
+      "used_add_external_positions_traded_but_not_yet_included_chicken_feet_ledger_once_entered": ": Add externally filled positions that aren't in the CFSwing ledger. The entry becomes the position's effective starting point.",
+      "closed_position_entry_manual_exit": "Manual Exit (Closed Positions)",
+      "used_synchronize_externally_executed_liquidation_results_back_chicken_feet_ledger_entered_remaining_liquidable_quantity": ": Record externally filled closes in the CFSwing ledger. This updates the remaining closable size and releases the corresponding plan allocation.",
+      "external_operations_strictly_prohibited": "⚠️ External trading is prohibited:",
+      "sure_perform_closing_operations_through_internal_channel_strategy": "Always close positions through this strategy.",
+      "don_t": "Do not ",
+      "manually_close_positions_belonging_strategy_exchange_client_otherwise_internal_ledger_strategy_seriously_detached_exchange": "close any position managed by this strategy manually in the exchange app. Doing so can desync the ledger, break risk controls, or cause incorrect auto-replenishment.",
+      "chicken_feet_strategy_uses_shadow_ledger_shadow_ledger_mechanism_completely_decoupled_actual_positions_exchange": "CFSwing uses a Shadow Ledger that operates independently of live exchange positions. Position size, cost basis, and PnL are calculated solely from confirmed fills on orders the strategy sent. It never queries actual exchange positions. This means you can manually close a position on the exchange to realize gains and then reopen it. The strategy keeps managing the reopened position at the original Avg Entry. The live size after any manual trades must be at least the size in the ledger, or an attempted close may fail or behave unexpectedly due to insufficient size.",
+      "direction": "Side",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "trading_pair": "Trading Pair",
+      "global_stop_loss_ratio": "Global SL %",
+      "take_profit_ratio_per_position_param0": "TP % per Pos: {p0}%",
+      "profit_loss_ratio": "R:R (Reward/Risk)",
+      "order_mode": "Sizing Mode",
+      "by_amount_u": "By Quote Amt (U)",
+      "by_currency_amount": "By Base Qty",
+      "capital_guaranteed_activation_ratio": "BE Trigger %",
+      "capital_guaranteed_activation_logic": "BE Trigger Logic",
+      "floating_profit_single_position_reaches_ratio_capital_guaranteed_stop_loss_automatically_activated_stop_loss": "When one position's unrealized gain reaches this percentage, BE activates and moves the stop near Avg Entry.",
+      "essence_triggering_condition_price_better_cost": "The trigger checks whether price has moved enough in your favor from cost basis.",
+      "be_execution_locked_desc_param0": "At {p0}% unrealized gain, activate BE (local trigger, trailing market SL).",
+      "capital_guaranteed_premium_requirements_warehouse": "BE Premium per Pos",
+      "enter_trading_pair_estimation": "Select or enter a Trading Pair.",
+      "currency": "Coins",
+      "total_floating_loss_positions_param0_param1_global_stop_loss_triggered": "When total unrealized loss across all positions reaches {p0} {p1},\nthe Global SL triggers.",
+      "opening_position_achieves_overall_plan_positions_trigger_profit_taking_total_profit_param0_param1": "If the full planned size opens and every position hits TP, total profit is {p0} {p1}.",
+      "confirm_message": "Confirm plan execution:\n\n",
+      "project_chicken_wing_strategy_01_cfswing01": "📑 Plan: CFSwing 01 (CFswing01)\n",
+      "currency_param0": "📦 Asset: {p0}\n",
+      "direction_param0": "🎯 Side: {p0}\n",
+      "total_amount_param0": "💰 Total: {p0}\n\n",
+      "sure_want_create_plan": "Create this plan?",
+      "not_specified": "Unspecified",
+      "master_plan": "Overall Plan",
+      "estimated_global_average_price": "Est Overall Avg Px",
+      "estimated_global_stop_loss_price": "Est Global SL Px",
+      "estimated_stop_loss": "Est SL",
+      "estimated_stop_loss_direction_error": "Invalid Side"
+    },
+    "dialog": {
+      "enter_valid_total_planned_cost_u_slash_quantity": "Enter a valid total plan cost (U) or qty.",
+      "global_stop_loss_ratio_required": "Enter a Global SL % above 0.",
+      "profit_loss_ratio_required": "Enter an R:R above 0.",
+      "be_trigger_roi_required": "Enter a BE Trigger % above 0.",
+      "manual_be_premium_rate_required": "Enter a valid BE Premium per Pos.",
+      "unable_calculate_estimated_stop_loss_ratio": "Couldn't calculate the Est SL %. Enter a valid Avg Px and SL Px first."
+    }
+  },
+  "plan_cfswing02": {
+    "tooltip": {
+      "chicken_feet_strategy_02_band_slash_pin_only": "🐓 CFSwing 02 (CFswing02)",
+      "chicken_feet_strategy_operation_discipline": "🛡️ CFSwing Rules",
+      "message": "Do not close positions managed by this strategy manually in the exchange app.\nClosing them externally can desync the ledger.\nAlways use Manual Close in the strategy card."
+    },
+    "text": {
+      "cost_u": "Cost (U)",
+      "quantity": "Qty",
+      "is_submitting": "Creating...",
+      "generate_strategy_cards": "Create Strat Plan Cards",
+      "cf01_vs_cf02_core_difference": "How It Differs from CFSwing 01",
+      "cf01_vs_cf02_core_difference_desc": "CF01 uses a Global SL and shared params to manage the plan as a whole. CF02 configures and manages each position independently.",
+      "cf02_param_interaction_title": "Independent Position Settings",
+      "cf02_param_lock_interaction_desc": "Set the SL Px, R:R, and BE / Risk Multiple for each position. Unlock a position to edit its settings.",
+      "cf02_backend_respawn_desc": "If you change params and lock the position again while running, the strategy regenerates the affected subtasks. It also updates them when the position size changes.",
+      "cf02_ratio_meaning_title": "Parameter Details",
+      "cf02_rr_ratio_title": "R:R: ",
+      "cf02_rr_ratio_desc": "The TP percentage expressed as a multiple of the SL percentage.",
+      "cf02_be_risk_ratio_title": "BE / Risk Multiple: ",
+      "cf02_be_risk_ratio_desc": "The favorable move from cost basis that triggers BE, expressed as a multiple of the SL percentage.",
+      "direction": "Side",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "trading_pair": "Trading Pair",
+      "order_mode": "Sizing Mode",
+      "baseline_mode": "Baseline Mode",
+      "baseline_mode_sl_plus_rr": "SL Px + R:R",
+      "baseline_mode_tp_plus_rr": "TP Px + R:R",
+      "baseline_mode_sl_ratio_plus_rr": "SL % + R:R",
+      "baseline_mode_tp_ratio_plus_rr": "TP % + R:R",
+      "by_amount_u": "By Quote Amt (U)",
+      "by_currency_amount": "By Base Qty",
+      "capital_guaranteed_premium_requirements_warehouse": "BE Premium per Pos",
+      "enter_trading_pair_estimation": "Select or enter a Trading Pair.",
+      "confirm_message": "Confirm plan execution:\n\n",
+      "project_chicken_wing_strategy_02_cfswing02": "📑 Plan: CFSwing 02 (CFswing02)\n",
+      "currency_param0": "📦 Asset: {p0}\n",
+      "direction_param0": "🎯 Side: {p0}\n",
+      "total_amount_param0": "💰 Total: {p0}\n\n",
+      "sure_want_create_plan": "Create this plan?",
+      "not_specified": "Unspecified",
+      "master_plan": "Overall Plan"
+    },
+    "dialog": {
+      "enter_valid_total_planned_cost_u_slash_quantity": "Enter a valid total plan cost (U) or qty.",
+      "manual_be_premium_rate_required": "Enter a valid BE Premium per Pos."
+    }
+  },
+  "plan_cpm": {
+    "tooltip": {
+      "conditional_joint_opening_closing_cpm": "🧩 Conditional Coordinated Entry/Exit (CPM)",
+      "alarm_group": "Alert Group",
+      "position_1": "Pos #1",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "conditional_joint_opening_closing_strategy_tips": "Conditional Coordinated Entry/Exit Tips",
+      "message": "CPM plan cards can use accts other than the one selected at the top.\nCreate the card, then set the acct, asset, and qty for each subtask separately."
+    },
+    "text": {
+      "default_way_open_position": "Default Entry Method",
+      "default_way_close_position": "Default Exit Method",
+      "default_direction_opening_position": "Default Entry Side",
+      "default_direction_closing_positions": "Default Exit Side",
+      "core_positioning": "What It Does: ",
+      "this_is_a": "This is a ",
+      "cross_currency_cross_direction_cross_account_slash_exchange": "cross-asset, cross-side, multi-acct and multi-exchange",
+      "central_clearing_system_mission_execute_preset_position_opening_closing_tasks_concurrently_instant_specific_conditions": " coordinator. It executes all preset entry or exit tasks concurrently as soon as the trigger conditions are met.",
+      "two_trigger_modes": "🧠 Two Trigger Modes:",
+      "global_pnl": "1. Total PnL:",
+      "real_time_aggregation_positions_corresponding_subtasks_card": "Tracks the positions tied to every subtask on the card and calculates ",
+      "total_floating_profit_loss": "Total Unrealized PnL",
+      "fill_positive_number_e_g_500": "• Enter a positive number (e.g. 500) =",
+      "joint_take_profit": "Coordinated TP",
+      "triggered_total_float_500u": "(triggers when total unrealized PnL is ≥ 500 U)",
+      "fill_negative_numbers_e_g_200": "• Enter a negative number (e.g. -200) =",
+      "joint_stop_loss": "Coordinated SL",
+      "triggered_total_floating_loss_200u": "(triggers when total unrealized PnL is ≤ -200 U)",
+      "signal_formula": "2. Alert Combination:",
+      "utilize_slot_0_alarm_group_scout_make_decisions_through_logical_formulas": "Use Slot #0 (the alert group) to watch conditions. A logical formula decides when to trigger.",
+      "what_see_what_get": "Card Numbers: ",
+      "numbers_alert_card_1_2_3_correspond_directly_numbers_formula": "The numbers on the alert cards (1, 2, 3...) match the numbers in the formula.",
+      "logical_operations": "Operators: ",
+      "supports_parentheses": "Supports ! (NOT), & (AND), {'|'} (OR), and ( ) (parentheses).",
+      "status_latch_mechanism": "Latched Alert State:",
+      "alert_task_once": "Once an alert task ",
+      "trigger_complete": "triggers and completes",
+      "status_permanently_locked_formula": ", the formula treats it as ",
+      "until_policy_restarted": " until the strategy restarts.",
+      "example": "Example:",
+      "formula": "Formula ",
+      "alarm_1_triggered_ends_10_00_alarm_2_triggered_10_05_even_conditions_alert": ". Alert 1 triggers and ends at 10:00. Alert 2 triggers at 10:05. Even if alert 1's condition no longer holds (e.g. the price pulled back), the formula still evaluates as ",
+      "thereby_performing_joint_operations": " and executes the coordinated trade.",
+      "execution_mechanism_latent_launch": "🚀 Execution (Standby and Dispatch):",
+      "waiting": "Standby (Waiting): ",
+      "triggering_conditions_met_tasks_only_standby_locally": "Until the trigger, all tasks wait locally. They ",
+      "not_occupied": "don't tie up ",
+      "funds_placing_orders_exchange_not_reveal_intentions": "funds for exchange orders or reveal your intent.",
+      "concurrency_dispatch": "Concurrent Dispatch: ",
+      "once_triggered_system_instantly_converts_standby_tasks_real_orders_support": "At the trigger, all waiting tasks become live orders immediately (supports",
+      "chase_orders": "Chase",
+      "or": "or",
+      "market_price": "MARKET",
+      "multi_threaded_concurrent_execution": "). Orders execute concurrently across multiple threads.",
+      "mode_description": "🛠️ Direction Modes:",
+      "joint_closing": "Coordinated Exit: ",
+      "supports_one_click_filling_existing_positions_mainly_used_stop_profit_stop_loss_supports_pnl": "Auto-fill existing positions for TP or SL. Supports PnL and alert formula triggers.",
+      "joint_opening": "Coordinated Entry: ",
+      "existing_positions_not_read_used_opening_new_positions": "Opens new positions without reading existing ones. ",
+      "only_triggered_alert_formulas": "Only an alert formula can trigger it",
+      "no_pnl_due_no_position_generating_card_manually_configure_position_opening_task": "(there are no positions to calculate PnL from). Create the card, then configure the entry tasks manually.",
+      "joint_trigger_conditions": "Coordinated Trigger Conditions",
+      "global_position": "Global Position Mode",
+      "open_a_position": "Open Pos / Buy",
+      "close_position": "Close Pos / Sell",
+      "open_long": "Open Long",
+      "open_short": "Open Short",
+      "close_long": "Close Long",
+      "close_short": "Close Short",
+      "total_profit_loss": "Total PnL",
+      "alert_combination": "Alert Combination",
+      "confirm_message": "Confirm plan execution:\n\n",
+      "plan_conditional_joint_opening_closing_cpm": "📑 Plan: Conditional Coordinated Entry/Exit (CPM)\n",
+      "default_direction_param0": "🎯 Default Side: {p0}\n",
+      "trigger_condition_param0": "⚡ Trigger Condition: {p0}\n\n",
+      "note_cpm_plan_card_contains_multi_account_operations_configure_carefully_generating": "CPM can trade across multiple accts. Review its settings after creating the card.\n",
+      "sure_want_create_plan": "Create this plan?",
+      "is_submitting": "Creating...",
+      "generate_strategy_cards": "Create Strat Plan Cards",
+      "empty": "Close Short",
+      "pinduo": "Close Long"
+    },
+    "label": {
+      "global_pnl": "Total PnL",
+      "signal_formula": "Alert Combination",
+      "market_price": "MARKET",
+      "follow_up_order_1s": "Chase (1s)"
+    }
+  },
+  "plan_handoff": {
+    "tooltip": {
+      "order_handoff": "🤝 Order Handoff (Handoff)"
+    },
+    "text": {
+      "core_philosophy": "What It Does: ",
+      "automated_trading_system_based_father_child_tasks_chain_dependencies_supports_relay_single_card_first": "Automates trading through parent/child tasks and chained dependencies. Handoff works within a card (Lead Order → Follow-Up Order) and across cards (Upstream Card → Downstream Card).",
+      "chain_reaction": "🌀 Chained Dependencies:",
+      "specify": "You can select an ",
+      "already_exists": "existing",
+      "handoff_strategy_precondition_policy_activated_only_preset_policy_meets_certain_conditions": " Handoff or GC plan as an upstream dependency. Handoff can trigger from the terminal states of Follow-Up Orders A and B. GC only supports triggering on plan completion.",
+      "cross_exchange_support": "Cross-Exchange Support: ",
+      "pre_post_handoff_used": "Upstream and downstream Handoff plans can use ",
+      "different_exchange_accounts": "accts on different exchanges",
+      "dependency_determination_only_looks_status_front_card_not_restricted_exchange_type": ". The dependency checks the status of the upstream card or Follow-Up Order regardless of exchange.",
+      "trigger_conditions": "Trigger Conditions:",
+      "regardless_whether_one_two_relay_orders_cancels_other_order_retains_other_order_transaction_completed": "This card activates only if the entire upstream Strat Plan ends as COMPLETED. Terminal states such as PARTIAL, CANCELED, or FAILED leave this card untriggered.",
+      "card_only_triggered_prepositioned_card_completed_via_relay_take_profit_tp_front_end_card": "This card triggers only if upstream Follow-Up Order A ends as COMPLETED. If B ends first, or A ends first with a different Terminal State, this card fails immediately.",
+      "card_only_triggered_previous_card_completed_via_relay_b_stop_loss_sl": "This card triggers only if upstream Follow-Up Order B ends as COMPLETED. If A ends first, or B ends first with a different Terminal State, this card fails immediately.",
+      "cascade_risk_control": "Cascade Risk Control: ",
+      "front_card_stopped_manually_fails_unexpectedly_rear_cards_l2_l3_depend": "If the upstream card is stopped manually or fails unexpectedly, all dependent cards (L2, L3, etc.) are stopped by ",
+      "cascade_failure": "Cascading Failure",
+      "prevent_logic_breaks": ". This keeps downstream cards from running with a broken dependency.",
+      "unified_trigger_threshold": "🔒 Trigger Rule:",
+      "whether_handoff_card": "Within a Handoff card (",
+      "first_order_relay_order": "Lead Order → Follow-Up Order",
+      "between_different_handoffs": ") or between Handoff cards (",
+      "front_card_rear_card": "Upstream Card → Downstream Card",
+      "status_previous_link": "), the preceding step must be ",
+      "completed": "COMPLETED",
+      "only_next_ring_triggered": " to trigger the next step.",
+      "partial_completion_partial_not_considered_triggerable_state": "PARTIAL does not trigger the next step",
+      "processed_incomplete_link_interrupted": ". It's treated as incomplete and breaks the chain.",
+      "two_modes": "📋 Two Modes:",
+      "bracket": "1. Bracket Order: ",
+      "fully_automatic_position_opening_stop_profit_stop_loss_first_order_completed_system_automatically_calculates": "Automated entry with TP and SL. When the Lead Order fills, the system calculates prices and dispatches TP (Limit) and SL (Stop Market) tasks.",
+      "custom": "2. Custom: ",
+      "high_degree_freedom_first_order_running_click_empty_slot": "While the Lead Order is running, click an empty slot to ",
+      "preconfigured": "configure",
+      "relay_order_moment_first_order_completed_system_automatically_launches_pre_stored_relay_task": " a Follow-Up Order in advance. The configured follow-up tasks dispatch automatically as soon as the Lead Order fills.",
+      "relay_logic": "⚡ Follow-Up Logic:",
+      "cancel_another_order_oco": "Cancel Other Order (OCO): ",
+      "choose_one_two_stop_loss_transaction_cancels_stop_loss_stop_loss_transaction_cancels_stop": "Only one stays in play after a fill. A TP fill cancels the SL, and an SL fill cancels the TP.",
+      "reserve_another_order_parallel": "Keep Other Order (Parallel): ",
+      "two_parallel_lines_interfering_other_orders_completed_note_occupation_funds": "Both orders run independently and may both fill. Watch how much capital they tie up.",
+      "pre_strategy_card_dependency_triggers_strategy": "Upstream Strategy Card (Activation Dependency)",
+      "trigger_conditions_pre_strategy_card_status": "Activation Condition (Upstream Card Status)",
+      "relay_order_type": "Follow-Up Order Type",
+      "preset_policy_expired_automatically_reset_none": "The upstream plan is no longer valid. The dependency was reset to None.",
+      "profit_text": "Approx {p0} U {p1}",
+      "pre_profit_price_param0_pre_profit_param1": "Est TP Px {p0}\nEst Profit {p1}",
+      "pre_stop_loss_price_param0_pre_loss_param1": "Est SL Px {p0}\nEst Loss {p1}",
+      "open_short": "Open Short",
+      "empty": "Close Short",
+      "pinduo": "Close Long",
+      "bracket_list": "Bracket Order",
+      "customize": "Custom",
+      "confirm_message": "Confirm plan execution:\n\n",
+      "plan_order_handoff": "📑 Plan: Order Handoff (Handoff)\n",
+      "currency_param0": "📦 Asset: {p0}\n",
+      "operation_param0": "🎯 Action: {p0}\n",
+      "total_amount_param0": "💰 Total: {p0}\n",
+      "mode_param0": "🔗 Mode: {p0}\n\n",
+      "sure_want_create_plan": "Create this plan?",
+      "first_order_amount_u": "Head Order Amt (U)",
+      "first_order_quantity": "Head Order Qty",
+      "price_trigger_optional": "Price Trigger (Optional)",
+      "relay_order_mode_one_orders_completed": "Follow-Up Mode (After Either Order Fills)",
+      "cancel_another_order": "Cancel Other Order",
+      "keep_another_order": "Keep Other Order",
+      "is_submitting": "Creating...",
+      "generate_strategy_cards": "Create Strat Plan Cards",
+      "market_type": "Market Type",
+      "futures_goods": "Perps",
+      "spot_goods": "Spot",
+      "direction": "Side",
+      "spot_direction": "Spot Side",
+      "buy": "Buy",
+      "open_long": "Open Long",
+      "trading_pair": "Trading Pair",
+      "order_mode": "Sizing Mode",
+      "by_amount_u": "By Quote Amt (U)",
+      "by_currency_amount": "By Base Qty",
+      "take_profit_ratio": "TP %",
+      "stop_loss_ratio": "SL %",
+      "profit_loss_ratio": "R:R (Reward/Risk)",
+      "market_rule_hint_futures": "Step: {p0} {p1}   MinNo: {p2} U",
+      "market_rule_hint_spot": "Step: {p0} {p1}   MinNo: {p2} U",
+      "market_rule_hint_spot_okx": "Step: {p0} {p1}   MinSz: {p2} {p1}",
+      "not_specified": "Unspecified",
+      "card_triggered_once_front_card_any_relay_side_completed": "This card activates as soon as either upstream Handoff order (A/B or TP/SL) ends as COMPLETED. It acts immediately regardless of the upstream card's Terminal State or the other order's status."
+    },
+    "label": {
+      "none": "None",
+      "no_matter_what": "Strat Plan complete (plan level)",
+      "any_side_completed": "Either Follow-Up Order complete (subtask level)",
+      "completed_passed_relay_single_tp_single_only": "Follow-Up Order A (or TP) complete (subtask level)",
+      "completed_passed_relay_single_b_sl_single_only": "Follow-Up Order B (or SL) complete (subtask level)",
+      "bracket": "Bracket Order",
+      "custom": "Custom",
+      "no_pre_strategy_cards": "No Upstream Strategy Cards"
+    },
+    "error": {
+      "failed_load_alias": "Couldn't load the alias."
+    },
+    "dialog": {
+      "enter_valid_investment_amount_slash_quantity": "Enter a valid investment amount or qty.",
+      "select_slash_enter_trading_pair": "Select or enter a Trading Pair.",
+      "take_profit_ratio_required": "Enter a TP % above 0.",
+      "stop_loss_ratio_required": "Enter an SL % above 0."
+    },
+    "status": {
+      "open_long": "Open Long"
+    },
+    "placeholder": {
+      "default_is_immediate": "Optional if blank"
+    }
+  },
+  "plan_scaled": {
+    "tooltip": {
+      "scaled_orders": "📏 Scaled Orders",
+      "currently_high_left_low_right_card_slot_parameter_values_high_low_click_switch_touch": "High to low from left to right. Tray values descend. Click to switch to Top-Fading Mode.",
+      "currently_left_low_right_high_card_slot_parameter_value_low_high_click_switch_bottom": "Low to high from left to right. Tray values ascend. Click to switch to Bottom-Fishing Mode.",
+      "plan_generated": "Plan Created",
+      "message": "💡 Tip: Set up the first position and click Lock. Then double-click the Copy icon in the upper right to apply the config to all subsequent positions."
+    },
+    "placeholder": {
+      "default_is_immediate": "Optional if blank",
+      "auto_max_value": "Auto (Max)",
+      "auto_waiting_market_rules": "Auto (Waiting for Market Rules)",
+      "auto_max_value_param0_slots": "Auto (Max: {p0} positions)",
+      "auto_cannot_allocate": "Auto (Market Rules Cannot Be Met)"
+    },
+    "text": {
+      "core_logic": "What It Does: ",
+      "multiple_sub_task_cards_automatically_generated_specified_price_range_task_independently_configured_executed_achieve": "Creates multiple subtask cards across the selected price range. Configure and run each task independently to scale into or out of a position.",
+      "price_range_allocation": "Price Spacing: ",
+      "prices_evenly_distributed_range_example_5_orders_range_50000_55000": "Prices are evenly spaced. Example with 5 orders from 50,000 to 55,000:",
+      "order_1_50000_order_2_51250_order_3_52500_order_4_53750_order_5": "Order 1: 50,000 {'|'} Order 2: 51,250 {'|'} Order 3: 52,500 {'|'} Order 4: 53,750 {'|'} Order 5: 55,000",
+      "fund_allocation_model": "Budget Allocation Mode:",
+      "fixed": "Fixed: ",
+      "order_amount_equal": "All orders have the same amount.",
+      "increment": "Ascending ▲: ",
+      "higher_price_greater_amount": "Higher prices get larger amounts.",
+      "decreasing": "Descending ▼: ",
+      "lower_price_greater_amount": "Lower prices get larger amounts.",
+      "random": "Random: ",
+      "amount_randomly_allocated_amount_allocated_per_position_fluctuates_5": "Amounts are randomized (±5% per position).",
+      "smart_partition_brief_fixed": "(Smart Splitting: quantities are as even as possible)",
+      "smart_partition_brief_asc": "(Smart Splitting: higher prices get larger quantities)",
+      "smart_partition_brief_desc": "(Smart Splitting: lower prices get larger quantities)",
+      "smart_partition_brief_random": "(Smart Splitting: favors the position count with the most possible allocations, then shuffles the quantities)",
+      "segment_parameter_type": "Scale Basis:",
+      "universal_price_trigger": "Universal - Price Trigger: ",
+      "range_price_mapped_subtask_price_trigger_optional": "Range prices map to the subtask's optional Price Trigger.",
+      "exclusive_ordinary_limit_price": "Specific - Standard LMT: ",
+      "only_normal_price_limit_selected_subtask_range_price_mapped_exchange_pending_order_price": "Subtasks support Standard LMT only. Range prices map to the exchange limit price.",
+      "exclusive_cond_order_limit_price": "Specific - Cond. Order Limit: ",
+      "only_cond_selected_subtask_range_price_mapped_cond_limit_price": "Subtasks support Cond. Order only. Range prices map to Order Px.",
+      "exclusive_capital_loss": "Specific - BE: ",
+      "only_breakeven_optional_subtask_range_price_mapped_price_better_cost": "Subtasks support BE only. Range values map to Px Better Than Entry (%).",
+      "dedicated_pick_up_order": "Specific - Wick Catcher: ",
+      "only_pin_receiving_order_optional_subtask_range_price_mapped_pin_receiving_offset_ratio": "Subtasks support Wick Catcher only. Range values map to Wick Offset %.",
+      "quick_operation_skills_one_click_copy": "🚀 Quick Setup with Copy",
+      "pending_allocation_stage_configuring_certain_position_example_position_1_clicking_lock": "During setup, configure and lock a position (for example, position #1). Then ",
+      "double_click": "double-click",
+      "copy_button_upper_right_corner_card": " the Copy button in the upper right of its card:",
+      "full_clone": "Copy All: ",
+      "subtasks_position_1_such_twap_chase_copied_subsequent_unlocked_positions": "All subtasks in position #1 (for example, a TWAP and a Chase) copy to subsequent unlocked positions.",
+      "fund_adaptive": "Size Adaptation: ",
+      "amount_subtask_based_total_quota_target_slot": "Each subtask's amount is ",
+      "proportional_scaling": "Proportional Scaling",
+      "example": "Example:",
+      "position_1_quota_1000u_including_600u_task_1a_accounting_60_300u_task_1b_accounting": "Position #1 has a 1,000 U allocation. Task 1a uses 600 U (60%) and task 1b uses 300 U (30%).",
+      "copied_warehouse_2_quota_200u_amounts_two_new_tasks_generated_automatically_adjusted_120u_still": "Copy them to position #2 with a 200 U allocation. The new tasks are automatically sized to 120 U (still 60%) and 60 U (still 30%).",
+      "extremely_flexible": "Custom Setup: ",
+      "not_use_replication_also_configure_completely_different_strategy_types_parameters_slot_implement_complex_segmented": "You can configure different strategy types and params in each slot to build more complex scaled entries.",
+      "piece_parameter_type": "Scale Basis",
+      "market_type": "Market Type",
+      "position": "Pos",
+      "open_a_position": "Open Pos",
+      "close_position": "Close Pos",
+      "price_trigger_optional": "Price Trigger (Optional)",
+      "trading_pair": "Trading Pair",
+      "futures_goods": "Perps",
+      "spot_goods": "Spot",
+      "order_mode": "Sizing Mode",
+      "by_amount_u": "By Quote Amt (U)",
+      "by_currency_amount": "By Base Qty",
+      "bottom_up_mode_suitable": "Bottom-Fishing Mode suits ",
+      "empty": "Close Short",
+      "open_long": "Open Long",
+      "exchange_limit_price_pending_order_range": "Exchange LMT Px Range",
+      "cond_order_limit_price_range": "Cond. Limit Px Range",
+      "capital_guaranteed_activation_ratio_range": "BE Trigger % Range",
+      "pin_offset_ratio_interval": "Wick Offset % Range",
+      "price_range": "Price Range",
+      "minimum_pending_order_price": "Lowest Resting Order Px",
+      "minimum_cond_order_limit_price": "Lowest Order Limit",
+      "minimum_capital_preservation_ratio": "Min BE Trigger %",
+      "minimum_pin_ratio": "Min Wick Offset %",
+      "lowest_price": "Lowest Px",
+      "maximum_pending_order_price": "Highest Resting Order Px",
+      "maximum_cond_order_limit_price": "Highest Order Limit",
+      "maximum_capital_preservation_ratio": "Max BE Trigger %",
+      "maximum_pin_ratio": "Max Wick Offset %",
+      "highest_price": "Highest Px",
+      "confirm_message": "Confirm plan execution:\n\n",
+      "plan_scaled_order_scaled": "📑 Plan: Scaled Orders (Scaled)\n",
+      "currency_param0": "📦 Asset: {p0}\n",
+      "total_amount_param0": "💰 Total: {p0}\n",
+      "number_pens_param0_pens": "🔢 Orders: {p0}\n\n",
+      "sure_want_create_plan": "Create this plan?",
+      "is_price_range_descending": "High to Low",
+      "low_to_high": "Low to High",
+      "total_cost": "Total Cost",
+      "total_quantity": "Total Qty",
+      "is_submitting": "Calculating...",
+      "generate_strategy_cards": "Create Strat Plan Cards",
+      "touch_top_mode_suitable": "Top-Fading Mode suits ",
+      "pinduo": "Close Long",
+      "open_short": "Open Short",
+      "lowest_price_highest_price": "Lowest Px must be below Highest Px.",
+      "number_of_positions": "Leg Count",
+      "smart_partition": "Smart Splitting",
+      "manual_partition": "Manual Splitting",
+      "fixed_2": "Fixed",
+      "funds_evenly_distributed": "Equal Allocation",
+      "positions_allocated_same_amount_funds": "Every position gets the same budget.",
+      "example_total_planned_cost_10000u_divided_5_warehouses": "Example: split a total plan cost of 10,000 U across 5 positions.",
+      "price_1500_allocation_quota_2000_00_u": "Px 1,500: allocate 2,000.00 U",
+      "price_1625_allocation_quota_2000_00_u": "Px 1,625: allocate 2,000.00 U",
+      "price_1750_allocation_quota_2000_00_u": "Px 1,750: allocate 2,000.00 U",
+      "price_1875_allocation_quota_2000_00_u": "Px 1,875: allocate 2,000.00 U",
+      "price_2000_allocation_quota_2000_00_u": "Px 2,000: allocate 2,000.00 U",
+      "funds_ascending_order_price": "Larger Notional at Higher Px",
+      "higher_price_funds_allocated_increasing_weight": "Higher prices get more capital (ascending weights).",
+      "price_1500_allocation_quota_666_67_u": "Px 1,500: allocate 666.67 U",
+      "price_1625_allocation_quota_1333_33_u": "Px 1,625: allocate 1,333.33 U",
+      "price_1875_allocation_quota_2666_67_u": "Px 1,875: allocate 2,666.67 U",
+      "price_2000_allocation_quota_3333_33_u": "Px 2,000: allocate 3,333.33 U",
+      "funds_descending_order_price": "Larger Notional at Lower Px",
+      "lower_price_funds_allocated_decreasing_weight": "Lower prices get more capital (descending weights).",
+      "price_1500_allocation_quota_3333_33_u": "Px 1,500: allocate 3,333.33 U",
+      "price_1625_allocation_quota_2666_67_u": "Px 1,625: allocate 2,666.67 U",
+      "price_1875_allocation_quota_1333_33_u": "Px 1,875: allocate 1,333.33 U",
+      "price_2000_allocation_quota_666_67_u": "Px 2,000: allocate 666.67 U",
+      "random_2": "Random",
+      "funds_fluctuate_randomly": "Randomize Allocations",
+      "allocation_amount_position_fluctuates_randomly_5_based_average_value_simulating_uncertainty_manual_order_placement": "Each position's allocation varies randomly by ±5% from the average to simulate uneven manual sizing.",
+      "average_2000u": "Average: 2,000 U",
+      "actual_allocation_randomly_generated_between_1900u_2100u": "Actual allocations may fall anywhere from 1,900 U to 2,100 U.",
+      "quantity_evenly_distributed": "Equal Size",
+      "positions_allocated_same_quantity": "Spread qty evenly across positions in exchange step sizes. Discard any remainder too small for a step.",
+      "smart_quantity_example_header": "Example: Smart Splitting sizes orders according to exchange rules.",
+      "smart_quantity_fixed_row_1": "Each position's base qty must meet both Min Order Qty and step size rules.",
+      "smart_quantity_fixed_row_2": "Fixed mode keeps quantities equal and prioritizes the largest possible position count.",
+      "smart_quantity_fixed_row_3": "Any remainder worth less than one step stays unallocated.",
+      "quantity_ascending_order_price": "Larger Sz at Higher Px",
+      "higher_price_quantity_allocated_more": "Higher prices get larger quantities. Qty strictly increases by at least one step per position.",
+      "smart_quantity_asc_row_1": "Start at the lowest-priced position and meet Min Order Qty first.",
+      "smart_quantity_asc_row_2": "Each following position gets at least one step more than the previous one.",
+      "smart_quantity_asc_row_3": "Spread the remaining qty as evenly as possible within the total budget.",
+      "quantity_descending_order_price": "Larger Sz at Lower Px",
+      "lower_price_quantity_allocated_more": "Lower prices get larger quantities. Qty strictly decreases by at least one step as prices rise.",
+      "smart_quantity_desc_row_1": "Start at the highest-priced position and meet Min Order Qty first.",
+      "smart_quantity_desc_row_2": "Increase qty toward lower prices so neighboring positions differ by at least one step.",
+      "smart_quantity_desc_row_3": "Spread the remaining qty as evenly as possible within the total budget.",
+      "quantity_random_reshuffle": "Shuffle Order Sizes",
+      "quantity_random_reshuffle_desc": "Randomly allocate extra qty in exchange step sizes without varying the budget by ±5%.",
+      "smart_quantity_random_row_1": "Choose the position count that gives the most possible order-qty permutations.",
+      "smart_quantity_random_row_2": "Meet Min Order Qty for each position first, then randomly add qty in whole steps.",
+      "smart_quantity_random_row_3": "Stop when the remainder is too small to add another step.",
+      "not_specified": "Unspecified",
+      "plan": "Plan"
+    },
+    "label": {
+      "universal_price_trigger": "Universal - Price Trigger",
+      "exclusive_ordinary_limit_price": "Specific - Standard LMT",
+      "exclusive_cond_order_limit_price": "Specific - Cond. Order Limit",
+      "exclusive_capital_loss": "Specific - BE",
+      "dedicated_needle_pick_up_list": "Specific - WICK"
+    },
+    "dialog": {
+      "enter_complete_price_range_lowest_highest_price": "Enter both ends of the price range (Lowest Px and Highest Px).",
+      "enter_valid_position_quantity": "Enter a valid position count.",
+      "error_lowest_price_highest_price": "Error: Lowest Px must be below Highest Px.",
+      "enter_investment_amount_slash_quantity": "Enter the investment amount or qty.",
+      "smart_partition_rule_not_ready": "Smart Splitting failed. The exchange step size is unavailable. Try again shortly.",
+      "smart_partition_cannot_allocate_under_exchange_rules": "Smart Splitting failed. The total is too small to meet the exchange's order minimums."
+    }
+  },
+  "grid_common": {
+    "approx_quote_amount": "(Approx {p0} U)",
+    "approx_quote_range": "(Approx {p0}–{p1} U)"
+  },
+  "plan_grid01": {
+    "tooltip": {
+      "suggested_initial_margin": "Suggested Initial Margin = Effective Invest Amt + 5% of Effective Invest Amt\n\nSuggested Initial Margin is what to have ready in the acct running the grid. Invest Amt is the amount you enter for the plan.\nThe margin suggestion exceeds the minimum investment to cover fees, Funding, Maintenance Margin, and other costs beyond resting orders.\nTop up the buffer as needed while the grid runs. Without it, entries may fail or other issues may occur.",
+      "suggested_initial_margin_note": "Effective Invest Amt is the actual capital used by the grid. It sums the executable size at each price from leverage, step size, and grid spacing. Any remainder too small to add one step to every entry level is excluded.",
+      "per_grid_profit_after_fee": "Orders require a minimum Profit per Grid of 0.01 U after fees.",
+      "create_behavior_qty_logic_title": "How Initial Position Size Is Calculated",
+      "create_behavior_qty_logic_long": "Long Grid: Calculate the qty per order and count eligible long-entry levels above the current price. The initial position is the sum of the quantities at those levels. With one grid and a price inside its range, open the single long-entry qty directly.",
+      "create_behavior_qty_logic_example_long": "Example: Long Grid from 100 to 500, with 4 grids at 100/200/300/400/500 and the price at 260. The eligible long-entry levels above price are 300 and 400. The top level (500) never posts a long entry. Initial position size = qty per order × 2.",
+      "create_behavior_qty_logic_short": "Short Grid: Calculate the qty per order and count eligible short-entry levels below the current price. The initial position is the sum of the quantities at those levels. With one grid and a price inside its range, open the single short-entry qty directly.",
+      "create_behavior_qty_logic_example_short": "Example: Short Grid from 100 to 500, with 4 grids at 100/200/300/400/500 and the price at 420. The eligible short-entry levels below price are 200, 300, and 400. The bottom level (100) never posts a short entry. Initial position size = qty per order × 3.",
+      "terminate_behavior_forced_close_all": "A TP or SL trigger overrides the On Stop setting and closes positions using its configured execution method.",
+      "need_symbol": "Enter a Trading Pair first.",
+      "need_valid_range": "Enter a valid price range and grid count first.",
+      "fetching_symbol_market_data": "Fetching asset data...",
+      "refresh_symbol_market_data": "Refresh Asset Data",
+      "need_valid_investment": "Enter a valid Invest Amt and Leverage.",
+      "minimum_investment_param0_param1": "This grid needs at least {p0} {p1} of investment.",
+      "profit_too_low": "Minimum Profit per Grid must be at least 0.01 U.",
+      "generate_stage01_placeholder": "Create GRID01 Plan Card",
+      "form_overview_title": "🌐 GRID01",
+      "form_overview_line_1_tag": "1. Core Mechanism",
+      "form_overview_line_1_desc": ": The grid keeps orders at preset price levels. When an order fills at one level, the strategy immediately places the corresponding exit at the neighboring level on the opposite side. It trades swings by buying low and selling high, or selling high and buying back low.",
+      "form_overview_line_2_tag": "2. Direction Logic",
+      "form_overview_line_2_desc": ": Long Grid opens longs below the current price and closes them above it. Short Grid opens shorts above the current price and closes them below it. Neutral Grid posts short entries above and long entries below the current price.",
+      "form_overview_line_3_tag": "3. Initial Stage",
+      "form_overview_line_3_desc": ": Long and Short Grids can open an initial position with MARKET or Chase at launch to catch a dip or bounce. With None or Neutral Grid selected, the first order waits until the market reaches its grid level.",
+      "form_overview_line_4_tag": "4. PnL & Risk",
+      "form_overview_line_4_desc": ": Passive grid fills use the maker fee rate. Aggressive fills, such as market taker trades, use the taker rate. A manual stop, TP/SL trigger, or critical error starts the plan's settlement and exit flow.",
+      "form_overview_note": "⚠️ Trade only through the grid. Manually changing live positions in the exchange app can desync the ledger, disable risk controls, or cause unrecoverable losses the plan didn't account for.\n💡 Keep enough Avail Balance in the perps acct beyond the planned investment to cover variable costs such as forced closes and funding."
+    },
+    "placeholder": {
+      "required": "Required",
+      "maker_fee_rate": "0.02",
+      "taker_fee_rate": "0.05",
+      "rsi_recommendation_greater_70": "Suggested: > 70",
+      "rsi_recommendation_less_30": "Suggested: < 30",
+      "lower_price": "Lowest Px",
+      "upper_price": "Highest Px",
+      "grid_count": "Enter grid count",
+      "investment_amount": "Enter Invest Amt",
+      "leverage": "1"
+    },
+    "text": {
+      "rsi_trigger_optional": "RSI Trigger (Optional)",
+      "price_trigger_optional": "Price Trigger (Optional)",
+      "trading_pair": "Trading Pair",
+      "grid_type": "Grid Type",
+      "maker_fee_rate": "Maker Fee Rate",
+      "taker_fee_rate": "Taker Fee Rate",
+      "price_range": "Price Range",
+      "take_profit_condition": "TP Condition",
+      "stop_loss_condition": "SL Condition",
+      "grid_count": "Grid Count",
+      "grid_distribution": "Grid Distribution",
+      "create_behavior": "On Creation",
+      "terminate_behavior": "On Stop",
+      "investment_amount": "Invest Amt",
+      "leverage": "Leverage",
+      "lowest_price_highest_price": "Lowest Px must be below Highest Px.",
+      "total_investment": "Total Invest Amt",
+      "per_order_quantity": "Qty per Order",
+      "grid_spacing": "Grid Spacing",
+      "per_grid_profit_after_fee": "Profit per Grid",
+      "estimated_liq_long": "Est Liq Px (Long)",
+      "estimated_liq_short": "Est Liq Px (Short)",
+      "suggested_initial_margin": "Suggested Initial Margin",
+      "suggested_at_least_param0_param1": "≥ {p0} {p1}",
+      "generate_strategy_cards": "Create Strat Plan Cards",
+      "neutral_grid": "Neutral Grid",
+      "long_grid": "Long Grid",
+      "short_grid": "Short Grid",
+      "long_only": "Long",
+      "short_only": "Short",
+      "grid_suffix": " Grid",
+      "arithmetic_grid": "Arith",
+      "geometric_grid": "Geom",
+      "tp_mode_price": "Px",
+      "tp_mode_profit_amount": "PnL Amt",
+      "tp_mode_return_rate": "Rate of Return",
+      "condition_compare_gte": "≥",
+      "condition_compare_lte": "≤",
+      "condition_compare_cross": "Crosses",
+      "condition_compare_cross_short": "Cross",
+      "execution_chase_1s": "Chase (1s)",
+      "execution_market": "MARKET",
+      "sl_mode_price": "Px",
+      "sl_mode_loss_amount": "PnL Amt",
+      "sl_mode_return_rate": "Rate of Return",
+      "create_behavior_none": "None",
+      "create_behavior_market": "Enter at MKT",
+      "create_behavior_chase": "Chase Entry",
+      "terminate_behavior_market_close_all": "Close All at Market",
+      "terminate_behavior_chase_close_all": "Close All via Chase",
+      "terminate_behavior_keep_position": "Keep Remaining Pos",
+      "step_size_label": "Step",
+      "min_notional_label": "MinNotional"
+    },
+    "dialog": {
+      "rsi_threshold_required": "Enter the RSI Trigger threshold.",
+      "price_trigger_required": "Enter the Price Trigger level.",
+      "take_profit_value_required": "Enter the value for the selected TP condition.",
+      "stop_loss_value_required": "Enter the value for the selected SL condition.",
+      "confirm_create_plan_param0_param1_param2_param3_param4_param5_param6": "Confirm plan execution:\n\nTrading Pair: {p0}\nGrid Type: {p1}\nPrice Range: {p2}\nGrid Count: {p3}\nInvest Amt: {p4}\nLeverage: {p5}\nTotal Invest Amt: {p6}\n\nCreate this plan?"
+    }
+  },
+  "plan_grid02": {
+    "tooltip": {
+      "create_behavior_qty_logic_title": "How Initial Position Size Is Calculated",
+      "create_behavior_qty_logic_long": "Long Grid: With market entry selected under On Creation, the grid counts long-entry levels above the current price that would otherwise wait. It buys the corresponding shares of the selected Outcome at market. With None selected, it simply waits for grid fills.",
+      "create_behavior_qty_logic_example_long": "Example: YES is 43¢ and the range is 20¢ to 60¢, with levels at 20/30/40/50/60. With None selected, launch only posts YES buys at 40/30/20. With market entry selected, it also buys the upfront shares needed for the levels above the launch price.",
+      "create_behavior_qty_logic_short": "Short Grid: With market entry selected under On Creation, size is calculated as a short on the current token. Before submission, it becomes a market buy on the opposite Outcome. With None selected, the grid simply waits for fills.",
+      "create_behavior_qty_logic_example_short": "Example: A nominal NO short at 60¢ translates to the YES side at 40¢. Market entry on creation uses the same conversion.",
+      "terminate_behavior_forced_close_all": "A TP or SL trigger overrides On Stop and closes positions at market.",
+      "need_valid_range": "Enter a valid price range and grid count first.",
+      "fetching_symbol_market_data": "Fetching asset data...",
+      "refresh_symbol_market_data": "Refresh Asset Data",
+      "need_valid_investment": "Enter a valid Invest Amt.",
+      "minimum_investment_param0_param1": "This grid needs at least {p0} {p1} of investment.",
+      "create_market_latest_price_required_param0": "Mid Px is unavailable, so the initial market order can't be verified to exceed {p0} USDC.\n\nClick Refresh next to Market ID to get Mid Px, then place the order.",
+      "create_market_taker_min_notional_param0": "At the current settings, market entry would fail because the taker amount is below {p0} USDC.\n\nSet On Creation to None or increase Total Invest Amt before placing the order.",
+      "profit_too_low": "Minimum Profit per Grid must be at least 0.01 U.",
+      "generate_stage02_placeholder": "Create GRID02 Plan Card",
+      "plan_started": "Plan started",
+      "plan_started_message": "GRID02 is now running.",
+      "form_overview_title": "🌐 GRID02",
+      "form_overview_line_1_tag": "1. Core Mechanism",
+      "form_overview_line_1_desc": ": GRID02 places grid levels along the selected Polymarket Outcome's price axis. Long Grid buys low and sells high using shares of that Outcome alone. Neutral Grid manages shares of both outcomes to trade swings on both sides of the range.",
+      "form_overview_line_2_tag": "2. Direction Logic",
+      "form_overview_line_2_desc": ": Long Grid buys shares of the selected Outcome below the current price and sells when price rebounds. Neutral Grid leaves a gap near the current price. Below it, the grid buys shares of the selected Outcome. Above it, the grid buys the opposite Outcome. A nominal Open Short is grid terminology for buying the opposite Outcome on Polymarket.",
+      "form_overview_line_3_tag": "3. Initial Stage",
+      "form_overview_line_3_desc": ": Long Grid supports None or market entry on creation. Neutral Grid always starts flat and skips market entry. Before submission, GRID02 converts each grid action into a buy or sell of the appropriate YES or NO shares.",
+      "form_overview_line_4_tag": "4. PnL & Risk",
+      "form_overview_line_4_desc": ": GRID02 computes Rate of Return from Matched Profit and Unmatched PnL. Opposite-outcome buys are converted to the selected Outcome's price scale before calculating PnL. TP and SL always execute at market. On Stop offers Keep Remaining Pos and Close All at Market.",
+      "form_overview_note": "⚠️ Trade only through the grid. Manually trading shares in the same Polymarket market can desync the plan ledger from live positions.\n💡 Enter prices in cents. The plan uses the corresponding 0 to 1 Pred Mkt price for execution. GRID02 trades spot outcome shares, so leverage, margin, and liquidation prices do not apply."
+    },
+    "placeholder": {
+      "default_is_immediate": "Optional if blank",
+      "required": "Required",
+      "rsi_recommendation_greater_70": "Suggested: > 70",
+      "rsi_recommendation_less_30": "Suggested: < 30",
+      "lower_price": "Lowest Px",
+      "upper_price": "Highest Px",
+      "grid_count": "Enter grid count",
+      "investment_amount": "Enter Total Invest Amt"
+    },
+    "text": {
+      "price_trigger_optional": "Price Trigger (Optional)",
+      "grid_type": "Grid Type",
+      "price_range": "Price Range",
+      "take_profit_condition": "TP Condition",
+      "stop_loss_condition": "SL Condition",
+      "grid_count": "Grid Count",
+      "grid_distribution": "Grid Distribution",
+      "create_behavior": "On Creation",
+      "terminate_behavior": "On Stop",
+      "total_investment_amount": "Total Invest Amt",
+      "latest_price": "Mid Px",
+      "lowest_price_highest_price": "Lowest Px must be below Highest Px.",
+      "total_investment": "Total Invest Amt",
+      "per_order_quantity": "Qty per Order",
+      "grid_spacing": "Grid Spacing",
+      "per_grid_profit": "Profit per Grid",
+      "suggested_at_least_param0_param1": "≥ {p0} {p1}",
+      "generate_strategy_cards": "Create Strat Plan Cards",
+      "neutral_grid": "Neutral Grid",
+      "long_grid": "Long Grid",
+      "short_grid": "Short Grid",
+      "long_only": "Long",
+      "grid_suffix": " Grid",
+      "arithmetic_grid": "Arith",
+      "geometric_grid": "Geom",
+      "tp_mode_price": "Px",
+      "tp_mode_profit_amount": "PnL Amt",
+      "tp_mode_return_rate": "Rate of Return",
+      "condition_compare_gte": "≥",
+      "condition_compare_lte": "≤",
+      "condition_compare_cross": "Crosses",
+      "condition_compare_cross_short": "Cross",
+      "execution_market": "MARKET",
+      "sl_mode_price": "Px",
+      "sl_mode_loss_amount": "PnL Amt",
+      "sl_mode_return_rate": "Rate of Return",
+      "create_behavior_none": "None",
+      "create_behavior_market": "Enter at MKT",
+      "terminate_behavior_market_close_all": "Close All at Market",
+      "terminate_behavior_keep_position": "Keep Remaining Pos",
+      "step_size_label": "Step",
+      "min_size_label": "MinSize",
+      "min_notional_label": "MinNotional",
+      "share_unit": "share"
+    },
+    "dialog": {
+      "rsi_threshold_required": "Enter the RSI Trigger threshold.",
+      "take_profit_value_required": "Enter the value for the selected TP condition.",
+      "stop_loss_value_required": "Enter the value for the selected SL condition.",
+      "confirm_create_plan_pm_param0_param1_param2_param3_param4_param5": "Confirm plan execution:\n\nPred Mkt: {p0}\nGrid Type: {p1}\nPrice Range: {p2}\nGrid Count: {p3}\nInvest Amt: {p4}\nTotal Invest Amt: {p5}\n\nCreate this plan?"
+    }
+  },
+  "plan_card_grid01": {
+    "text": {
+      "currency": "Coins",
+      "not_selected": "Not Selected",
+      "not_started": "Awaiting Launch",
+      "realtime_price": "Last Px",
+      "below_grid": "Below Grid Range",
+      "above_grid": "Above Grid Range",
+      "paired_count": "Matched Trades",
+      "count_param0": "{p0}×",
+      "theoretical_liq_price": "Theoretical Liq Px",
+      "realized_fee": "Realized Fees",
+      "current_unpaired_pnl": "Unmatched PnL",
+      "current_paired_profit": "Matched Profit",
+      "return_rate": "Rate of Return",
+      "current_position_quantity": "Current Position Sz",
+      "progress_prefix": "Progress: ",
+      "stopping_strategy": "Stop Plan",
+      "cancel_plans": "Cancel Plan",
+      "thumbnail_order_count": "Open Orders",
+      "thumbnail_buy_orders": "Buy Orders",
+      "thumbnail_sell_orders": "Sell Orders",
+      "buy_orders_param0": "Buy Orders ({p0})",
+      "sell_orders_param0": "Sell Orders ({p0})",
+      "fallback_records_param0": "Order Replacement Log ({p0})",
+      "fallback_record_grid_short": "Grid",
+      "fallback_record_actual_short": "Fill",
+      "fallback_record_real_short": "Actual",
+      "fallback_record_offset_cents_param0": "[Order Replacement Offset {p0}¢]",
+      "order_actual_price_param0": "[Actual {p0}]",
+      "actual_buy": "Buy",
+      "actual_sell": "Sell",
+      "collapse_order_book": "Hide Orders Info",
+      "expand_order_book": "Show Orders Info",
+      "account_fixed": "Acct (Fixed): ",
+      "trading_pair_fixed": "Trading Pair (Fixed): ",
+      "grid_type_fixed": "Grid Type (Fixed): ",
+      "price_range_fixed": "Price Range (Fixed): ",
+      "grid_count_fixed": "Grid Count (Fixed): ",
+      "per_order_quantity_fixed": "Qty per Order (Fixed): ",
+      "fee_rate_fixed": "Fee Rate (Fixed): ",
+      "per_grid_profit_fixed": "Profit per Grid (Fixed): ",
+      "price_trigger_fixed": "Price Trigger (Fixed): ",
+      "rsi_trigger_fixed": "RSI Trigger (Fixed): ",
+      "create_behavior_fixed": "On Creation (Fixed): ",
+      "terminate_behavior_default": "On Stop (Default): ",
+      "initial_position_quantity_runtime": "Initial Position Sz (Set at Launch): ",
+      "take_profit_default": "TP Condition (Default): ",
+      "stop_loss_default": "SL Condition (Default): ",
+      "investment_amount_fixed": "Invest Amt (Fixed): ",
+      "leverage_fixed": "Leverage (Fixed): ",
+      "total_investment_fixed": "Total Invest Amt (Fixed): ",
+      "start_time": "Start Time: ",
+      "end_time": "End Time: ",
+      "calculated_at_startup": "Calculated from Last Px at launch"
+    },
+    "tooltip": {
+      "plan_started": "Plan started",
+      "plan_started_message": "GRID01 is now running.",
+      "order_display_nominal": "Showing nominal orders. Click to show actual orders.\n\nThe nominal view uses crypto derivatives shorthand. For example, Buy YES is shown as Open Short NO.",
+      "order_display_actual": "Showing actual orders. Click to show nominal orders.\n\nThis view shows live open orders exactly as placed, with more detail.",
+      "return_rate_title": "Rate of Return Formula",
+      "return_rate_desc": "Rate of Return = (Matched Profit + Unmatched PnL − Realized Fees) / Invest Amt × 100%",
+      "theoretical_liq_title": "About Theoretical Liq Px",
+      "theoretical_liq_desc": "This price estimates how far the market can move against the position before Invest Amt + Matched Profit + Unmatched PnL − Realized Fees reaches 0. It uses current position size and Live Px.\n\nActual Liq Px will differ if your exchange initial margin is higher than your configured Invest Amt, or if you adjust margin or leverage while the grid is running.\n\nAlways use the Liq Px shown by the exchange.",
+      "theoretical_liq_note": "A threshold shown as \"> price\" or \"< price\" gives a conservative direction for the estimate. Actual liquidation can happen sooner because FR, Maintenance Margin, fees, and the Mark Px rules also matter. For example, \"> 43,500\" means liquidation could occur before price falls to 43,500. A \"< price\" threshold works the same way in the opposite direction."
+    },
+    "dialog": {
+      "select_trading_account_top_first": "Select a Trading Acct at the top first.",
+      "confirm_launch_plan_param0_param1_param2": "Start the plan?\n\nTrading Pair: {p0}\nPrice Range: {p1}\nTotal Invest Amt: {p2}",
+      "confirm_margin_reserve_notice": "Keep a margin buffer beyond the grid's Invest Amt. Top it up as needed while the grid runs.\n\nThe buffer covers fees, funding, and similar costs. Without it, entries could fail or liquidation could come sooner than expected.\n\nStart the plan?",
+      "startup_failed_param0": "Launch failed: {p0}",
+      "confirm_delete_plan_record": "Delete this grid plan record?"
+    }
+  },
+  "plan_card_grid02": {
+    "text": {
+      "specific_market_name_fixed": "Market Name (Fixed): ",
+      "outcome_direction_fixed": "Outcome (Fixed): ",
+      "initial_position_share_runtime": "Initial Shares (Set at Launch): "
+    },
+    "tooltip": {
+      "return_rate_title": "Rate of Return Formula",
+      "return_rate_desc": "Rate of Return = (Matched Profit + Unmatched PnL) / Plan Invest Amt × 100%\n\nUnmatched PnL uses the Pred Mkt price scale. When a Neutral Grid buys the opposite Outcome, the price is first converted to the selected Outcome's scale."
+    }
+  },
+  "plan_settings_cfswing01": {
+    "tooltip": {
+      "fund_transfer": "Funds Transfer"
+    },
+    "placeholder": {
+      "new_quota": "New Budget"
+    },
+    "text": {
+      "total_planned_cost": "Total Plan Cost: ",
+      "already_occupied": "In Use: ",
+      "global_stop_loss_ratio": "Global SL %",
+      "dynamic_risk_budget": "Dynamic Risk Budget",
+      "dynamic_risk_budget_logic_description": "How the Dynamic Risk Budget Works",
+      "global_stop_loss_threshold_initial_principal_stop_loss_amount": "Global SL Threshold = Initial Capital at Risk + ",
+      "dynamic_adjustment_value": "Dynamic Adjustment Amt",
+      "realized_profit_loss": "Realized PnL",
+      "switch": "Toggle",
+      "result_impact": "Effect",
+      "profit_greater_0": "Profit (> 0)",
+      "close": "Off",
+      "conservative_profit_locking": "Lock In Gains",
+      "profit_pocketed_stop_loss_line_remains_unchanged": ". Realized gains are locked in and the SL stays where it is.",
+      "turn_on": "On",
+      "pattern_game": "Risk Realized Gains",
+      "leave_room_gamble_realized_profits_stop_loss_line_becomes_wider": ". Realized gains stay at risk, giving the SL more room.",
+      "loss_less_0": "Loss (< 0)",
+      "only_look_floating_losses": "Unrealized Losses Only",
+      "realized_losses_ignored_stop_loss_line_remains_unchanged": ". Realized losses are ignored and the SL stays where it is.",
+      "strictly_keep_bottom_line": "Tighten SL for Realized Losses",
+      "realized_losses_taken_account_stop_loss_line_tightened": ". Realized losses count toward the threshold and tighten the SL.",
+      "included_realized_profits": "Include Realized Gains",
+      "included_realized_losses": "Include Realized Losses",
+      "fallback_unit": "coins"
+    },
+    "dialog": {
+      "adjustment_failed_new_limit_cannot_lower_current_total_cost_position_param0_param1": "Couldn't adjust the budget. The new limit must cover the current total position cost ({p0} {p1}).",
+      "enter_valid_number": "Enter a valid number."
+    }
+  },
+  "plan_settings_cfswing02": {
+    "tooltip": {
+      "fund_transfer": "Funds Transfer"
+    },
+    "placeholder": {
+      "new_quota": "New Budget"
+    },
+    "text": {
+      "total_planned_cost": "Total Plan Cost: ",
+      "already_occupied": "In Use: ",
+      "default_params_only_affect_new_slots": "These defaults apply only to newly added positions. Existing positions keep their settings.",
+      "fallback_unit": "coins"
+    },
+    "dialog": {
+      "adjustment_failed_new_limit_cannot_lower_current_total_cost_position_param0_param1": "Couldn't adjust the budget. The new limit must cover the current total position cost ({p0} {p1}).",
+      "enter_valid_number": "Enter a valid number."
+    }
+  },
+  "plan_settings_cpm": {
+    "text": {
+      "trigger_conditions_joint_opening_closing_positions": "Coordinated Entry/Exit Trigger Conditions",
+      "exchanges_position_polling_frequency": "Position Polling Frequency",
+      "smart": "Smart",
+      "total_p_l_based_imported_positions": "Total PnL (Imported Positions)",
+      "alert_combinations_formula_based": "Alert Combo (Formula-Based)",
+      "total_profit_loss_triggered_close_position_u": "Total PnL Exit Trigger (U)",
+      "not_enabled": "Disabled",
+      "formula_cannot_empty": "Enter a formula.",
+      "bracket_mismatch_extra_right_bracket": "Unmatched extra closing parenthesis.",
+      "bracket_mismatch_missing_closing_bracket": "Missing closing parenthesis.",
+      "formula_not_include_alarm_numbers_eg_1_2": "The formula must reference at least one alert number (e.g. 1 or 2).",
+      "corresponding_alarm_task_alarm_number_param0_not_found": "No alert task matches alert No. {p0}.",
+      "formula_contains_invalid_characters_duplicate_operators": "The formula contains invalid characters or duplicate operators.",
+      "interpretation": "When ",
+      "and": " and ",
+      "or": " or ",
+      "alert_param0_triggered": "[Alert #{p0} triggers]",
+      "formula_format_correct": "Formula Format Valid",
+      "enter_alert_formula_above": "Enter an alert formula above.",
+      "formula_format_error_param0": "Invalid formula: {p0}",
+      "formula_verification_successful": "Formula validated.",
+      "net_profit": "Net Profit",
+      "net_loss": "Net Loss",
+      "total_entered_positions": "Total Added Positions",
+      "joint_opening_closing_positions_triggered": " triggers coordinated entry or exit.",
+      "alarm_group_formula": "Alert Group Formula",
+      "operator_and_or": "Supported Operators: ",
+      "confirm": "Confirm"
+    },
+    "dialog": {
+      "save_changes_first": "Click Save Changes first.\n\n",
+      "configure_alarm_conditions_alert_group": "Set up all alert conditions in the Alert Group.\n\n",
+      "finally_return_page_enter_formula_click_confirm_save_changes_again": "Return here, enter and confirm the formula, then save changes again.",
+      "position_poll_frequency_invalid": "Invalid polling interval. Enter a number greater than 0 and no higher than 3600, with at most one decimal place."
+    },
+    "tooltip": {
+      "alarm_group": "Alert Group",
+      "position_poll_smart": "Automatically adjusts position polling to the current subtask count. More subtasks mean slower polling. Range: once every 1.0 to 5.0 seconds."
+    },
+    "placeholder": {
+      "example_prefix": "e.g. ",
+      "current_param0s_once": "Currently every {p0}s"
+    }
+  },
+  "plan_settings_handoff": {
+    "text": {
+      "pre_strategy_card": "Upstream Strategy Card",
+      "trigger_condition": "Activation Condition",
+      "trigger_condition_no_matter_what": "Strat Plan complete (plan level)",
+      "trigger_condition_any_completed": "Either Follow-Up Order complete (subtask level)",
+      "trigger_condition_relay_a_only": "Follow-Up Order A (or TP) complete (subtask level)",
+      "trigger_condition_relay_b_only": "Follow-Up Order B (or SL) complete (subtask level)",
+      "no_pre_strategy_card_trigger_immediately": "No Upstream Card - Triggers Immediately",
+      "select_another_running_waiting_handoff_schedule_precondition": "Select another unfinished Handoff or GC plan as the upstream dependency."
+    },
+    "error": {
+      "failed_load_alias": "Couldn't load the alias."
+    }
+  },
+  "plan_settings_scaled": {
+    "tooltip": {
+      "fund_transfer": "Funds Transfer"
+    },
+    "placeholder": {
+      "new_quota": "New Budget"
+    },
+    "text": {
+      "total_planned_cost": "Total Plan Cost: ",
+      "already_assigned": "Allocated: ",
+      "allocation_quota": "Allocated Budget",
+      "exchange_listed_order_price": "Exchange Resting Px",
+      "cond_order_limit_price": "Cond. Limit Px",
+      "capital_guaranteed_activation_ratio": "BE Trigger %",
+      "pin_offset_ratio": "Wick Offset %",
+      "trigger_price": "Trigger Px"
+    },
+    "dialog": {
+      "enter_valid_number": "Enter a valid number.",
+      "error_occupied_slash_allocated_param0_exceeds_newly_set_total_param1": "Error: {p0} in use or allocated exceeds the new total of {p1}.",
+      "allocated_quota_slot_param0_cannot_used_quota": "Slot #{p0}'s Allocated Budget can't be less than the amount already used."
+    }
+  },
+  "plan_slot_cfswing01": {
+    "text": {
+      "position_param0": "Pos #{p0}",
+      "progress_str": "No Entry Yet",
+      "avg_label": "Avg Entry Px",
+      "coin_name": "coins",
+      "progress_str_2": "{p0} / {p1} {p2} ({p3} left)",
+      "is_long_dir": "Long Entry",
+      "average_price_short_opening": "Avg Short Entry",
+      "progress_str_3": "Zero Entry Qty",
+      "auto_alias_open_long": "Open Long",
+      "auto_alias_open_short": "Open Short",
+      "auto_alias_entry_param0_param1_param2": "{p0}{p1}{p2}U",
+      "auto_alias_closed_param0_param1_param2": "Closed {p0} {p1} {'|'} {p2}",
+      "auto_alias_roi_calc_failed": "Calculation Failed",
+      "is_wick": "CFSwing Pos #{p0} (Fixed Wick Catcher)",
+      "chicken_feet_position_param0_manual_closing": "CFSwing Pos #{p0} (Manual Close)",
+      "is_slot_fully_closed": "This position is fully closed and stays locked.",
+      "lock_slash_unlock_position": "Lock/Unlock Pos",
+      "slot_chase_close": "Close by Chase",
+      "slot_market_close": "Close at MKT",
+      "slot_chase_close_strategy": "LIMIT_CHASE (take liquidity after a 10-minute timeout)",
+      "slot_market_close_strategy": "MARKET (execute immediately at market)",
+      "is_seq_disabled": "Complete the previous entry first.",
+      "configuring_a_position": "Configure Entry",
+      "unlock_position_first": "Unlock this position first.",
+      "position_closing_progress": "Exit Progress",
+      "realized_profit_loss": "Realized PnL",
+      "unrealized_profit_loss": "Unrealized PnL",
+      "entry_cost": "Remaining Cost Basis"
+    },
+    "placeholder": {
+      "click_manually_close_position_advance": "Click to close manually ahead of time..."
+    },
+    "status": {
+      "progress_str": "No Entry Yet",
+      "avg_label": "Avg Entry Px"
+    },
+    "label": {
+      "plan_remaining_balance": "Remaining Plan Budget",
+      "available_positions_remaining": "Remaining Closable Size "
+    },
+    "tooltip": {
+      "is_entry": "Pos #{p0} (Fixed Entry Order)",
+      "is_tp": "CFSwing Pos #{p0} (Fixed TP Order)",
+      "is_be": "CFSwing Pos #{p0} (Fixed BE Order)",
+      "view_position_statistics": "View Pos Stats",
+      "slot_chase_close": "Close this position only via Chase",
+      "slot_market_close": "Close this position only at market",
+      "slot_close_message_param0": "Closing {p0}...",
+      "pause_auto_close_orders": "Pause Auto-Replenish\n(Cancel automated TP/BE subtasks and pause replenishment.)",
+      "resume_auto_close_orders": "Resume Auto-Replenish\n(Reissue TP/BE subtasks immediately and resume replenishment.)",
+      "add_task": "Add Task"
+    },
+    "dialog": {
+      "confirm_slot_close_param0_param1_param2": "⚠️ Apply \"{p1}\" to \"{p0}\"?\n\nThis will run the following steps:\n1. Stop or cancel any active Entry task in this position.\n2. Calculate the remaining position size.\n3. Close the remaining position using {p2}.\n\nContinue?"
+    }
+  },
+  "plan_slot_cfswing02": {
+    "text": {
+      "position_param0": "Pos #{p0}",
+      "progress_str": "No Entry Yet",
+      "avg_label": "Avg Entry Px",
+      "coin_name": "coins",
+      "progress_str_2": "{p0} / {p1} {p2} ({p3} left)",
+      "is_long_dir": "Long Entry",
+      "average_price_short_opening": "Avg Short Entry",
+      "progress_str_3": "Zero Entry Qty",
+      "auto_alias_open_long": "Open Long",
+      "auto_alias_open_short": "Open Short",
+      "auto_alias_entry_param0_param1_param2": "{p0}{p1}{p2}U",
+      "auto_alias_closed_param0_param1_param2": "Closed {p0} {p1} {'|'} {p2}",
+      "auto_alias_roi_calc_failed": "Calculation Failed",
+      "is_wick": "CFSwing Pos #{p0} (Fixed Wick Catcher)",
+      "chicken_feet_position_param0_manual_closing": "CFSwing Pos #{p0} (Manual Close)",
+      "is_slot_fully_closed": "This position is fully closed and stays locked.",
+      "lock_slash_unlock_position": "Lock/Unlock Pos",
+      "slot_chase_close": "Close by Chase",
+      "slot_market_close": "Close at MKT",
+      "slot_chase_close_strategy": "LIMIT_CHASE (take liquidity after a 10-minute timeout)",
+      "slot_market_close_strategy": "MARKET (execute immediately at market)",
+      "is_seq_disabled": "Complete the previous entry first.",
+      "configuring_a_position": "Configure Entry",
+      "unlock_position_first": "Unlock this position first.",
+      "position_closing_progress": "Exit Progress",
+      "realized_profit_loss": "Realized PnL",
+      "unrealized_profit_loss": "Unrealized PnL",
+      "entry_cost": "Remaining Cost Basis",
+      "stop_loss_price": "SL Px",
+      "take_profit_price": "TP Px",
+      "stop_loss_ratio": "SL %",
+      "take_profit_ratio": "TP %",
+      "rr_ratio": "R:R (Reward/Risk)",
+      "be_risk_ratio": "BE / Risk Multiple",
+      "none": "--"
+    },
+    "placeholder": {
+      "click_manually_close_position_advance": "Click to close manually ahead of time..."
+    },
+    "status": {
+      "progress_str": "No Entry Yet",
+      "avg_label": "Avg Entry Px"
+    },
+    "label": {
+      "plan_remaining_balance": "Remaining Plan Budget",
+      "available_positions_remaining": "Remaining Closable Size "
+    },
+    "tooltip": {
+      "is_entry": "Pos #{p0} (Fixed Entry Order)",
+      "is_sl": "CFSwing Pos #{p0} (Fixed SL Order)",
+      "is_tp": "CFSwing Pos #{p0} (Fixed TP Order)",
+      "is_be": "CFSwing Pos #{p0} (Fixed BE Order)",
+      "lock_param_row": "Lock Params and Submit",
+      "unlock_param_row": "Unlock Params to continue editing",
+      "view_position_statistics": "View Pos Stats",
+      "slot_chase_close": "Close this position only via Chase",
+      "slot_market_close": "Close this position only at market",
+      "slot_close_message_param0": "Closing {p0}...",
+      "pause_auto_close_orders": "Pause Auto-Replenish\n(Cancel automated SL/TP/BE subtasks and pause replenishment.)",
+      "resume_auto_close_orders": "Resume Auto-Replenish\n(Reissue SL/TP/BE subtasks immediately and resume replenishment.)",
+      "add_task": "Add Task"
+    },
+    "dialog": {
+      "confirm_slot_close_param0_param1_param2": "⚠️ Apply \"{p1}\" to \"{p0}\"?\n\nThis will run the following steps:\n1. Stop or cancel any active Entry task in this position.\n2. Calculate the remaining position size.\n3. Close the remaining position using {p2}.\n\nContinue?"
+    }
+  },
+  "plan_slot_cpm": {
+    "text": {
+      "alarm_group": "Alert Group",
+      "sure_want_continue": "Continue?",
+      "is_cpm_formula_confirmed": "Click to pause the strategy automatically and reset formula confirmation.",
+      "add_task": "Add Task",
+      "unlock_position_first": "Unlock this position first.",
+      "joint_execution_triggered_cannot_add_or_configure_subtasks": "Coordinated entry or exit has triggered. You can no longer add or configure subtasks."
+    },
+    "tooltip": {
+      "position_param0": "Pos #{p0}",
+      "is_alert_slot": "Alert Group (#0) {'|'} Alert No.: {p0}",
+      "configure_task_param0": "Configure Task ({p0})",
+      "model": "Mode",
+      "joint_opening": "Coordinated Entry",
+      "joint_closing": "Coordinated Exit"
+    },
+    "placeholder": {
+      "click_configure_alerts": "Click to configure an alert...",
+      "click_configure_position_opening_task": "Click to configure an entry task...",
+      "click_configure_closing_task": "Click to configure an exit task...",
+      "deleting_alert_task_affect_existing_formula_matches": "⚠️ Deleting this alert task affects how the current formula is evaluated.\n\n",
+      "system_following": "This will do the following:\n",
+      "forced_suspension_strategy": "1. Force the strategy to pause.\n",
+      "clear_formula_needs_reconfigured_according_task_number": "2. Clear the formula. Rebuild it using the task numbers.\n\n"
+    },
+    "dialog": {
+      "deleting_alarm_task_clear_current_formula_cancel_confirmation_status_continue": "Deleting this alert task clears the current formula and resets confirmation. Continue?"
+    }
+  },
+  "plan_slot_handoff": {
+    "text": {
+      "prerequisites_none": "Upstream Dependency: None",
+      "current_level": "🔗 Current Level: ",
+      "task_force": "Task Group",
+      "position_param0": "Pos #{p0}",
+      "wait_first_order_completed_automatically_derive_take_profit_order": "Waiting for the Lead Order to fill before generating the TP order",
+      "wait_first_order_completed_automatically_derive_stop_loss_order": "Waiting for the Lead Order to fill before generating the SL order",
+      "first_order_ended": "Lead Order Ended",
+      "click_configure_relay_order": "Click to configure Follow-Up Order A...",
+      "click_configure_relay_order_b": "Click to configure Follow-Up Order B...",
+      "connector_oco": "OCO",
+      "connector_ono": "ONO",
+      "total_post_position_strategy_tree": "All Downstream Plans: ",
+      "directly_subordinate": "Direct Downstream Plans: "
+    },
+    "tooltip": {
+      "order_relay_first_order": "Order Handoff - Lead Order",
+      "order_relay_order": "Order Handoff - Follow-Up Order A",
+      "order_relay_order_b": "Order Handoff - Follow-Up Order B"
+    },
+    "placeholder": {
+      "click_configure_header_order": "Click to configure the Lead Order..."
+    }
+  },
+  "plan_slot_scaled": {
+    "text": {
+      "exchange_listed_order_price": "Exchange Resting Px",
+      "cond_order_limit_price": "Cond. Limit Px",
+      "capital_guaranteed_activation_ratio": "BE Trigger %",
+      "pin_offset_ratio": "Wick Offset %",
+      "price_trigger": "Price Trigger",
+      "position_param0": "Pos #{p0}",
+      "unlock_position_first": "Unlock this position first.",
+      "wait_backend_create_then_configure": "Wait for the slot to be created before configuring it."
+    },
+    "placeholder": {
+      "click_create_new_subtask": "Click to create a subtask..."
+    },
+    "tooltip": {
+      "config_title": "Configure Pos #{p0}",
+      "single_click_copy_configuration_next_position_double_click_right_click_adapt_remaining_positions_batches": "Click: Copy Config to the next position\nDouble right-click: Adapt Config for All Remaining Slots\nBoth actions affect only positions below this one.\n\nTrigger Px and Order Qty scale to the target strategy details. All other params stay the same.",
+      "add_task": "Add Task"
+    },
+    "label": {
+      "remaining_quota": "Remaining Budget"
+    },
+    "dialog": {
+      "batch_adaptation_confirmation_task_configuration_current_slot_automatically_calculated_according_fund_ratio_applied_unlocked": "[Confirm Batch Adaptation]\n\nScale the current slot's task settings by budget and apply them to all unlocked slots below it?\n\nThis action can't be undone.",
+      "copy_blocked_until_slot_task_loaded": "Some subtasks are still loading. Wait for them to load before copying this position."
+    }
+  },
+  "use_plan_execution": {
+    "dialog": {
+      "confirm_delete_draft_plan": "Delete this draft plan?",
+      "confirm_stopping_strategy_cancel_subtasks_together": "Stop the strategy? All subtasks will also be canceled.",
+      "confirm_stop_slash_cancel_task": "Stop or cancel this task?",
+      "operation_failed_param0": "Action failed: {p0}",
+      "select_trading_account_top_first": "Select a Trading Acct at the top first.",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "Start the plan?\n\nTrading Pair: {p0}\nTotal: {p1}\n\nConfigured subtasks will dispatch automatically after launch.",
+      "startup_failed_param0": "Launch failed: {p0}",
+      "policy_tree_startup_instructions_sent_param0_plans_total": "Start commands sent for all {p0} plans in the Strategy Tree."
+    },
+    "status": {
+      "stop_request_failed": "Stop request failed: ",
+      "local_draft_tasks_delete_them_directly": "Delete local draft tasks directly"
+    },
+    "tooltip": {
+      "cancellation_request_sent": "Cancel Request Sent",
+      "message": "Waiting for the server to confirm the task's Terminal State...",
+      "plan_started": "Plan started",
+      "message_2": "Automatically dispatched {p0} configured subtasks."
+    }
+  },
+  "use_plan_store": {
+    "progress": {
+      "configuration_saved": "Settings Saved"
+    },
+    "dialog": {
+      "slot_delete_failed_param0": "Couldn't delete position: {p0}"
+    }
+  },
+  "use_slot_configuration": {
+    "dialog": {
+      "internal_error_occurred_operating_check_console": "An internal error occurred. Check the console.",
+      "failed_dispatch_task_param0": "Couldn't dispatch task: {p0}"
+    }
+  }
+}

@@ -1,0 +1,59 @@
+.strength-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+.strength-explanation {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-segment);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.strength-explanation p { margin: 0 0 8px; }
+.strength-explanation ul { margin: 0 0 8px; padding-left: 18px; }
+.strength-explanation p:last-child { margin-bottom: 0; }
+.strength-explanation .strength-footnote {
+  margin-top: 18px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.strength-controls {
+  width: auto;
+  margin-bottom: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.strength-controls > :last-child { margin-top: auto; }
+
+.strength-criterion-prefix {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  padding-left: 10px;
+  margin-right: 6px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.strength-criterion-subject.suffix { margin-left: 0; }
+
+.strength-criterion-prefix .prefix-btn {
+  width: auto;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.strength-criterion input { min-width: 0; }

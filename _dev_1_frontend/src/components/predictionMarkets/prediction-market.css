@@ -1,0 +1,232 @@
+.prediction-market-limit {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.prediction-market-limit .form-row {
+  gap: 20px;
+  align-items: flex-end;
+}
+
+.prediction-market-limit .split-labels-row {
+  width: 100%;
+}
+
+.prediction-market-limit .split-labels-row > label {
+  min-width: 0;
+}
+
+.prediction-market-limit .split-labels-row > label.flex-2 {
+  flex: 2;
+}
+
+.prediction-market-limit .split-labels-row > label.flex-1 {
+  flex: 1;
+}
+
+.prediction-market-limit .split-inputs-row > .segmented-control {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+}
+
+.prediction-market-limit .label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prediction-market-limit .trigger-inputs {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.prediction-market-limit .pm-identifier-label-row {
+  position: relative;
+  padding-right: 22px;
+}
+
+.prediction-market-limit .pm-identifier-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.prediction-market-limit .pm-identifier-mode-btn {
+  width: 100%;
+  justify-content: center;
+  color: var(--text-primary);
+}
+
+.prediction-market-limit .pm-identifier-mode-btn:hover,
+.prediction-market-limit .pm-identifier-mode-btn:focus-visible {
+  border-color: var(--accent-gold) !important;
+  color: var(--accent-gold) !important;
+}
+
+.prediction-market-limit .pm-identifier-input-wrapper {
+  min-width: 0;
+}
+
+.prediction-market-limit .compact-wrapper {
+  height: 40px;
+}
+
+.prediction-market-limit .dual-input-container {
+  width: 100%;
+  column-gap: 6px;
+}
+
+.prediction-market-limit .sub-group label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.prediction-market-limit .scheduled-time-container .input-wrapper {
+  min-width: 0;
+  cursor: text;
+  padding: 0 8px;
+}
+
+.prediction-market-limit .scheduled-time-container input {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  padding: 0 2px;
+  cursor: text;
+}
+
+.prediction-market-limit .pm-price-input-wrapper .ghost-input {
+  left: 12px;
+  right: 28px;
+  width: auto;
+}
+
+.prediction-market-limit .pm-price-input-wrapper .real-input {
+  padding-right: 2px;
+}
+
+.prediction-market-limit .pm-trigger-input-wrapper .real-input {
+  padding-right: 22px;
+}
+
+.prediction-market-limit .pm-price-suffix-inline {
+  position: absolute;
+  top: 50%;
+  right: 22px;
+  width: 10px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: var(--bg-input);
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.prediction-market-limit .pm-trigger-input-wrapper .pm-price-suffix-inline {
+  right: 8px;
+}
+
+.prediction-market-limit .joined-btns-col {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 14px;
+  height: 100%;
+  z-index: 3;
+}
+
+.prediction-market-limit .jb-btn-v {
+  font-size: 9px;
+}
+
+.prediction-market-limit .pm-price-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.prediction-market-limit .pm-validity-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.prediction-market-limit .split-inputs-row.pm-market-slippage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 8px;
+  width: 100%;
+  align-items: center;
+}
+
+.prediction-market-limit .split-inputs-row.pm-market-slippage-row > .toggle-button,
+.prediction-market-limit .split-inputs-row.pm-market-slippage-row > .input-wrapper {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+}
+
+.prediction-market-limit .pm-market-slippage-type-btn {
+  justify-content: center;
+}
+
+.prediction-market-limit .pm-market-slippage-input-wrapper input {
+  padding-right: 24px;
+}
+
+.prediction-market-limit .pm-market-slippage-suffix {
+  right: 8px;
+}
+
+.prediction-market-limit .pm-amount-input-wrapper input {
+  padding-right: 4px;
+}
+
+.prediction-market-limit .pm-top-row-dynamic {
+  width: 100%;
+  height: 21px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 3px;
+  overflow: visible;
+}
+
+.prediction-market-limit .pm-top-row-dynamic > label {
+  line-height: 17px;
+  margin-bottom: 0;
+}
+
+.prediction-market-limit .pm-slider-row-full {
+  width: 100%;
+  height: 17px;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+}
+
+.prediction-market-limit .pm-slider-row-full .binance-slider-wrapper {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.prediction-market-limit .pm-submit-col {
+  transform: translateY(-2px);
+}
+
+.prediction-market-limit .pm-market-toggle {
+  width: 100%;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.prediction-market-limit .pm-market-toggle.active {
+  background-color: var(--bg-input);
+}

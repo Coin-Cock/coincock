@@ -1,0 +1,1813 @@
+{
+  "cf_merge": {
+    "title": "合并仓位",
+    "label": "合并多个仓位",
+    "hint": "存在未结束的子任务时，将先取消并等待数据完整",
+    "empty": "暂无仓位",
+    "summary": "合并概述",
+    "closed_progress": "已平仓完成",
+    "protection": "合并后沿用所选仓位中编号最小者的自动补单开关及保护设置，由该开关决定是否生成自动单。",
+    "status_column": "状态",
+    "status_ready": "该仓位不存在尚未结束的子任务，即将直接合并",
+    "status_pending": "该仓位存在尚未结束的子任务，即将先取消这些子任务，等待仓位数据完整后合并",
+    "status_empty": "该仓位的剩余数量已归零，即将直接合并",
+    "refresh": "刷新仓位",
+    "read_failed": "读取仓位失败，请刷新重试",
+    "confirming": "正在确认后台合并状态，请等待",
+    "merge_cancel_unavailable": "无法确认子任务的撤单状态，合并未执行，请检查计划日志",
+    "merge_data_incomplete": "仓位成交数据尚未完整，合并未执行，请检查计划日志",
+    "slot": "#{index}",
+    "slot_note": " ( {note} )",
+    "slot_with_note": "{slot} ( {note} )",
+    "slot_column": "仓位序号",
+    "average_column": "均价",
+    "quantity_column": "数量",
+    "loading": "正在读取仓位",
+    "position": "{label}：{quantity}",
+    "result": "合并后 {label}",
+    "select_two": "请选择至少两个仓位",
+    "execute": "执行合并",
+    "executing": "合并执行中",
+    "confirm": "确认合并以下仓位？\n\n{before}\n\n合并后 {label}：{quantity}\n\n即将先自动取消尚未结束的子任务，并等待数据完整。\n执行期间不能关闭窗口，仓位将重新编号，受到影响的 CTRL 任务也将会失败。",
+    "merge_plan_unavailable": "当前计划不可合并，请等待计划正常运行",
+    "merge_in_progress": "已有合并正在处理，请等待完成",
+    "merge_timeout": "合并等待超时，请检查计划运行状态后重试",
+    "merge_state_changed": "仓位信息已变化，请刷新仓位后重新选择并确认",
+    "merge_selection_invalid": "请选择至少两个不同仓位",
+    "merge_close_in_progress": "计划正在处理平仓指令，请完成后再合并",
+    "merge_protection_invalid": "合并均价与保留仓位的保护参数不匹配，请先调整保护参数",
+    "merge_failed": "合并失败，请查看计划日志并核对仓位状态"
+  },
+  "cpm_spot_cost": {
+    "dialog": {
+      "child_missing_cost": "当前 CPM 计划为 P&L模式，需要现货均价信息以计算盈亏\n\n但当前配置的 {pairs} 交易对在“持仓数据”页面的可交易现货账户中未录入有效均价，因此无法计算盈亏\n\n请前往“设置 - 持仓数据”页面找到当前交易所，为当前现货持仓录入大于 0 的均价，或放弃配置当前子任务",
+      "switch_missing_cost": "切换后的 CPM 计划为 P&L模式，需要现货均价信息以计算盈亏\n\n以下子任务的交易对在“持仓数据”页面对应账号的可交易现货账户中未录入有效均价，因此无法计算盈亏：\n{pairs}\n\n请前往“设置 - 持仓数据”页面录入大于 0 的均价。点击确认将取消并剔除这些子任务；点击取消将保留子任务，并放弃切换为 PNL 模式。"
+    }
+  },
+  "manual_dispatch": {
+    "text": {
+      "auto_dispatch": "自动派发子任务",
+      "pending_dispatch_indicator": "!"
+    },
+    "tooltip": {
+      "dispatch_mode_auto_fixed": "派发方式 (固定) : 自动",
+      "dispatch_mode_manual_fixed": "派发方式 (固定) : 手动",
+      "auto_dispatch_inactive": "决定本次下单的计划，各个仓位中配置的任务是否自动派发\n\n未激活时，每个仓位的子任务都不会自动派发。\n用户手动点击一个仓位的火箭按钮后，仅限这个仓位才会派发所有子任务 (并且之前该仓位追加配置的子任务也才会自动派发)\n\n当前 : 未激活",
+      "auto_dispatch_active": "决定本次下单的计划，各个仓位中配置的任务是否自动派发\n激活时，计划正常运行后，各个仓位中配置并提交的子任务会自动派发\n\n当前 : 已激活",
+      "dispatch_slot_empty": "当前不可派发该仓位，请先配置至少一个子任务",
+      "dispatch_slot": "手动派发该仓位的任务"
+    },
+    "dialog": {
+      "confirm_start_manual": "确认启动计划吗？\n\n交易对: {p0}\n总额: {p1}\n\n已配置的手动任务保留在待派发，请在计划正常运行后点击各组的发射按钮。",
+      "dispatch_failed": "派发失败：{p0}",
+      "plan_not_running": "计划尚未正常运行，暂不能手动派发。",
+      "slot_locked": "请先解锁本组，再手动派发。",
+      "slot_not_found": "未找到对应的任务组。",
+      "dispatch_in_progress": "本组正在派发，请稍候。",
+      "child_not_waiting": "该任务已离开待派发状态，请刷新后重试。",
+      "unsupported_plan": "当前计划不支持按组手动派发。"
+    }
+  },
+  "cfswing_auto_order_reissue": {
+    "text": {
+      "automatically_reissued_position_changes": "将在仓位变动时自动补发",
+      "click_to_reissue": "点击单独补发",
+      "failed": "单独补发未确认",
+      "timeout": "等待补发结果超时，请查看该卡槽的最新状态。",
+      "unavailable": "当前卡槽无法单独补发，请查看仓位和卡槽状态。"
+    }
+  },
+  "plan_slot_common": {
+    "text": {
+      "current_tray_unavailable_filled": "当前卡槽不可用 (已产生过真实成交)"
+    }
+  },
+  "base_plan_card": {
+    "tooltip": {
+      "set_alias": "设置别名",
+      "configuration_policy_details": "配置策略详情",
+      "copy_this_plan": "复制此计划",
+      "fixed_header_id_label": "ID :",
+      "delete_record": "删除记录",
+      "active_subtask_count_param0": "活跃子任务数: {p0}",
+      "ended_subtask_count_param0": "已结束子任务数: {p0}"
+    },
+    "text": {
+      "is_pinned": "取消置顶",
+      "pin_to_top": "置顶",
+      "mistake": "错误",
+      "to_be_configured": "待配置",
+      "fake": "Fake",
+      "currency": "币",
+      "thumbnail_account": "账户",
+      "thumbnail_trading_pair": "交易对",
+      "thumbnail_mixed": "混合",
+      "thumbnail_task_count": "任务",
+      "thumbnail_task_count_active": "活跃",
+      "thumbnail_task_count_all": "全部"
+    },
+    "placeholder": {
+      "enter_alias": "输入别名..."
+    },
+    "button": {
+      "launch_strategy": "启动策略",
+      "cancel_plans": "取消计划"
+    }
+  },
+  "base_plan_settings": {
+    "text": {
+      "cancel": "取消",
+      "save_failed": "保存失败",
+      "unknown_error": "未知错误",
+      "save_changes": "保存更改"
+    },
+    "tooltip": {
+      "policy_details_configuration": "策略详情配置"
+    }
+  },
+  "base_plan_slot": {
+    "tooltip": {
+      "edit_alias": "编辑别名"
+    },
+    "placeholder": {
+      "enter_alias": "输入别名..."
+    }
+  },
+  "distribution_plan_settings": {
+    "tooltip": {
+      "policy_details_configuration": "策略详情配置"
+    },
+    "error": {
+      "distribution_plansettings_unrecognized_plan_type_param0": "[Distribution_PlanSettings] 未识别的计划类型: {p0}"
+    }
+  },
+  "plan_list": {
+    "error": {
+      "planlist_unrecognized_plan_type_param0": "[PlanList] 未识别的计划类型: {p0}"
+    },
+    "dialog": {
+      "operation_failed_param0": "操作失败: {p0}",
+      "confirm_delete_all_status_plan_records_param0": "是否删除全部\"{p0}\"类型计划记录？",
+      "no_status_plan_records_to_delete_param0": "当前没有可删除的\"{p0}\"类型计划记录。",
+      "batch_delete_plan_records_pending_history_process_param0_param1": "已删除 {p0} 条；{p1} 条尚未计入历史进程，已保留。"
+    }
+  },
+  "plan_card_tree": {
+    "status": {
+      "waiting_trigger": "依赖树等待触发"
+    },
+    "button": {
+      "expand_plans": "展开",
+      "collapse_plans": "收纳",
+      "recall_plan": "收回",
+      "start_tree": "启动策略树"
+    },
+    "text": {
+      "empty_tree": "暂无可绘制的依赖树",
+      "waiting_config": "待配置"
+    },
+    "tooltip": {
+      "type_label": "类型",
+      "status_label": "状态",
+      "alias_label": "别名",
+      "id_label": "ID",
+      "plan_id_label": "计划ID",
+      "plan_status_label": "计划状态",
+      "plan_alias_label": "计划别名",
+      "head_id_label": "头单ID",
+      "head_type_label": "头单类型",
+      "head_status_label": "头单状态",
+      "head_alias_label": "头单别名",
+      "relay_mode_cancel_other": "成交其中一单后，取消另一单",
+      "relay_mode_keep_other": "成交其中一单后，保留另一单",
+      "start_tree": "级联启动策略树内尚未启动的计划"
+    },
+    "dialog": {
+      "started_no_action_required": "策略树下的所有计划均已启动，无需操作。"
+    }
+  },
+  "cfswing_pnl_price": {
+    "label": "{symbol} {priceType}价格",
+    "last": "最新",
+    "mark": "标记",
+    "switch_failed": "盈亏价格类型切换失败，请重试。"
+  },
+  "plan_card_cfswing01": {
+    "status": {
+      "to_be_configured": "待配置"
+    },
+    "text": {
+      "stopping_strategy": "停止策略",
+      "cancel_plans": "取消计划",
+      "not_selected": "未选择",
+      "open_long": "开多",
+      "open_short": "开空",
+      "currency": "币",
+      "not_started": "未开始",
+      "is_chase": "全追平",
+      "whole_city_flat": "全市平",
+      "is_chase_2": "使用 LIMIT_CHASE 策略 (超时10分钟后吃单)",
+      "use_market_strategy_immediate_market_price_execution": "使用 MARKET 策略 (立即市价成交)",
+      "confirm_execution_param0": "⚠️ 确认执行【{p0}】？\n\n",
+      "operation_perform_following_process": "此操作将执行以下流程：\n",
+      "immediately_stop_slash_cancel_ongoing_position_opening_tasks_entry": "1. 立即停止/取消所有进行中的开仓任务 (Entry)。\n",
+      "calculate_current_total_remaining_positions": "2. 计算当前剩余总持仓量。\n",
+      "param0_closes_positions": "3. {p0} 平掉所有持仓。\n\n",
+      "sure_want_continue": "确认要继续吗？",
+      "should_show_close_avg": "{p0} 平仓均价",
+      "total_currency_amount_currently_opened": "当前建仓总币量",
+      "current_total_cost_holding_positions": "当前持仓总成本",
+      "global_stop_loss_trigger_price": "全局止损触发价格",
+      "never_trigger": "永不触发",
+      "current_profit_loss_achieved": "当前已实现盈亏",
+      "current_unrealized_profit_loss": "当前未实现盈亏",
+      "current": "当前",
+      "break_even_price": "盈亏平衡价",
+      "pullback": "回撤",
+      "rebound": "反弹",
+      "average_price": "均价",
+      "end_time": "结束时间：",
+      "start_time": "启动时间：",
+      "capital_guaranteed_premium_requirements_warehouse_default": "每仓保本溢价要求（固定）：",
+      "capital_guaranteed_activation_ratio_fixed": "保本激活比例（固定）：",
+      "profit_loss_ratio_fixed": "盈亏比（固定）：",
+      "global_stop_loss_ratio_default": "全局止损比例（默认）：",
+      "orientation_fixed": "方向（固定）：",
+      "trading_pair_fixed": "交易对 (固定)：",
+      "account_number_fixed": "账号（固定）："
+    },
+    "dialog": {
+      "sure_delete_policy_record": "确认删除该策略记录吗？",
+      "select_trading_account_top_first": "请先在顶部选择一个交易账户！",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "确认启动计划吗？\n\n交易对: {p0}\n总额: {p1}\n\n注意：启动后将自动派发已配置的子任务。",
+      "auto_close_orders_toggle_failed_param0": "自动单开关更新失败: {p0}",
+      "slot_lock_toggle_failed_param0": "仓位锁定状态更新失败: {p0}",
+      "startup_failed_param0": "启动失败: {p0}",
+      "execution_failed_param0": "执行失败: {p0}"
+    },
+    "tooltip": {
+      "plan_started": "计划已启动",
+      "message": "已自动派发 {p0} 个预配置的子任务。",
+      "instruction_sent": "指令已发送",
+      "message_2": "正在执行全平仓结算流程...",
+      "add_new_position": "新增仓位",
+      "hide_closed_slots": "隐藏 已平仓完成的仓位",
+      "show_closed_slots": "显示 已平仓完成的仓位",
+      "break_even_title": "盈亏平衡价说明",
+      "break_even_line_1_param0": "该价格为计入已实现盈亏后的修正{p0}均价。",
+      "break_even_line_2_param0": "当价格{p0}至该价位时，已实现盈亏与未实现盈亏将等额对冲，总盈亏约为 0。",
+      "break_even_tail_profit_pullback": "该价位对应“利润回吐”：此前已实现利润将被当前浮亏完全对冲。",
+      "break_even_tail_loss_neutralized": "该价位对应“亏损抹平”：此前已实现亏损将被当前浮盈完全对冲。",
+      "break_even_tail_zero": "当前已实现盈亏为 0，该价位与当前开仓均价一致。",
+      "full_chasing_orders_closing_positions_cancel_open_orders_use_limitchase_strategy_timeout_order_taking": "取消全部仓位的活跃子任务，停止全部仓位的\"自动补发\"，全部仓位执行追单(CHASE)平仓。执行完毕后，当前策略计划结束",
+      "close_positions_full_market_price_cancel_open_orders_immediately_close_current_positions_market_price": "全部仓位执行市价(MARKET)平仓。执行完毕后，当前策略计划结束"
+    }
+  },
+  "plan_card_cfswing02": {
+    "status": {
+      "to_be_configured": "待配置"
+    },
+    "text": {
+      "stopping_strategy": "停止策略",
+      "cancel_plans": "取消计划",
+      "not_selected": "未选择",
+      "open_long": "开多",
+      "open_short": "开空",
+      "currency": "币",
+      "not_started": "未开始",
+      "is_chase": "全追平",
+      "whole_city_flat": "全市平",
+      "is_chase_2": "使用 LIMIT_CHASE 策略 (超时10分钟后吃单)",
+      "use_market_strategy_immediate_market_price_execution": "使用 MARKET 策略 (立即市价成交)",
+      "confirm_execution_param0": "⚠️ 确认执行【{p0}】？\n\n",
+      "operation_perform_following_process": "此操作将执行以下流程：\n",
+      "immediately_stop_slash_cancel_ongoing_position_opening_tasks_entry": "1. 立即停止/取消所有进行中的开仓任务 (Entry)。\n",
+      "calculate_current_total_remaining_positions": "2. 计算当前剩余总持仓量。\n",
+      "param0_closes_positions": "3. {p0} 平掉所有持仓。\n\n",
+      "sure_want_continue": "确认要继续吗？",
+      "should_show_close_avg": "{p0} 平仓均价",
+      "total_currency_amount_currently_opened": "当前建仓总币量",
+      "current_total_cost_holding_positions": "当前持仓总成本",
+      "current_profit_loss_achieved": "当前已实现盈亏",
+      "current_unrealized_profit_loss": "当前未实现盈亏",
+      "current": "当前",
+      "break_even_price": "盈亏平衡价",
+      "pullback": "回撤",
+      "rebound": "反弹",
+      "average_price": "均价",
+      "end_time": "结束时间：",
+      "start_time": "启动时间：",
+      "capital_guaranteed_premium_requirements_warehouse_default": "每仓保本溢价要求（固定）：",
+      "baseline_mode_fixed": "基准模式（固定）：",
+      "baseline_param": "基准参数",
+      "baseline_mode_sl": "止损价格+盈亏比",
+      "baseline_mode_tp": "止盈价格+盈亏比",
+      "baseline_mode_sl_ratio": "止损比例+盈亏比",
+      "baseline_mode_tp_ratio": "止盈比例+盈亏比",
+      "baseline_param_sl_price": "止损价格",
+      "baseline_param_tp_price": "止盈价格",
+      "baseline_param_sl_ratio": "止损比例",
+      "baseline_param_tp_ratio": "止盈比例",
+      "orientation_fixed": "方向（固定）：",
+      "trading_pair_fixed": "交易对 (固定)：",
+      "account_number_fixed": "账号（固定）："
+    },
+    "dialog": {
+      "sure_delete_policy_record": "确认删除该策略记录吗？",
+      "select_trading_account_top_first": "请先在顶部选择一个交易账户！",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "确认启动计划吗？\n\n交易对: {p0}\n总额: {p1}\n\n注意：启动后将自动派发已配置的子任务。",
+      "auto_close_orders_toggle_failed_param0": "自动单开关更新失败: {p0}",
+      "slot_lock_toggle_failed_param0": "仓位锁定状态更新失败: {p0}",
+      "startup_failed_param0": "启动失败: {p0}",
+      "execution_failed_param0": "执行失败: {p0}"
+    },
+    "tooltip": {
+      "plan_started": "计划已启动",
+      "message": "已自动派发 {p0} 个预配置的子任务。",
+      "instruction_sent": "指令已发送",
+      "message_2": "正在执行全平仓结算流程...",
+      "add_new_position": "新增仓位",
+      "hide_closed_slots": "隐藏 已平仓完成的仓位",
+      "show_closed_slots": "显示 已平仓完成的仓位",
+      "break_even_title": "盈亏平衡价说明",
+      "break_even_line_1_param0": "该价格为计入已实现盈亏后的修正{p0}均价。",
+      "break_even_line_2_param0": "当价格{p0}至该价位时，已实现盈亏与未实现盈亏将等额对冲，总盈亏约为 0。",
+      "break_even_tail_profit_pullback": "该价位对应“利润回吐”：此前已实现利润将被当前浮亏完全对冲。",
+      "break_even_tail_loss_neutralized": "该价位对应“亏损抹平”：此前已实现亏损将被当前浮盈完全对冲。",
+      "break_even_tail_zero": "当前已实现盈亏为 0，该价位与当前开仓均价一致。",
+      "full_chasing_orders_closing_positions_cancel_open_orders_use_limitchase_strategy_timeout_order_taking": "取消全部仓位的活跃子任务，停止全部仓位的\"自动补发\"，全部仓位执行追单(CHASE)平仓。执行完毕后，当前策略计划结束",
+      "close_positions_full_market_price_cancel_open_orders_immediately_close_current_positions_market_price": "全部仓位执行市价(MARKET)平仓。执行完毕后，当前策略计划结束"
+    }
+  },
+  "plan_card_cpm": {
+    "status": {
+      "warning_canceling_running_alert_task_result": "⚠️ 警告：取消运行中的警报任务将导致：\n\n",
+      "policy_forced_suspension": "1. 策略强制暂停\n",
+      "formula_confirmation_status_cleared_need_reconfigured": "2. 公式及确认状态被清空 (需重新配置)\n",
+      "task_card_permanently_deleted": "3. 该任务及其卡片被永久删除\n\n",
+      "sure_want_continue": "确定要继续吗？"
+    },
+    "text": {
+      "click_small_gear_upper_left_corner_first_fill_total_profit_loss_triggers_position_closing": "请先点击左上角的小齿轮，填入触发平仓总盈亏，或配置好警报组后填入警报组公式",
+      "stopping_strategy": "停止策略",
+      "cancel_plans": "取消计划",
+      "pause_current_policy_editing_policy_details_configuration": "请先暂停当前策略再编辑策略详情配置",
+      "configuration_policy_details": "配置策略详情",
+      "pingduo": "(平多)",
+      "flat": "(平空)",
+      "currency": "币",
+      "parse_error": "[解析错误]",
+      "awaiting_formula_sync": "[待首轮同步]",
+      "established": "[已成立]",
+      "partially_established": "[部分成立]",
+      "not_established": "[无成立]",
+      "position_opening_status_unfinished_there_sub_task_planned_position_closing_quantity_greater_actual_position": "建仓状态 : 未完成 —— 存在计划平仓数量 > 交易所实际持仓的子任务",
+      "not_completed_slash_progress": "未完成/进行中",
+      "total_profit_loss": "总盈亏",
+      "alarm_group_formula": "警报组公式",
+      "cpm_param0_formula_confirmation_status_invalid_confirm_again": "[CPM-{p0}] 公式确认状态失效，请重新确认。",
+      "is_cpm_paused": "恢复计划",
+      "pause_plan": "暂停计划",
+      "total_p_l_based_imported_positions": "总盈亏 (基于已导入仓位)",
+      "alert_combinations_formula_based": "警报组合 (基于公式)",
+      "open_a_position": "开仓 / 买入",
+      "close_position": "平仓 / 卖出",
+      "open_long": "开多",
+      "open_short": "开空",
+      "pinduo": "平多",
+      "empty": "平空",
+      "market_price": "市价",
+      "follow_up_order_1s": "追单 (1s)",
+      "is_filling": "处理中...",
+      "group_by_currency": "按币种分组",
+      "group_by_account": "按账户分组",
+      "one_click_filling": "一键填充",
+      "unconditional_trigger": "无条件触发",
+      "current_total_floating_profit_loss_param0s_per_once": "当前总浮动盈亏 ({p0}s/次)",
+      "fetching_data": "正在获取数据",
+      "waiting_for_all_pnl_data": "等待全部就位",
+      "total_profit_loss_triggers_joint_opening_closing_positions": "触发联合开平仓的总盈亏",
+      "one_click_configuration_filling": "一键填充配置",
+      "real_account": "实盘账户",
+      "analog_disk": "模拟盘",
+      "positions_different_currencies_same_account_combined_displayed": "同一账户下的不同币种持仓合并显示",
+      "close_long": "平多 (Close Long)",
+      "close_short": "平空 (Close Short)",
+      "accounts_account_aliases_simulation_slash_test_slash_demo_automatically_excluded": "* 已自动排除账户别名带 \"模/拟/Test/Demo\" 的账户",
+      "only_includes_accounts_account_alias_simulation_slash_test_slash_demo": "* 仅包含账户别名带 \"模/拟/Test/Demo\" 的账户",
+      "end_time": "结束时间：",
+      "start_time": "启动时间：",
+      "closing_method_default": "平仓方式 (默认) :",
+      "orientation_default": "方向 (默认) :",
+      "position_fixed": "仓位 (固定) :",
+      "joint_opening_closing_conditions_default": "联合开平仓条件 (默认) :"
+    },
+    "progress": {
+      "progress": "自动填充"
+    },
+    "dialog": {
+      "no_matching_position_param0_detected": "未检测到符合条件的 [{p0}] 持仓。",
+      "select_one_closing_direction": "请至少选择一个平仓方向",
+      "modifying_running_alert_group_configuration_requires_pausing_policy_clicking_ok_automatically_pause_strategy_reset": "⚠️ 修改运行中的警报组配置需要暂停策略。\n\n点击“确定”将自动暂停策略并重置公式确认状态。",
+      "failed_dispatch_task_param0": "派发任务失败: {p0}",
+      "operation_failed_param0": "操作失败: {p0}",
+      "confirm_delete_alert_task_formula_cleared": "确认删除该警报任务? (公式将被清空)",
+      "confirm_stop_slash_cancel_task": "确认停止/取消该任务?",
+      "sure_delete_policy_record": "确认删除该策略记录吗？",
+      "cpm_plan_startup_failed_pnl_trigger_mode_total_profit_loss_threshold_cannot_0_empty": "CPM 计划启动失败：PNL 触发模式下，总盈亏阈值不能为 0 或空 (请在详情页设置)。",
+      "cpm_plan_startup_failed_alert_combination_mode_formula_not_set_not_confirmed_set_details": "CPM 计划启动失败：警报组合模式下，公式未设置或未确认 (请在详情页设置)。",
+      "warning_current_total_floating_profit_loss_param0_u_reached_trigger_condition_param1_u_started": "⚠️ 警告：当前总浮动盈亏({p0}U) 已达到触发条件({p1}U)。\n\n如果立即启动，联合开平仓将立刻执行。\n\n确定要继续吗？",
+      "confirm_launch_plan_strategy_type_conditional_joint_opening_closing_positions_trigger_condition_joint_opening": "确认启动计划吗？\n\n策略类型：条件联合开平仓\n联合开平仓触发条件：{p0}\n\n注意：启动后将自动派发已配置的子任务。",
+      "startup_failed_param0": "启动失败: {p0}",
+      "confirm_force_trigger_i_ignore_current_conditions_directly_trigger_execution_joint_opening_closing_positions": "⚠️ 确认强制触发？\n\n是否无视当前条件，直接触发执行联合开平仓？\n\n此操作将立即执行所有(警报组以外的)开仓或平仓子任务！",
+      "trigger_failed_param0": "触发失败: {p0}",
+      "warning_current_total_floating_profit_loss_param0_u_reached_trigger_condition_param1_u_restored": "⚠️ 警告：当前总浮动盈亏 ({p0}U) 已达到触发条件 ({p1}U)。\n\n如果立即恢复，联合开平仓将立刻执行。\n\n确定要继续吗？",
+      "cpm_plan_recovery_failed_alarm_combination_mode_formula_not_confirmed_set_details_page": "CPM 计划恢复失败：警报组合模式下，公式未确认 (请在详情页设置)。",
+      "warning_current_alert_status_met_formula_conditions_formula_param0_status_established_restored_immediately_joint": "⚠️ 警告：当前警报状态已满足公式条件。\n\n公式：{p0}\n状态：[已成立]\n\n如果立即恢复，联合开平仓将立刻执行。\n\n确定要继续吗？",
+      "recovery_failed_param0": "恢复失败: {p0}",
+      "pause_failed_param0": "暂停失败: {p0}",
+      "firm_offer": "实盘",
+      "simulation": "模拟",
+      "joint_execution_triggered_cannot_add_or_configure_new_subtasks": "已触发联合开平仓，禁止新增仓位/任务，并且不允许确认配置新的子任务。"
+    },
+    "tooltip": {
+      "filling_completed": "✅ 填充已完成",
+      "message": "请务必与交易所核对是否有遗漏！\n若数据不全，可以先点击右侧边栏 “📥” 按钮刷新持仓，然后重新填充。",
+      "position_param0": "仓位 #{p0}",
+      "alert_removed": "警报已移除",
+      "message_2": "策略已暂停，任务已删除，公式需重新配置。",
+      "plan_started": "计划已启动",
+      "message_3": "已自动派发 {p0} 个预配置的子任务。",
+      "trigger_command_sent": "已发送触发指令",
+      "message_4": "CPM 策略正在响应强制触发请求...",
+      "cpm_paused": "CPM 已暂停",
+      "message_5": "暂停CPM策略期间，警报组监控也随之暂停，总浮动盈亏的监控继续运行，但不会触发平仓。",
+      "add_new_position": "新增仓位",
+      "click_automatically_fill_currencies_default_closing_direction_accounts_slots_strategy_card": "点击即可将所有账号下默认平仓方向的所有币种自动填充到策略卡的槽位中",
+      "ignore_conditions_directly_execute_joint_opening_closing_positions": "无视条件，直接执行联合开平仓",
+      "joint_execution_triggered_cannot_add_slot": "已触发联合开平仓，禁止新增仓位",
+      "joint_execution_triggered_cannot_pause": "已触发联合开平仓，暂停按钮已禁用"
+    }
+  },
+  "plan_card_handoff": {
+    "status": {
+      "to_be_configured": "待配置",
+      "stop_request_failed": "停止请求失败:",
+      "trigger_condition_none": "激活条件：无"
+    },
+    "text": {
+      "stopping_strategy": "停止策略",
+      "cancel_plans": "取消计划",
+      "not_selected": "未选择",
+      "completed_passed_relay_single_tp_single_only": "接力单-A (或TP单) 已完成 (子任务层)",
+      "completed_passed_relay_single_b_sl_single_only": "接力单-B (或SL单) 已完成 (子任务层)",
+      "completed_overall": "策略计划已完成 (计划层)",
+      "none_immediately": "无 (立即)",
+      "open_long": "开多",
+      "open_short": "开空",
+      "close_long": "平多",
+      "close_short": "平空",
+      "open_a_position": "开仓",
+      "close_position": "平仓",
+      "currency": "币",
+      "my_level_str": "当前层级: L{p0}",
+      "pre_dependency_param0_param1": "前置依赖: {p0} {p1}",
+      "trigger_condition_tp": "接力单-A (或TP单) 已完成 (子任务层)",
+      "trigger_condition_b_sl": "接力单-B (或SL单) 已完成 (子任务层)",
+      "trigger_condition_anyway": "策略计划已完成 (计划层)",
+      "trigger_condition_any_completed": "接力单-任意一侧已完成 (子任务层)",
+      "cascade_start_confirmation": "【🚀 级联启动确认】\n\n",
+      "entire_strategy_tree_including_plan_launched_soon_total_param0_plans_launched": "即将启动包含本计划在内的整棵策略树，共 {p0} 个待启动计划。\n\n",
+      "sure_want_execute_one_click": "确定要一键执行吗？",
+      "orientation_fixed": "方向 (固定)：",
+      "price_trigger_fixed": "价格触发 (固定)：",
+      "trading_pair_fixed": "交易对 (固定)：",
+      "pre_trigger_conditions_fixed": "前置触发条件 (默认)：",
+      "relay_order_type_fixed": "接力单类型 (固定)：",
+      "account_number_fixed": "账号 (固定)："
+    },
+    "progress": {
+      "queued": "等待 Handoff 条件解锁...",
+      "waiting_strategy_execution": "等待策略执行..."
+    },
+    "dialog": {
+      "failed_dispatch_task_param0": "派发任务失败: {p0}",
+      "sure_delete_policy_record": "确认删除该策略记录吗？",
+      "confirm_deletion_draft_plan": "确认删除该计划草稿",
+      "confirm_stop_strategy_cancel_subtasks_together": "确认停止策略? 这将一并取消所有子任务。",
+      "select_trading_account_top_first": "请先在顶部选择一个交易账户！",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "确认启动计划吗？\n\n交易对: {p0}\n总额: {p1}\n\n注意：启动后将自动派发已配置的子任务。",
+      "startup_failed_param0": "启动失败: {p0}",
+      "front_end_strategy_l_param0_not_started_yet_starting_plan_alone_waiting_state_until": "⚠️ 前置策略 (L{p0}) 尚未启动。\n\n单独启动此计划将处于“等待”状态，直到前置计划运行并满足触发条件。\n\n确定要继续吗？",
+      "plans_strategy_tree_started_no_action_required": "策略树下的所有计划均已启动，无需操作。"
+    },
+    "tooltip": {
+      "plan_started": "计划已启动",
+      "message": "已自动派发 {p0} 个预配置的子任务。",
+      "start_tree": "启动完整的计划树\n按顺序触发所有可运行的策略\n保留原有的依赖关系"
+    },
+    "label": {
+      "start_time": "开始时间",
+      "end_time": "结束时间"
+    },
+    "button": {
+      "start_tree": "启动策略树"
+    }
+  },
+  "plan_card_scaled": {
+    "status": {
+      "to_be_configured": "待配置"
+    },
+    "text": {
+      "stopping_strategy": "停止策略",
+      "cancel_plans": "取消计划",
+      "not_selected": "未选择",
+      "scaled": "分段订单",
+      "none_immediately": "无 (立即)",
+      "universal_price_trigger": "通用 - 价格激活",
+      "exclusive_ordinary_limit_price": "专用 - 普通限价",
+      "exclusive_cond_order_limit_price": "专用 - 条件单限价",
+      "exclusive_capital_loss": "专用 - 保本损",
+      "dedicated_needle_pick_up_list": "专用 - 接针单",
+      "exchange_limit_order_range_default": "交易所限价挂单区间 (默认)",
+      "cond_order_limit_price_range_default": "条件单委托限价区间 (默认)",
+      "breakeven_activation_ratio_interval_default": "保本激活比例区间 (默认)",
+      "pin_offset_proportion_interval_default": "接针偏移比例区间 (默认)",
+      "price_range_default": "价格区间 (默认)",
+      "end_time": "结束时间：",
+      "start_time": "启动时间：",
+      "piece_parameter_type_fixed": "分段参数类型 (固定)：",
+      "price_trigger_fixed": "价格触发 (固定)：",
+      "trading_pair_default": "交易对 (默认)：",
+      "current_total_coin_qty": "当前总币量",
+      "current_avg_price": "当前均价",
+      "current_prefix": "当前",
+      "open_long_word": "开多",
+      "open_short_word": "开空",
+      "close_long_word": "平多",
+      "close_short_word": "平空",
+      "total_coin_qty_suffix": "总币量",
+      "avg_suffix": "均价",
+      "account_number_fixed": "账号（固定）：",
+      "finish_plan": "完成",
+      "finish_plan_early": "提前完成"
+    },
+    "dialog": {
+      "sure_delete_policy_record": "确认删除该策略记录吗？",
+      "select_trading_account_top_first": "请先在顶部选择一个交易账户！",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "确认启动计划吗？\n\n交易对: {p0}\n总额: {p1}\n\n注意：启动后将自动派发已配置的子任务。",
+      "startup_failed_param0": "启动失败: {p0}",
+      "subtask_amount_param0_exceeds_remaining_quota_param1_param2": "子任务下单金额 {p0} {p2} 超过当前 Slot 剩余配额 {p1} {p2}，请降低金额或调整配额。",
+      "confirm_finish_plan_cancel_unfinished_subtasks": "确认执行“提前完成”吗？\n\n该操作会立即结束当前 SCALED 计划，并取消所有未结束的子任务。\n\n请确认是否继续。",
+      "finish_plan_failed_param0": "结束计划失败: {p0}"
+    },
+    "tooltip": {
+      "plan_started": "计划已启动",
+      "message_2": "已自动派发 {p0} 个预配置的子任务。",
+      "finalize_requested": "SCALED 已开始收尾",
+      "finalize_waiting_children": "计划将在全部子任务结束后确认最终状态。"
+    }
+  },
+  "plan_card_gc": {
+    "dialog": {
+      "confirm_finish_plan_all_children_terminal_only": "确认执行“完成”吗？\n\n该操作仅标记当前 GC 计划为完成状态，不会取消任何子任务。\n\n请确认是否继续。",
+      "finish_plan_failed_param0": "结束计划失败: {p0}"
+    },
+    "tooltip": {
+      "info_title": "GC 通用容器",
+      "info_line_1_tag": "用途",
+      "info_line_1_desc": "：将子任务归入同一张策略卡。",
+      "info_line_2_tag": "前置策略卡",
+      "info_line_2_desc": "：可以选择一张用于触发 GC 的前置策略卡。",
+      "info_line_3_tag": "触发条件",
+      "info_line_3_desc": "：选择前置策略卡后，指定 GC 要等待的触发条件。",
+      "info_line_4_tag": "派发",
+      "info_line_4_desc": "：开启自动派发后，GC 激活时会自动派发已配置的子任务。也可以手动按组派发。",
+      "info_line_5_tag": "完成",
+      "info_line_5_desc": "：子任务结束后，GC 仍会继续运行。全部子任务结束后，可以手动将 GC 标记为已完成。",
+      "pre_trigger_conditions_fixed": "前置触发条件 (固定) : ",
+      "start_time": "启动时间: ",
+      "end_time": "结束时间: ",
+      "plan_finalized": "GC 计划已完成",
+      "finish_plan_summary_param0_param1_param2": "子任务终态统计：已完成 {p1}/{p2}（已取消 {p0}）。"
+    }
+  },
+  "plan_terminal_close_transcription": {
+    "text": {
+      "button": "转录平仓"
+    },
+    "tooltip": {
+      "button": "将已成交的 \"开仓\" 或 \"买入\" 类型的子任务，保留数量参数，转录为 用于平仓这些 \"已开仓仓位\"的草稿计划\n草稿计划的类型，可以在\" 设置 - 交易面板偏好设置 - 转录平仓的计划类型\"中配置",
+      "draft_created": "已生成转录平仓草稿"
+    },
+    "dialog": {
+      "execution_mode_confirm": "您提供转录得到的子任务的执行方式是?\n\n确定 = 市价\n取消 = 追单",
+      "merge_positions_confirm": "是否将相同类型的仓位合并为一个平仓任务?\n\n相同类型的仓位，指:\n1. 品种\n2. 方向\n3. 市场类型\n4. 交易所\n都一致的多个分散的开仓子任务\n\n确定 = 合并\n取消 = 分别转录",
+      "create_failed": "生成转录平仓草稿失败"
+    }
+  },
+  "plan_slot_gc": {
+    "text": {
+      "avg_price": "均价",
+      "qty": "数量",
+      "ended_task_avg_price_param0": "已结束任务 {p0} 均价",
+      "ended_task_qty_param0": "已结束任务 {p0} 数量",
+      "task_missing_params_param0_param1": "task #{p0} 缺失参数 : {p1}"
+    },
+    "tooltip": {
+      "view_ended_task_stats": "查看已结束任务统计"
+    }
+  },
+  "plan_cfswing01": {
+    "tooltip": {
+      "chicken_feet_strategy_01_band_slash_pin_only": "🐓 鸡爪策略01 (CFswing01)",
+      "chicken_feet_strategy_operation_discipline": "🛡️ 鸡爪策略操作纪律",
+      "message": "请勿在交易所APP手动平仓本策略接管的仓位！\n外部平仓会导致系统账本错乱。\n请务必使用策略卡内部的“手动平仓”功能。",
+      "click_to_fill_global_stop_loss_ratio": "点击把该比例注入“全局止损比例”"
+    },
+    "text": {
+      "cost_u": "成本 (U)",
+      "quantity": "数量",
+      "is_submitting": "生成中...",
+      "generate_strategy_cards": "生成策略卡",
+      "this_strategy_adopts": "本策略采用",
+      "multi_threaded_position_isolation": "多线程仓位隔离",
+      "architecture_support": "架构，支持",
+      "fund_withdrawal": "资金回笼",
+      "and": "与",
+      "dynamic_correction": "动态纠偏",
+      "specially_designed_high_frequency_bands_pin_market_conditions": "，专为高频波段与接针行情设计。",
+      "orientation_lock": "0. 方向锁定",
+      "direction_long_slash_short_needs_clear_starting_strategy_positions_single_strategy_instance_only_allowed": "策略启动前需明确方向（开多/开空）。单策略实例内所有仓位仅允许同向操作，严禁双向对冲。",
+      "estimated_stop_loss_helper": "0.5 预计止损辅助",
+      "estimated_stop_loss_helper_desc": "第一行右侧可输入预计全局均价与预计全局止损价，系统会按当前方向自动换算“预计止损比例”；点击“预计止损”按钮可一键回填到下方“全局止损比例”。",
+      "independent_positions": "1. 独立仓位",
+      "concept_independent_positions_introduced_minimum_management_unit_strategy_supports_multiple_positions_concurrently_position_independent": "引入“独立仓位”概念作为最小管理单元。策略支持同时并发多个仓位，每个仓位拥有独立的生命周期、成本核算与状态机，互不干扰。",
+      "take_profit_capital_guarantee_module": "2. 止盈&保本模块",
+      "position_opened_completed_system_automatically_derive_based_average_transaction_price_immediately": "仓位建仓成交后，系统将立即基于【成交均价】自动派生",
+      "take_profit_order_tp": "止盈单 (TP)",
+      "breakeven_be": "保本损 (BE)",
+      "system_takes_automatically_adjust_order_quantity_remaining_position_changes": "。由系统接管，可随所在仓位的剩余持仓量变动，自动调整下单数量。",
+      "dynamic_closing_positions": "3. 动态平仓",
+      "liquidation_order_position_completed_system_recover_part_original_cost_remaining_balance_global_plan_realizing": "当一个仓位中的任意平仓单成交后，系统会将那部分原始成本回收入(全局)计划剩余额度，实现“平仓即释放本金”；还会实时同步该仓位的剩余可平仓数量，确保每个仓位始终精准匹配当前真实敞口。",
+      "global_circuit_breaker": "4. 全局熔断",
+      "strategic_risk_control_real_time_monitoring_total_net_value_positions_once": "策略级风控。即时监控所有仓位的净值总和，一旦",
+      "total_floating_loss_ratio": "总浮亏比例",
+      "threshold_reached_circuit_breaker_mechanism_triggered_immediately_positions_cleared_market_price_strategy_terminated": "触及阈值，立即触发熔断机制，以市价清空所有头寸并终止策略。",
+      "entry_operations_opened_slash_closed_positions": "5. 录入类操作（已开仓 / 已平仓）",
+      "opened_position_entry_manual_entry": "已开仓录入（Manual Entry）",
+      "used_add_external_positions_traded_but_not_yet_included_chicken_feet_ledger_once_entered": "：用于把外部已成交但尚未纳入鸡爪账本的仓位补录进来，录入后会直接成为该仓位的有效持仓基准。",
+      "closed_position_entry_manual_exit": "已平仓录入（Manual Exit）",
+      "used_synchronize_externally_executed_liquidation_results_back_chicken_feet_ledger_entered_remaining_liquidable_quantity": "：用于把外部已执行的平仓结果同步回鸡爪账本，录入后会更新该仓位剩余可平数量，并回收对应计划额度。",
+      "external_operations_strictly_prohibited": "⚠️ 严禁外部操作：",
+      "sure_perform_closing_operations_through_internal_channel_strategy": "请务必通过本策略的内部通道执行所有的平仓操作！",
+      "don_t": "请勿",
+      "manually_close_positions_belonging_strategy_exchange_client_otherwise_internal_ledger_strategy_seriously_detached_exchange": "在交易所客户端手动平掉属于本策略的仓位，否则将导致策略内部账本与交易所实盘严重脱锚，直接引发风控失效或错误的自动补单。",
+      "chicken_feet_strategy_uses_shadow_ledger_shadow_ledger_mechanism_completely_decoupled_actual_positions_exchange": "鸡爪策略采用影子账本（Shadow\n          Ledger）机制，与交易所实盘仓位完全解耦——策略维护一套独立的内部账本，所有计算（持仓量、成本价、盈亏）仅基于策略自己发出并确认成交的订单，从不查询交易所的真实持仓，这意味着你可以随时手动在交易所平仓提取利润后重新开仓，策略会无缝继续管理\"新仓位\"，且成本价始终保持最初的建仓均价不会被\"洗盘\"重置，但关键前提是手动操作后实盘仓位数量必须大于等于策略记录的持仓量，否则策略平仓时会因数量不足而报错或引发异常。",
+      "direction": "方向",
+      "open_long": "开多",
+      "open_short": "开空",
+      "trading_pair": "交易对",
+      "global_stop_loss_ratio": "全局止损比例",
+      "take_profit_ratio_per_position_param0": "每仓止盈比例 {p0}%",
+      "profit_loss_ratio": "盈亏比",
+      "order_mode": "下单模式",
+      "by_amount_u": "按金额 (U)",
+      "by_currency_amount": "按币量",
+      "capital_guaranteed_activation_ratio": "保本激活比例",
+      "capital_guaranteed_activation_logic": "保本激活逻辑",
+      "floating_profit_single_position_reaches_ratio_capital_guaranteed_stop_loss_automatically_activated_stop_loss": "当单笔仓位的浮动盈利达到此比例时，自动激活保本止损（将止损价移动到开仓价附近）。",
+      "essence_triggering_condition_price_better_cost": "本质是“价格优于成本”的触发条件。",
+      "be_execution_locked_desc_param0": "仓位浮盈 {p0}% 时，激活保本损（本地触发-跟踪市价止损）",
+      "capital_guaranteed_premium_requirements_warehouse": "每仓保本溢价要求",
+      "enter_trading_pair_estimation": "请选择/输入交易对",
+      "currency": "币",
+      "total_floating_loss_positions_param0_param1_global_stop_loss_triggered": "所有仓位总浮亏 {p0} {p1} 时，\n触发全局止损",
+      "opening_position_achieves_overall_plan_positions_trigger_profit_taking_total_profit_param0_param1": "若建仓达成总计划，且所有仓位触发止盈，总盈利 {p0} {p1}",
+      "confirm_message": "请确认计划执行：\n\n",
+      "project_chicken_wing_strategy_01_cfswing01": "📑 计划：鸡爪策略01 (CFswing01)\n",
+      "currency_param0": "📦 币种：{p0}\n",
+      "direction_param0": "🎯 方向：{p0}\n",
+      "total_amount_param0": "💰 总量：{p0}\n\n",
+      "sure_want_create_plan": "确定要创建此计划吗？",
+      "not_specified": "未指定",
+      "master_plan": "总计划",
+      "estimated_global_average_price": "预计全局均价",
+      "estimated_global_stop_loss_price": "预计全局止损价",
+      "estimated_stop_loss": "预计止损",
+      "estimated_stop_loss_direction_error": "方向错误"
+    },
+    "dialog": {
+      "enter_valid_total_planned_cost_u_slash_quantity": "请输入有效的总计划成本(U)/数量！",
+      "global_stop_loss_ratio_required": "请填写大于 0 的全局止损比例。",
+      "profit_loss_ratio_required": "请填写大于 0 的盈亏比。",
+      "be_trigger_roi_required": "请填写大于 0 的保本激活比例。",
+      "manual_be_premium_rate_required": "请填写有效的每仓保本溢价要求。",
+      "unable_calculate_estimated_stop_loss_ratio": "无法计算预计止损比例，请先输入有效均价与止损价。"
+    }
+  },
+  "plan_cfswing02": {
+    "tooltip": {
+      "chicken_feet_strategy_02_band_slash_pin_only": "🐓 鸡爪策略02 (CFswing02)",
+      "chicken_feet_strategy_operation_discipline": "🛡️ 鸡爪策略操作纪律",
+      "message": "请勿在交易所APP手动平仓本策略接管的仓位！\n外部平仓会导致系统账本错乱。\n请务必使用策略卡内部的“手动平仓”功能。"
+    },
+    "text": {
+      "cost_u": "成本 (U)",
+      "quantity": "数量",
+      "is_submitting": "生成中...",
+      "generate_strategy_cards": "生成策略卡",
+      "cf01_vs_cf02_core_difference": "与 鸡爪策略01 的差异",
+      "cf01_vs_cf02_core_difference_desc": "CF01 用全局止损和全局参数，偏向整体统一管理；CF02 按每个仓位单独配置，仓位之间互不影响。",
+      "cf02_param_interaction_title": "各仓独立配置",
+      "cf02_param_lock_interaction_desc": "每个仓位可填写止损价格、盈亏比、保损比。小锁解锁时可修改。",
+      "cf02_backend_respawn_desc": "运行中若修改参数并重新上锁，策略会自动重新派生相关子任务；仓位数量变化时也会同步更新。",
+      "cf02_ratio_meaning_title": "参数详解",
+      "cf02_rr_ratio_title": "盈亏比：",
+      "cf02_rr_ratio_desc": "止盈比例相对于止损比例的倍数。",
+      "cf02_be_risk_ratio_title": "保损比：",
+      "cf02_be_risk_ratio_desc": "保本损的“价格优于成本”激活比例相对于止损比例的倍数。",
+      "direction": "方向",
+      "open_long": "开多",
+      "open_short": "开空",
+      "trading_pair": "交易对",
+      "order_mode": "下单模式",
+      "baseline_mode": "基准模式",
+      "baseline_mode_sl_plus_rr": "止损价格+盈亏比",
+      "baseline_mode_tp_plus_rr": "止盈价格+盈亏比",
+      "baseline_mode_sl_ratio_plus_rr": "止损比例+盈亏比",
+      "baseline_mode_tp_ratio_plus_rr": "止盈比例+盈亏比",
+      "by_amount_u": "按金额 (U)",
+      "by_currency_amount": "按币量",
+      "capital_guaranteed_premium_requirements_warehouse": "每仓保本溢价要求",
+      "enter_trading_pair_estimation": "请选择/输入交易对",
+      "confirm_message": "请确认计划执行：\n\n",
+      "project_chicken_wing_strategy_02_cfswing02": "📑 计划：鸡爪策略02 (CFswing02)\n",
+      "currency_param0": "📦 币种：{p0}\n",
+      "direction_param0": "🎯 方向：{p0}\n",
+      "total_amount_param0": "💰 总量：{p0}\n\n",
+      "sure_want_create_plan": "确定要创建此计划吗？",
+      "not_specified": "未指定",
+      "master_plan": "总计划"
+    },
+    "dialog": {
+      "enter_valid_total_planned_cost_u_slash_quantity": "请输入有效的总计划成本(U)/数量！",
+      "manual_be_premium_rate_required": "请填写有效的每仓保本溢价要求。"
+    }
+  },
+  "plan_cpm": {
+    "tooltip": {
+      "conditional_joint_opening_closing_cpm": "🧩 条件联合开平仓 (CPM)",
+      "alarm_group": "警报组",
+      "position_1": "仓位 #1",
+      "open_long": "开多 (Open Long)",
+      "open_short": "开空 (Open Short)",
+      "conditional_joint_opening_closing_strategy_tips": "“ 条件联合开平仓 ” 策略提示",
+      "message": "条件联合开平仓 (CPM) 策略卡不受顶部“当前选中账户”限制。\n请在生成策略卡后，分别为每个子任务单独指定账户、币种和数量。"
+    },
+    "text": {
+      "default_way_open_position": "开仓默认方式",
+      "default_way_close_position": "平仓默认方式",
+      "default_direction_opening_position": "开仓默认方向",
+      "default_direction_closing_positions": "平仓默认方向",
+      "core_positioning": "核心定位：",
+      "this_is_a": "这是一个",
+      "cross_currency_cross_direction_cross_account_slash_exchange": "跨币种、跨方向、跨账户/交易所",
+      "central_clearing_system_mission_execute_preset_position_opening_closing_tasks_concurrently_instant_specific_conditions": "的“中央清算系统”。它的使命是在满足特定条件时，瞬间并发执行所有预设的开仓或平仓任务。",
+      "two_trigger_modes": "🧠 两种触发模式：",
+      "global_pnl": "1. 总盈亏：",
+      "real_time_aggregation_positions_corresponding_subtasks_card": "实时聚合卡片内所有子任务对应持仓的",
+      "total_floating_profit_loss": "浮动盈亏总和",
+      "fill_positive_number_e_g_500": "• 填入正数 (e.g. 500)\n          =",
+      "joint_take_profit": "联合止盈",
+      "triggered_total_float_500u": "(总浮盈 ≥ 500U 时触发)",
+      "fill_negative_numbers_e_g_200": "• 填入负数 (e.g. -200) =",
+      "joint_stop_loss": "联合止损",
+      "triggered_total_floating_loss_200u": "(总浮亏 ≤ -200U 时触发)",
+      "signal_formula": "2. 警报组合：",
+      "utilize_slot_0_alarm_group_scout_make_decisions_through_logical_formulas": "利用 Slot #0 (警报组) 作为“侦察兵”，通过逻辑公式决策。",
+      "what_see_what_get": "所见即所得：",
+      "numbers_alert_card_1_2_3_correspond_directly_numbers_formula": "警报卡片上的序号 (1, 2, 3...) 直接对应公式中的数字。",
+      "logical_operations": "逻辑运算：",
+      "supports_parentheses": "支持 ! (非), & (且), {'|'} (或), ( ) (括号)。",
+      "status_latch_mechanism": "状态锁存机制：",
+      "alert_task_once": "每个警报任务一旦",
+      "trigger_complete": "触发（完成）",
+      "status_permanently_locked_formula": "，其状态在公式中将被永久锁定为",
+      "until_policy_restarted": "，直到策略重启。",
+      "example": "举例：",
+      "formula": "公式",
+      "alarm_1_triggered_ends_10_00_alarm_2_triggered_10_05_even_conditions_alert": "。警报1在10:00触发并结束；警报2在10:05触发，即便此时警报1的条件已不再满足（如价格回落），公式依然判定为",
+      "thereby_performing_joint_operations": "，从而执行联合操作。",
+      "execution_mechanism_latent_launch": "🚀 执行机制 (潜伏与发射)：",
+      "waiting": "潜伏 (Waiting)：",
+      "triggering_conditions_met_tasks_only_standby_locally": "在触发条件满足前，所有任务仅在本地“待命”，",
+      "not_occupied": "不占用",
+      "funds_placing_orders_exchange_not_reveal_intentions": "交易所挂单资金，不暴露意图。",
+      "concurrency_dispatch": "并发 (Dispatch)：",
+      "once_triggered_system_instantly_converts_standby_tasks_real_orders_support": "一旦触发，系统瞬间将所有待命任务转化为实盘委托（支持",
+      "chase_orders": "追单",
+      "or": "或",
+      "market_price": "市价",
+      "multi_threaded_concurrent_execution": "），多线程并发执行。",
+      "mode_description": "🛠️ 模式说明：",
+      "joint_closing": "联合平仓：",
+      "supports_one_click_filling_existing_positions_mainly_used_stop_profit_stop_loss_supports_pnl": "支持一键填充现有持仓，主要用于止盈止损。支持 PNL 和\n          警报公式触发。",
+      "joint_opening": "联合开仓：",
+      "existing_positions_not_read_used_opening_new_positions": "不读取现有持仓，用于新开仓位。",
+      "only_triggered_alert_formulas": "只能由警报公式触发",
+      "no_pnl_due_no_position_generating_card_manually_configure_position_opening_task": "(因无持仓无 PNL)。生成卡片后手动配置开仓任务。",
+      "joint_trigger_conditions": "联合触发条件",
+      "global_position": "全局仓位",
+      "open_a_position": "开仓 / 买入",
+      "close_position": "平仓 / 卖出",
+      "open_long": "开多",
+      "open_short": "开空",
+      "close_long": "平多 (Close Long)",
+      "close_short": "平空 (Close Short)",
+      "total_profit_loss": "总盈亏",
+      "alert_combination": "警报组合",
+      "confirm_message": "请确认计划执行：\n\n",
+      "plan_conditional_joint_opening_closing_cpm": "📑 计划：条件联合开平仓 (CPM)\n",
+      "default_direction_param0": "🎯 默认方向：{p0}\n",
+      "trigger_condition_param0": "⚡ 触发条件：{p0}\n\n",
+      "note_cpm_plan_card_contains_multi_account_operations_configure_carefully_generating": "注意：CPM 计划卡包含多账户操作，请在生成后仔细配置。\n",
+      "sure_want_create_plan": "确定要创建此计划吗？",
+      "is_submitting": "生成中...",
+      "generate_strategy_cards": "生成策略卡",
+      "empty": "平空",
+      "pinduo": "平多"
+    },
+    "label": {
+      "global_pnl": "总盈亏",
+      "signal_formula": "警报组合",
+      "market_price": "市价",
+      "follow_up_order_1s": "追单 (1s)"
+    }
+  },
+  "plan_handoff": {
+    "tooltip": {
+      "order_handoff": "🤝 订单接力 (Handoff)"
+    },
+    "text": {
+      "core_philosophy": "核心理念：",
+      "automated_trading_system_based_father_child_tasks_chain_dependencies_supports_relay_single_card_first": "基于“父子任务”和“链式依赖”的自动化交易系统。支持单卡内的接力（头单→接力单），也支持跨卡接力（前置卡→后置卡）。",
+      "chain_reaction": "🌀 链式依赖 (Chain Reaction)：",
+      "specify": "您可以指定一个",
+      "already_exists": "已存在",
+      "handoff_strategy_precondition_policy_activated_only_preset_policy_meets_certain_conditions": "的 Handoff / GC\n          计划作为前置条件。若前置是 Handoff，则完全按接力单 A/B 的终态触发；若前置是 GC，则仅支持“无论如何”。",
+      "cross_exchange_support": "跨交易所支持：",
+      "pre_post_handoff_used": "前置与后置 Handoff\n          可以使用",
+      "different_exchange_accounts": "不同交易所账户",
+      "dependency_determination_only_looks_status_front_card_not_restricted_exchange_type": "，依赖判定只看前置卡或前置接力单状态，不受交易所类型限制。",
+      "trigger_conditions": "触发条件：",
+      "regardless_whether_one_two_relay_orders_cancels_other_order_retains_other_order_transaction_completed": "只有当前置策略计划整卡最终以“已完成”结束时，本卡才会被激活；如果前置计划以“部分完成 / 已取消 / 失败”等其他终态结束，则本卡不会被触发。",
+      "card_only_triggered_prepositioned_card_completed_via_relay_take_profit_tp_front_end_card": "仅当前置卡的接力单A以“已完成”结束时，才触发本卡。若接力单B先结束，或接力单A先以非“已完成”结束，本卡会直接失败。",
+      "card_only_triggered_previous_card_completed_via_relay_b_stop_loss_sl": "仅当前置卡的接力单B以“已完成”结束时，才触发本卡。若接力单A先结束，或接力单B先以非“已完成”结束，本卡会直接失败。",
+      "cascade_risk_control": "级联风控：",
+      "front_card_stopped_manually_fails_unexpectedly_rear_cards_l2_l3_depend": "如果前置卡被手动停止或意外失败，所有依赖它的后置卡（L2,\n          L3...）都会",
+      "cascade_failure": "级联失败",
+      "prevent_logic_breaks": "，防止逻辑断裂。",
+      "unified_trigger_threshold": "🔒 统一触发门槛：",
+      "whether_handoff_card": "无论是 Handoff 卡内的",
+      "first_order_relay_order": "头单 → 接力单",
+      "between_different_handoffs": "，还是不同 Handoff 之间的",
+      "front_card_rear_card": "前置卡 → 后置卡",
+      "status_previous_link": "，都必须前一环节状态为",
+      "completed": "已完成 (COMPLETED)",
+      "only_next_ring_triggered": "才会触发下一环。",
+      "partial_completion_partial_not_considered_triggerable_state": "部分完成 (PARTIAL) 不视为可触发状态",
+      "processed_incomplete_link_interrupted": "，会按未完成处理并中断链路。",
+      "two_modes": "📋 两种模式：",
+      "bracket": "1. 括号单：",
+      "fully_automatic_position_opening_stop_profit_stop_loss_first_order_completed_system_automatically_calculates": "全自动的开仓+止盈止损。头单成交后，系统自动计算价格并派发 TP (Limit) 和 SL (Stop Market)\n          任务。",
+      "custom": "2. 自定义：",
+      "high_degree_freedom_first_order_running_click_empty_slot": "高自由度。头单运行期间，您可以点击空槽位",
+      "preconfigured": "预配置",
+      "relay_order_moment_first_order_completed_system_automatically_launches_pre_stored_relay_task": "接力单。头单成交瞬间，系统自动发射预存的接力任务。",
+      "relay_logic": "⚡ 接力逻辑 (Relay Logic)：",
+      "cancel_another_order_oco": "取消另一单 (OCO)：",
+      "choose_one_two_stop_loss_transaction_cancels_stop_loss_stop_loss_transaction_cancels_stop": "二选一。止盈成交撤止损，止损成交撤止盈。",
+      "reserve_another_order_parallel": "保留另一单 (Parallel)：",
+      "two_parallel_lines_interfering_other_orders_completed_note_occupation_funds": "双线并行。互不干扰，可能两单都成交（需注意资金占用）。",
+      "pre_strategy_card_dependency_triggers_strategy": "前置策略卡 (激活策略的依赖项)",
+      "trigger_conditions_pre_strategy_card_status": "激活条件 (前置策略卡状态)",
+      "relay_order_type": "接力单类型",
+      "preset_policy_expired_automatically_reset_none": "前置策略已失效，自动重置为无",
+      "profit_text": "约{p0} U {p1}",
+      "pre_profit_price_param0_pre_profit_param1": "预止盈价 {p0}\n预盈利 {p1}",
+      "pre_stop_loss_price_param0_pre_loss_param1": "预止损价 {p0}\n预亏损 {p1}",
+      "open_short": "开空",
+      "empty": "平空",
+      "pinduo": "平多",
+      "bracket_list": "括号单",
+      "customize": "自定义",
+      "confirm_message": "请确认计划执行：\n\n",
+      "plan_order_handoff": "📑 计划：订单接力 (Handoff)\n",
+      "currency_param0": "📦 币种：{p0}\n",
+      "operation_param0": "🎯 操作：{p0}\n",
+      "total_amount_param0": "💰 总额：{p0}\n",
+      "mode_param0": "🔗 模式：{p0}\n\n",
+      "sure_want_create_plan": "确定要创建此计划吗？",
+      "first_order_amount_u": "头单金额 (U)",
+      "first_order_quantity": "头单数量",
+      "price_trigger_optional": "价格激活 (可选)",
+      "relay_order_mode_one_orders_completed": "接力单模式 (成交其中一单后)",
+      "cancel_another_order": "取消另一单",
+      "keep_another_order": "保留另一单",
+      "is_submitting": "生成中...",
+      "generate_strategy_cards": "生成策略卡",
+      "market_type": "市场类型",
+      "futures_goods": "永续合约",
+      "spot_goods": "现货",
+      "direction": "方向",
+      "spot_direction": "现货方向",
+      "buy": "买入",
+      "open_long": "开多",
+      "trading_pair": "交易对",
+      "order_mode": "下单模式",
+      "by_amount_u": "按金额 (U)",
+      "by_currency_amount": "按币量",
+      "take_profit_ratio": "止盈比例",
+      "stop_loss_ratio": "止损比例",
+      "profit_loss_ratio": "盈亏比",
+      "market_rule_hint_futures": "Step: {p0} {p1}   MinNo: {p2} U",
+      "market_rule_hint_spot": "Step: {p0} {p1}   MinNo: {p2} U",
+      "market_rule_hint_spot_okx": "Step: {p0} {p1}   MinSz: {p2} {p1}",
+      "not_specified": "未指定",
+      "card_triggered_once_front_card_any_relay_side_completed": "只要前置 Handoff 的 Relay-A / Relay-B (或 TP / SL) 里任意一侧以“已完成”结束，本卡就会立即被激活；不等待前置整卡终态，也不理会另一侧当前状态。"
+    },
+    "label": {
+      "none": "无",
+      "no_matter_what": "策略计划已完成 (计划层)",
+      "any_side_completed": "接力单-任意一侧已完成 (子任务层)",
+      "completed_passed_relay_single_tp_single_only": "接力单-A (或TP单) 已完成 (子任务层)",
+      "completed_passed_relay_single_b_sl_single_only": "接力单-B (或SL单) 已完成 (子任务层)",
+      "bracket": "括号单",
+      "custom": "自定义",
+      "no_pre_strategy_cards": "无前置策略卡"
+    },
+    "error": {
+      "failed_load_alias": "加载别名失败"
+    },
+    "dialog": {
+      "enter_valid_investment_amount_slash_quantity": "请输入有效的投入金额/数量",
+      "select_slash_enter_trading_pair": "请选择/输入交易对",
+      "take_profit_ratio_required": "请填写大于 0 的止盈比例。",
+      "stop_loss_ratio_required": "请填写大于 0 的止损比例。"
+    },
+    "status": {
+      "open_long": "开多"
+    },
+    "placeholder": {
+      "default_is_immediate": "留空则不要求"
+    }
+  },
+  "plan_scaled": {
+    "tooltip": {
+      "scaled_orders": "📏 分段订单（Scaled Orders）",
+      "currently_high_left_low_right_card_slot_parameter_values_high_low_click_switch_touch": "当前为左高右低：卡槽参数值从高到低。点击可切换为摸顶模式。",
+      "currently_left_low_right_high_card_slot_parameter_value_low_high_click_switch_bottom": "当前为左低右高：卡槽参数值从低到高。点击可切换为摸底模式。",
+      "plan_generated": "计划已生成",
+      "message": "💡 技巧：配置完第一个仓位后，点击“锁定”按钮，然后双击右上角的“复制”图标，可一键将配置应用到后续所有仓位。"
+    },
+    "placeholder": {
+      "default_is_immediate": "留空则不要求",
+      "auto_max_value": "自动 (最大化)",
+      "auto_waiting_market_rules": "自动 (等待市场规则)",
+      "auto_max_value_param0_slots": "自动 (最大化 : {p0} 仓)",
+      "auto_cannot_allocate": "自动 (无法满足规则)"
+    },
+    "text": {
+      "core_logic": "核心逻辑：",
+      "multiple_sub_task_cards_automatically_generated_specified_price_range_task_independently_configured_executed_achieve": "在指定价格区间内自动生成多个子任务卡，每个任务独立配置和执行，实现分批建仓或分批平仓。",
+      "price_range_allocation": "价格区间分配：",
+      "prices_evenly_distributed_range_example_5_orders_range_50000_55000": "价格在区间内均匀分布。例如 5 个订单，区间 50000-55000：",
+      "order_1_50000_order_2_51250_order_3_52500_order_4_53750_order_5": "订单 1: 50000 {'|'} 订单\n          2: 51250 {'|'} 订单 3: 52500 {'|'} 订单 4: 53750 {'|'} 订单 5: 55000",
+      "fund_allocation_model": "资金分配模式：",
+      "fixed": "固定：",
+      "order_amount_equal": "每个订单金额相等",
+      "increment": "递增 ▲：",
+      "higher_price_greater_amount": "价格越高金额越大",
+      "decreasing": "递减 ▼：",
+      "lower_price_greater_amount": "价格越低金额越大",
+      "random": "随机：",
+      "amount_randomly_allocated_amount_allocated_per_position_fluctuates_5": "金额随机分配（每仓分配金额±5% 波动）",
+      "smart_partition_brief_fixed": "（智能分仓时：数量尽量均匀）",
+      "smart_partition_brief_asc": "（智能分仓时：价格越高数量越多）",
+      "smart_partition_brief_desc": "（智能分仓时：价格越低数量越多）",
+      "smart_partition_brief_random": "（智能分仓时：会优先选择排列种类最高的仓位数，并随机重排数量）",
+      "segment_parameter_type": "分段参数类型：",
+      "universal_price_trigger": "通用 - 价格激活：",
+      "range_price_mapped_subtask_price_trigger_optional": "区间价格映射到子任务「价格激活(可选)」。",
+      "exclusive_ordinary_limit_price": "专用 - 普通限价：",
+      "only_normal_price_limit_selected_subtask_range_price_mapped_exchange_pending_order_price": "子任务仅可选 “普通限价”，区间价格映射到「交易所挂单价」。",
+      "exclusive_cond_order_limit_price": "专用 - 条件单限价：",
+      "only_cond_selected_subtask_range_price_mapped_cond_limit_price": "子任务仅可选 “条件单”，区间价格映射到「委托价格」。",
+      "exclusive_capital_loss": "专用 - 保本损：",
+      "only_breakeven_optional_subtask_range_price_mapped_price_better_cost": "子任务仅可选 “保本损”，区间价格映射到「价格优于成本(%)」。",
+      "dedicated_pick_up_order": "专用 - 接针单：",
+      "only_pin_receiving_order_optional_subtask_range_price_mapped_pin_receiving_offset_ratio": "子任务仅可选 “接针单”，区间价格映射到「接针偏移比例(%)」。",
+      "quick_operation_skills_one_click_copy": "🚀 快捷操作技巧：一键复制",
+      "pending_allocation_stage_configuring_certain_position_example_position_1_clicking_lock": "在“待配置”阶段，配置好某一个仓位（例如仓位\n          #1）并点击锁定后，",
+      "double_click": "双击",
+      "copy_button_upper_right_corner_card": "该卡片右上角的“复制”按钮：",
+      "full_clone": "全量克隆：",
+      "subtasks_position_1_such_twap_chase_copied_subsequent_unlocked_positions": "仓位 #1\n          内的所有子任务（如一个TWAP+一个Chase）都会被复制到后续未锁定的仓位中。",
+      "fund_adaptive": "资金自适应：",
+      "amount_subtask_based_total_quota_target_slot": "子任务的金额会根据目标槽位的总配额进行",
+      "proportional_scaling": "等比例缩放",
+      "example": "举例：",
+      "position_1_quota_1000u_including_600u_task_1a_accounting_60_300u_task_1b_accounting": "仓位 #1 配额 1000U，内含一个 600U 的任务1a (占60%) 和一个 300U 的任务1b (占30%)。",
+      "copied_warehouse_2_quota_200u_amounts_two_new_tasks_generated_automatically_adjusted_120u_still": "复制到配额为 200U 的 仓位 #2 时，生成的两个新任务金额分别自动调整为 120U (仍占60%)\n          和 60U (仍占30%)。",
+      "extremely_flexible": "极致灵活：",
+      "not_use_replication_also_configure_completely_different_strategy_types_parameters_slot_implement_complex_segmented": "如果不使用复制，您也可以为每个槽位单独配置完全不同的策略类型和参数，实现复杂的分段建仓逻辑。",
+      "piece_parameter_type": "分段参数类型",
+      "market_type": "市场类型",
+      "position": "仓位",
+      "open_a_position": "开仓",
+      "close_position": "平仓",
+      "price_trigger_optional": "价格激活 (可选)",
+      "trading_pair": "交易对",
+      "futures_goods": "永续合约",
+      "spot_goods": "现货",
+      "order_mode": "下单模式",
+      "by_amount_u": "按金额 (U)",
+      "by_currency_amount": "按币量",
+      "bottom_up_mode_suitable": "摸底模式——适合",
+      "empty": "平空",
+      "open_long": "开多",
+      "exchange_limit_price_pending_order_range": "交易所限价挂单区间",
+      "cond_order_limit_price_range": "条件单委托限价区间",
+      "capital_guaranteed_activation_ratio_range": "保本激活比例区间",
+      "pin_offset_ratio_interval": "接针偏移比例区间",
+      "price_range": "价格区间",
+      "minimum_pending_order_price": "最低挂单价",
+      "minimum_cond_order_limit_price": "最低委托限价",
+      "minimum_capital_preservation_ratio": "最低保本比例",
+      "minimum_pin_ratio": "最小接针比例",
+      "lowest_price": "最低价",
+      "maximum_pending_order_price": "最高挂单价",
+      "maximum_cond_order_limit_price": "最高委托限价",
+      "maximum_capital_preservation_ratio": "最高保本比例",
+      "maximum_pin_ratio": "最大接针比例",
+      "highest_price": "最高价",
+      "confirm_message": "请确认计划执行：\n\n",
+      "plan_scaled_order_scaled": "📑 计划：分段订单 (Scaled)\n",
+      "currency_param0": "📦 币种：{p0}\n",
+      "total_amount_param0": "💰 总量：{p0}\n",
+      "number_pens_param0_pens": "🔢 笔数：{p0} 笔\n\n",
+      "sure_want_create_plan": "确定要创建此计划吗？",
+      "is_price_range_descending": "高到低",
+      "low_to_high": "低到高",
+      "total_cost": "总成本",
+      "total_quantity": "总数量",
+      "is_submitting": "计算中...",
+      "generate_strategy_cards": "生成策略卡",
+      "touch_top_mode_suitable": "摸顶模式——适合",
+      "pinduo": "平多",
+      "open_short": "开空",
+      "lowest_price_highest_price": "最低价必须小于最高价",
+      "number_of_positions": "仓位数量",
+      "smart_partition": "智能分仓",
+      "manual_partition": "手动分仓",
+      "fixed_2": "固定",
+      "funds_evenly_distributed": "资金均匀分布",
+      "positions_allocated_same_amount_funds": "所有仓位分配相同的资金额度。",
+      "example_total_planned_cost_10000u_divided_5_warehouses": "例如：计划总成本 10000U，分 5 仓",
+      "price_1500_allocation_quota_2000_00_u": "价格1500 分配额度 2000.00 U",
+      "price_1625_allocation_quota_2000_00_u": "价格1625 分配额度 2000.00 U",
+      "price_1750_allocation_quota_2000_00_u": "价格1750 分配额度 2000.00 U",
+      "price_1875_allocation_quota_2000_00_u": "价格1875 分配额度 2000.00 U",
+      "price_2000_allocation_quota_2000_00_u": "价格2000 分配额度 2000.00 U",
+      "funds_ascending_order_price": "资金随价格升序",
+      "higher_price_funds_allocated_increasing_weight": "价格越高，分配的资金越多（权重递增）。",
+      "price_1500_allocation_quota_666_67_u": "价格1500 分配额度 666.67 U",
+      "price_1625_allocation_quota_1333_33_u": "价格1625 分配额度 1333.33 U",
+      "price_1875_allocation_quota_2666_67_u": "价格1875 分配额度 2666.67 U",
+      "price_2000_allocation_quota_3333_33_u": "价格2000 分配额度 3333.33 U",
+      "funds_descending_order_price": "资金随价格降序",
+      "lower_price_funds_allocated_decreasing_weight": "价格越低，分配的资金越多（权重递减）。",
+      "price_1500_allocation_quota_3333_33_u": "价格1500 分配额度 3333.33 U",
+      "price_1625_allocation_quota_2666_67_u": "价格1625 分配额度 2666.67 U",
+      "price_1875_allocation_quota_1333_33_u": "价格1875 分配额度 1333.33 U",
+      "price_2000_allocation_quota_666_67_u": "价格2000 分配额度 666.67 U",
+      "random_2": "随机",
+      "funds_fluctuate_randomly": "资金随机波动",
+      "allocation_amount_position_fluctuates_randomly_5_based_average_value_simulating_uncertainty_manual_order_placement": "每仓分配额度在均值基础上 ±5% 随机波动，模拟手动下单的不确定性。",
+      "average_2000u": "均值 2000U",
+      "actual_allocation_randomly_generated_between_1900u_2100u": "实际分配可能在 1900U ~ 2100U 之间随机生成",
+      "quantity_evenly_distributed": "数量均匀分配",
+      "positions_allocated_same_quantity": "按交易所步长把数量均匀分到各仓，剩余无法满足步长的尾量会被放弃。",
+      "smart_quantity_example_header": "示例：智能分仓按交易所规则自动求解",
+      "smart_quantity_fixed_row_1": "每仓基础数量至少满足“最小下单数量 + 步长约束”",
+      "smart_quantity_fixed_row_2": "固定模式保持各仓数量一致，优先最大化可分仓位数",
+      "smart_quantity_fixed_row_3": "若尾量不足一个步长对应价值，则尾量不分配",
+      "quantity_ascending_order_price": "数量随价格升序",
+      "higher_price_quantity_allocated_more": "价格越高，分配数量越多（严格递增，最小增量为 1 步长）。",
+      "smart_quantity_asc_row_1": "从最低价仓开始，先满足最小下单数量",
+      "smart_quantity_asc_row_2": "后续仓位至少比前一仓多 1 步长",
+      "smart_quantity_asc_row_3": "在不超总额前提下尽量均匀补充剩余数量",
+      "quantity_descending_order_price": "数量随价格降序",
+      "lower_price_quantity_allocated_more": "价格越低，分配数量越多（严格递减，最小差值为 1 步长）。",
+      "smart_quantity_desc_row_1": "从最高价仓开始，先满足最小下单数量",
+      "smart_quantity_desc_row_2": "向低价侧逐仓增加，保证相邻仓位至少差 1 步长",
+      "smart_quantity_desc_row_3": "在不超总额前提下尽量均匀补充剩余数量",
+      "quantity_random_reshuffle": "数量随机重排",
+      "quantity_random_reshuffle_desc": "不再使用 ±5% 资金波动；改为在交易所步长网格上随机分配额外数量。",
+      "smart_quantity_random_row_1": "先自动计算出各仓位对应下单数量的排列种类数最大的分仓数量",
+      "smart_quantity_random_row_2": "每仓先满足最小下单数量，再随机追加步长数量",
+      "smart_quantity_random_row_3": "剩余不足最小可追加步长时自动停止分配",
+      "not_specified": "未指定",
+      "plan": "计划"
+    },
+    "label": {
+      "universal_price_trigger": "通用 - 价格激活",
+      "exclusive_ordinary_limit_price": "专用 - 普通限价",
+      "exclusive_cond_order_limit_price": "专用 - 条件单限价",
+      "exclusive_capital_loss": "专用 - 保本损",
+      "dedicated_needle_pick_up_list": "专用 - 接针单"
+    },
+    "dialog": {
+      "enter_complete_price_range_lowest_highest_price": "请输入完整的价格区间 (最低价和最高价)",
+      "enter_valid_position_quantity": "请输入有效的仓位数量",
+      "error_lowest_price_highest_price": "错误：最低价必须小于最高价",
+      "enter_investment_amount_slash_quantity": "请输入投入金额/数量",
+      "smart_partition_rule_not_ready": "智能分仓失败：尚未拿到交易所步长，请稍后重试",
+      "smart_partition_cannot_allocate_under_exchange_rules": "智能分仓失败：在当前总量下无法满足交易所最小下单规则"
+    }
+  },
+  "grid_common": {
+    "approx_quote_amount": "(约 {p0} U)",
+    "approx_quote_range": "(约 {p0}~{p1} U)"
+  },
+  "plan_grid01": {
+    "tooltip": {
+      "suggested_initial_margin": "公式：建议初始总保证金 = 有效投资额 + 有效总投资额 × 5%\n\n这里的“建议初始总保证金”并非用户填写的“投资额”，而是建议用户在该网格策略运行的账户里需要提前准备的初始保证金。\n之所以高于最小投资额，是为了满足交易所对挂单所需资金以外的、对冗余资金的需求（如手续费、资金费，维持保证金要求等等）。\n在网格策略运行期间，用户仍需根据实际情况随时补充冗余资金，否则可能出现开仓失败等预期之外的问题。",
+      "suggested_initial_margin_note": "有效投资额：按照杠杆、步长与网格的价格结构，计算出实际落地的每价位对应数量，再加总计算为真正在网格中被实际使用的投资额（不足以让所有开仓价位统一多出一步长数量的零头不计入）",
+      "per_grid_profit_after_fee": "如果每格利润最低值 (已扣除手续费) 低于 0.01 U，则无法下单",
+      "create_behavior_qty_logic_title": "创建时建仓数量如何计算",
+      "create_behavior_qty_logic_long": "做多网格：先算出每笔数量，再统计当前价上方的可开多价位有几挡，创建时建仓的总数量即是这几挡对应的数量之和。若网格数量 = 1 且当前价落在唯一区间内部，则特殊处理为直接建仓唯一那一档开多数量。",
+      "create_behavior_qty_logic_example_long": "例如：做多，区间 100~500，网格数量 4，网格线的价位 100/200/300/400/500，当前价 260。当前价上方可开多的格线是 300/400，共 2 档 ( 最高价位 500 永远不挂开多单 )，所以创建时建仓总数量 = 每笔数量 × 2。",
+      "create_behavior_qty_logic_short": "做空网格：先算出每笔数量，再统计当前价下方的可开空价位有几挡，创建时建仓的总数量即是这几挡对应的数量之和。若网格数量 = 1 且当前价落在唯一区间内部，则特殊处理为直接建仓唯一那一档开空数量。",
+      "create_behavior_qty_logic_example_short": "例如：做空，区间 100~500，网格数量 4，网格线的价位 100/200/300/400/500，当前价 420。当前价下方可开空的格线是 200/300/400，共 3 档 ( 最低价位 100 永远不挂开空单 )，所以创建时建仓总数量 = 每笔数量 × 3。",
+      "terminate_behavior_forced_close_all": "止盈或止损一旦触发，将无视这里的“终止时行为”设置，固定执行指定方式的平仓。",
+      "need_symbol": "请先输入交易对",
+      "need_valid_range": "请先输入有效的价格范围和网格数量",
+      "fetching_symbol_market_data": "正在获取币种数据...",
+      "refresh_symbol_market_data": "刷新币种数据",
+      "need_valid_investment": "请输入有效的投资额与杠杆",
+      "minimum_investment_param0_param1": "运行此网格策略的最低投资额为 {p0} {p1}",
+      "profit_too_low": "每格利润最低值需不低于 0.01 U",
+      "generate_stage01_placeholder": "生成 GRID01 计划卡",
+      "form_overview_title": "🌐 网格策略01 (GRID01)",
+      "form_overview_line_1_tag": "1. 核心机制 (Core Mechanism)",
+      "form_overview_line_1_desc": "：在预设区间内自动布置格线并持续挂单。某一格线被击穿成交后，系统会立即在相邻的相反方向格线上补回对应的平仓单，从而实现不断“低买高卖”或“高卖低买”的波动套利。",
+      "form_overview_line_2_tag": "2. 方向规划 (Direction Logic)",
+      "form_overview_line_2_desc": "：做多网格（当前价下方挂开多，上方挂平多）；做空网格（当前价上方挂开空，下方挂平空）；中性网格（以当前价为中轴，上方布满开空，下方布满开多）。",
+      "form_overview_line_3_tag": "3. 启动形态 (Initial Stage)",
+      "form_overview_line_3_desc": "：对于做多/做空网格，支持在启动瞬间采用“市价”或“追单”直接打出底仓，以期快速捕捉单边回落/反弹；若选择“无”或“中性网格”，则第一笔单必须等待市场自动触及预期格线。",
+      "form_overview_line_4_tag": "4. 盈亏闭环与风控 (PnL & Risk)",
+      "form_overview_line_4_desc": "：网格被动成交统一按 maker 费率测算，市价吃单等主动成交按 taker 费率测算；当干预停止策略、触及预设止盈止损线、或引发关键异常时，计划会接管并进入清算流程执行对应的最终结算与退出操作。",
+      "form_overview_note": "⚠️ 严禁外部操作：请勿在交易所客户端手动操作实盘仓位，以免账本脱轨引发自动防线失效甚至带来不可逆的非计提损耗！\n💡 资金保障：除计划内配置的投资额外，请务必保证永续合约账户存有充足的可用余额以应对强制平仓、维持资金费等波动支出。"
+    },
+    "placeholder": {
+      "required": "必填",
+      "maker_fee_rate": "0.02",
+      "taker_fee_rate": "0.05",
+      "rsi_recommendation_greater_70": "建议>70",
+      "rsi_recommendation_less_30": "建议<30",
+      "lower_price": "最低价",
+      "upper_price": "最高价",
+      "grid_count": "请输入网格数",
+      "investment_amount": "请输入投资额",
+      "leverage": "1"
+    },
+    "text": {
+      "rsi_trigger_optional": "RSI激活 (可选)",
+      "price_trigger_optional": "价格激活 (可选)",
+      "trading_pair": "交易对",
+      "grid_type": "网格类型",
+      "maker_fee_rate": "maker手续费率",
+      "taker_fee_rate": "taker手续费率",
+      "price_range": "价格范围",
+      "take_profit_condition": "止盈条件",
+      "stop_loss_condition": "止损条件",
+      "grid_count": "网格数量",
+      "grid_distribution": "网格排列",
+      "create_behavior": "创建时行为",
+      "terminate_behavior": "终止时行为",
+      "investment_amount": "投资额",
+      "leverage": "杠杆",
+      "lowest_price_highest_price": "最低价必须小于最高价",
+      "total_investment": "总投资额",
+      "per_order_quantity": "每笔数量",
+      "grid_spacing": "网格间距",
+      "per_grid_profit_after_fee": "每格利润",
+      "estimated_liq_long": "预估强平价格 (多头头寸)",
+      "estimated_liq_short": "预估强平价格 (空头头寸)",
+      "suggested_initial_margin": "建议初始总保证金",
+      "suggested_at_least_param0_param1": "≥ {p0} {p1}",
+      "generate_strategy_cards": "生成策略卡",
+      "neutral_grid": "中性网格",
+      "long_grid": "做多网格",
+      "short_grid": "做空网格",
+      "long_only": "做多",
+      "short_only": "做空",
+      "grid_suffix": "网格",
+      "arithmetic_grid": "等差",
+      "geometric_grid": "等比",
+      "tp_mode_price": "价格",
+      "tp_mode_profit_amount": "盈亏金额",
+      "tp_mode_return_rate": "回报率",
+      "condition_compare_gte": "≥",
+      "condition_compare_lte": "≤",
+      "condition_compare_cross": "穿过",
+      "condition_compare_cross_short": "穿",
+      "execution_chase_1s": "追单 (1s)",
+      "execution_market": "市价",
+      "sl_mode_price": "价格",
+      "sl_mode_loss_amount": "盈亏金额",
+      "sl_mode_return_rate": "回报率",
+      "create_behavior_none": "无",
+      "create_behavior_market": "市价建仓",
+      "create_behavior_chase": "追单建仓",
+      "terminate_behavior_market_close_all": "全部市价平仓",
+      "terminate_behavior_chase_close_all": "全部追单平仓",
+      "terminate_behavior_keep_position": "保留剩余仓位",
+      "step_size_label": "Step",
+      "min_notional_label": "MinNotional"
+    },
+    "dialog": {
+      "rsi_threshold_required": "请填写 RSI 激活阈值。",
+      "price_trigger_required": "请填写价格激活价格。",
+      "take_profit_value_required": "请填写止盈条件对应的止盈值。",
+      "stop_loss_value_required": "请填写止损条件对应的止损值。",
+      "confirm_create_plan_param0_param1_param2_param3_param4_param5_param6": "请确认计划执行：\n\n交易对：{p0}\n网格类型：{p1}\n价格范围：{p2}\n网格数量：{p3}\n投资额：{p4}\n杠杆：{p5}\n总投资额：{p6}\n\n确定要创建此计划吗？"
+    }
+  },
+  "plan_grid02": {
+    "tooltip": {
+      "create_behavior_qty_logic_title": "创建时建仓数量如何计算",
+      "create_behavior_qty_logic_long": "做多网格：若创建时行为选择市价建仓，会统计当前价上方原本不会立即挂开的开多格线，并用当前结果方向按市价先买入对应份额；若选择无，则只等待格线成交。",
+      "create_behavior_qty_logic_example_long": "例如：YES 当前价 43¢，区间 20¢~60¢，格线 20/30/40/50/60，选择无时启动只挂 40/30/20 的 YES 买入单；选择市价建仓时会额外按启动价格先买入上方需要预先持有的份额。",
+      "create_behavior_qty_logic_short": "做空网格：若创建时行为选择市价建仓，会按当前 token 的开空语义计算数量，并在真实下单前转换为对侧结果方向的市价买入；若选择无，则只等待格线成交。",
+      "create_behavior_qty_logic_example_short": "例如：NO 的 60¢ 开空，真实操作会转换为 YES 的 40¢ 方向；创建时市价建仓也遵守同一套对侧转换语义。",
+      "terminate_behavior_forced_close_all": "止盈或止损一旦触发，将无视这里的“终止时行为”设置，固定使用市价平仓。",
+      "need_valid_range": "请先输入有效的价格范围和网格数量",
+      "fetching_symbol_market_data": "正在获取币种数据...",
+      "refresh_symbol_market_data": "刷新币种数据",
+      "need_valid_investment": "请输入有效的投资额",
+      "minimum_investment_param0_param1": "运行此网格策略的最低投资额为 {p0} {p1}",
+      "create_market_latest_price_required_param0": "当前未获取到\"中间价\"，不能保证创建时市价建仓价值高于 {p0} USDC\n\n请先点击\"具体市场标识\"的刷新按钮，获取到\"中间价\"后再下单",
+      "create_market_taker_min_notional_param0": "如果按照当前信息下单，创建时市价建仓 将会由于 taker 金额 < {p0} USDC 而失败\n\n请将\"创建时行为\"修改为\"无\"，或是加大\"总投资额\"后再下单",
+      "profit_too_low": "每格利润最低值需不低于 0.01 U",
+      "generate_stage02_placeholder": "生成 GRID02 计划卡",
+      "plan_started": "计划已启动",
+      "plan_started_message": "GRID02 已进入运行链路。",
+      "form_overview_title": "🌐 网格策略02 (GRID02)",
+      "form_overview_line_1_tag": "1. 核心机制 (Core Mechanism)",
+      "form_overview_line_1_desc": "：GRID02 面向 Polymarket 预测市场份额，在选定结果方向的价格轴上布置格线。做多网格只围绕当前结果方向份额低买高卖；中性网格会同时管理结果方向与对侧结果两组份额，从两边价格波动中做区间套利。",
+      "form_overview_line_2_tag": "2. 方向规划 (Direction Logic)",
+      "form_overview_line_2_desc": "：做多网格会在当前价下方买入结果方向份额，价格回升后卖出。中性网格以当前价附近空格为中轴，下方买入结果方向份额，上方买入对侧结果份额；名义口径里的“开空”只是网格语义，真实 Polymarket 下单对应的是买入相反结果方向份额，不是卖空。",
+      "form_overview_line_3_tag": "3. 启动形态 (Initial Stage)",
+      "form_overview_line_3_desc": "：做多网格可选择“无”或“市价建仓”；中性网格固定从空仓网格开始，不做启动市价建仓。GRID02 真实下单前会把格线动作转换为对应 YES/NO 结果份额的买入或卖出。",
+      "form_overview_line_4_tag": "4. 盈亏闭环与风控 (PnL & Risk)",
+      "form_overview_line_4_desc": "：GRID02 按已配对利润与未配对盈亏统计回报率；买入对侧结果时，会先折算回同一条结果方向价格轴再计算盈亏。止盈止损触发后固定使用市价执行，终止行为只保留“保留剩余仓位”和“全部市价平仓”。",
+      "form_overview_note": "⚠️ 严禁外部操作：请勿在 Polymarket 客户端手动操作同一市场份额，以免计划账本与真实仓位脱节。\n💡 价格口径：页面输入使用美分，计划内部和后端执行使用 0~1 的预测市场价格；GRID02 使用预测市场现货份额，不计算杠杆、保证金或强平价格。"
+    },
+    "placeholder": {
+      "default_is_immediate": "留空则不要求",
+      "required": "必填",
+      "rsi_recommendation_greater_70": "建议>70",
+      "rsi_recommendation_less_30": "建议<30",
+      "lower_price": "最低价",
+      "upper_price": "最高价",
+      "grid_count": "请输入网格数",
+      "investment_amount": "请输入总投资额"
+    },
+    "text": {
+      "price_trigger_optional": "价格激活 (可选)",
+      "grid_type": "网格类型",
+      "price_range": "价格范围",
+      "take_profit_condition": "止盈条件",
+      "stop_loss_condition": "止损条件",
+      "grid_count": "网格数量",
+      "grid_distribution": "网格排列",
+      "create_behavior": "创建时行为",
+      "terminate_behavior": "终止时行为",
+      "total_investment_amount": "总投资额",
+      "latest_price": "中间价",
+      "lowest_price_highest_price": "最低价必须小于最高价",
+      "total_investment": "总投资额",
+      "per_order_quantity": "每笔数量",
+      "grid_spacing": "网格间距",
+      "per_grid_profit": "每格利润",
+      "suggested_at_least_param0_param1": "≥ {p0} {p1}",
+      "generate_strategy_cards": "生成策略卡",
+      "neutral_grid": "中性网格",
+      "long_grid": "做多网格",
+      "short_grid": "做空网格",
+      "long_only": "做多",
+      "grid_suffix": "网格",
+      "arithmetic_grid": "等差",
+      "geometric_grid": "等比",
+      "tp_mode_price": "价格",
+      "tp_mode_profit_amount": "盈亏金额",
+      "tp_mode_return_rate": "回报率",
+      "condition_compare_gte": "≥",
+      "condition_compare_lte": "≤",
+      "condition_compare_cross": "穿过",
+      "condition_compare_cross_short": "穿",
+      "execution_market": "市价",
+      "sl_mode_price": "价格",
+      "sl_mode_loss_amount": "盈亏金额",
+      "sl_mode_return_rate": "回报率",
+      "create_behavior_none": "无",
+      "create_behavior_market": "市价建仓",
+      "terminate_behavior_market_close_all": "全部市价平仓",
+      "terminate_behavior_keep_position": "保留剩余仓位",
+      "step_size_label": "Step",
+      "min_size_label": "MinSize",
+      "min_notional_label": "MinNotional",
+      "share_unit": "share"
+    },
+    "dialog": {
+      "rsi_threshold_required": "请填写 RSI 激活阈值。",
+      "take_profit_value_required": "请填写止盈条件对应的止盈值。",
+      "stop_loss_value_required": "请填写止损条件对应的止损值。",
+      "confirm_create_plan_pm_param0_param1_param2_param3_param4_param5": "请确认计划执行：\n\n预测市场：{p0}\n网格类型：{p1}\n价格范围：{p2}\n网格数量：{p3}\n投资额：{p4}\n总投资额：{p5}\n\n确定要创建此计划吗？"
+    }
+  },
+  "plan_card_grid01": {
+    "text": {
+      "currency": "币",
+      "not_selected": "未选择",
+      "not_started": "待启动",
+      "realtime_price": "最新价格",
+      "below_grid": "区间下方",
+      "above_grid": "区间上方",
+      "paired_count": "已配对次数",
+      "count_param0": "{p0} 次",
+      "theoretical_liq_price": "理论强平价格",
+      "realized_fee": "已实现手续费",
+      "current_unpaired_pnl": "当前未配对盈亏",
+      "current_paired_profit": "当前已配对利润",
+      "return_rate": "回报率",
+      "current_position_quantity": "当前持仓数量",
+      "progress_prefix": "进度: ",
+      "stopping_strategy": "停止策略",
+      "cancel_plans": "取消计划",
+      "thumbnail_order_count": "挂单",
+      "thumbnail_buy_orders": "买单",
+      "thumbnail_sell_orders": "卖单",
+      "buy_orders_param0": "买单 ({p0})",
+      "sell_orders_param0": "卖单 ({p0})",
+      "fallback_records_param0": "补发记录 ({p0})",
+      "fallback_record_grid_short": "网格",
+      "fallback_record_actual_short": "实成",
+      "fallback_record_real_short": "真实",
+      "fallback_record_offset_cents_param0": "[ 补挂偏移 {p0} ¢ ]",
+      "order_actual_price_param0": "[ 实际 {p0} ]",
+      "actual_buy": "买入",
+      "actual_sell": "卖出",
+      "collapse_order_book": "隐藏挂单信息",
+      "expand_order_book": "展开挂单信息",
+      "account_fixed": "账号 (固定)：",
+      "trading_pair_fixed": "交易对 (固定)：",
+      "grid_type_fixed": "网格类型 (固定)：",
+      "price_range_fixed": "价格范围 (固定)：",
+      "grid_count_fixed": "网格数量 (固定)：",
+      "per_order_quantity_fixed": "每笔数量 (固定)：",
+      "fee_rate_fixed": "手续费率 (固定)：",
+      "per_grid_profit_fixed": "每格利润 (固定)：",
+      "price_trigger_fixed": "价格触发 (固定)：",
+      "rsi_trigger_fixed": "RSI触发 (固定)：",
+      "create_behavior_fixed": "创建时行为 (固定)：",
+      "terminate_behavior_default": "终止时行为 (默认)：",
+      "initial_position_quantity_runtime": "初始建仓数量 (启动时确定)：",
+      "take_profit_default": "止盈条件 (默认)：",
+      "stop_loss_default": "止损条件 (默认)：",
+      "investment_amount_fixed": "投资额 (固定)：",
+      "leverage_fixed": "杠杆 (固定)：",
+      "total_investment_fixed": "总投资额 (固定)：",
+      "start_time": "启动时间：",
+      "end_time": "结束时间：",
+      "calculated_at_startup": "按启动时最新价格计算"
+    },
+    "tooltip": {
+      "plan_started": "计划已启动",
+      "plan_started_message": "GRID01 已进入运行链路。",
+      "order_display_nominal": "当前为名义口径，点击切换为真实口径\n\n名义挂单口径更加简单易懂，挂单会被抽象为加密货币合约的称呼，例如\"买入YES\"会被抽象为\"开空NO\"",
+      "order_display_actual": "当前为真实口径，点击切换名义口径\n\n真实口径反映的是真实的实时挂单情况，但更加复杂难懂",
+      "return_rate_title": "回报率公式",
+      "return_rate_desc": "回报率 = (当前已配对利润 + 当前未配对盈亏 - 已实现手续费) / 投资额 × 100%",
+      "theoretical_liq_title": "理论强平价格说明",
+      "theoretical_liq_desc": "后端按“投资额 + 当前已配对利润 + 当前未配对盈亏 - 已实现手续费 = 0”这个条件，结合当前持仓数量和实时价格，反推出价格继续朝当前持仓不利方向变化时会触及的理论强平价格。\n\n如果交易所内实际初始保证金高于下单时填写的投资额；或者中途又调整了保证金；或者中途又修改了杠杆，那么实际强平价格会与这里不同\n\n请始终以交易所内实际显示的强平价格为准。",
+      "theoretical_liq_note": "如果显示成“> 某价”或“< 某价”，表示这不是一个精确等号价位，而是一个偏保守的方向提示。因为实际强平还会受到资金费率、维持保证金、手续费、标记价格机制等因素影响，所以真实强平通常会比这个简化模型推导出的价位更早到来。比如显示“> 43500”时，意思就是对当前方向而言，实际可能在到达 43500 之前就已经先被强平；显示“< 某价”同理。"
+    },
+    "dialog": {
+      "select_trading_account_top_first": "请先在顶部选择一个交易账户！",
+      "confirm_launch_plan_param0_param1_param2": "确认启动计划吗？\n\n交易对：{p0}\n价格范围：{p1}\n总投资额：{p2}",
+      "confirm_margin_reserve_notice": "网格策略除了下单时里填写的投资额以外，还需额外准备保证金缓冲。\n后续运行过程中，也必须随时补充保证金。\n\n这是为了覆盖手续费、资金费等额外损耗，否则可能出现开仓失败、强平提前到来等预期之外的问题。\n\n确认继续启动吗？",
+      "startup_failed_param0": "启动失败: {p0}",
+      "confirm_delete_plan_record": "确认删除该网格计划记录吗？"
+    }
+  },
+  "plan_card_grid02": {
+    "text": {
+      "specific_market_name_fixed": "具体市场名称 (固定)：",
+      "outcome_direction_fixed": "结果方向 (固定)：",
+      "initial_position_share_runtime": "初始建仓份额 (启动时确定)："
+    },
+    "tooltip": {
+      "return_rate_title": "回报率公式",
+      "return_rate_desc": "回报率 = (当前已配对利润 + 当前未配对盈亏) / 计划投资额 × 100%\n\n当前未配对盈亏按预测市场价格轴估算；中性网格买入对侧结果时，会先折算回同一条结果方向价格轴。"
+    }
+  },
+  "plan_settings_cfswing01": {
+    "tooltip": {
+      "fund_transfer": "资金划转"
+    },
+    "placeholder": {
+      "new_quota": "新额度"
+    },
+    "text": {
+      "total_planned_cost": "计划总成本:",
+      "already_occupied": "已占用:",
+      "global_stop_loss_ratio": "全局止损比例",
+      "dynamic_risk_budget": "动态风险预算",
+      "dynamic_risk_budget_logic_description": "动态风险预算逻辑说明",
+      "global_stop_loss_threshold_initial_principal_stop_loss_amount": "全局止损阈值 = 初始本金止损额 +",
+      "dynamic_adjustment_value": "动态调整值",
+      "realized_profit_loss": "已实现盈亏",
+      "switch": "开关",
+      "result_impact": "结果影响",
+      "profit_greater_0": "盈利 (>0)",
+      "close": "关闭",
+      "conservative_profit_locking": "保守锁盈",
+      "profit_pocketed_stop_loss_line_remains_unchanged": "。已实现盈利落袋，止损线不变。",
+      "turn_on": "开启",
+      "pattern_game": "格局博弈",
+      "leave_room_gamble_realized_profits_stop_loss_line_becomes_wider": "。留已实现盈利博空间，止损线变宽。",
+      "loss_less_0": "亏损 (<0)",
+      "only_look_floating_losses": "只看浮亏",
+      "realized_losses_ignored_stop_loss_line_remains_unchanged": "。无视已实现亏损，止损线不变。",
+      "strictly_keep_bottom_line": "严厉守底",
+      "realized_losses_taken_account_stop_loss_line_tightened": "。计入已实现亏损，止损线收紧。",
+      "included_realized_profits": "计入已实现盈利",
+      "included_realized_losses": "计入已实现亏损",
+      "fallback_unit": "币"
+    },
+    "dialog": {
+      "adjustment_failed_new_limit_cannot_lower_current_total_cost_position_param0_param1": "调整失败：新额度不能低于当前持仓总成本 ({p0} {p1})",
+      "enter_valid_number": "请输入有效的数字"
+    }
+  },
+  "plan_settings_cfswing02": {
+    "tooltip": {
+      "fund_transfer": "资金划转"
+    },
+    "placeholder": {
+      "new_quota": "新额度"
+    },
+    "text": {
+      "total_planned_cost": "计划总成本:",
+      "already_occupied": "已占用:",
+      "default_params_only_affect_new_slots": "此处默认参数仅作用于后续新增仓位，不会改动当前已有仓位配置。",
+      "fallback_unit": "币"
+    },
+    "dialog": {
+      "adjustment_failed_new_limit_cannot_lower_current_total_cost_position_param0_param1": "调整失败：新额度不能低于当前持仓总成本 ({p0} {p1})",
+      "enter_valid_number": "请输入有效的数字"
+    }
+  },
+  "plan_settings_cpm": {
+    "text": {
+      "trigger_conditions_joint_opening_closing_positions": "联合开平仓触发条件",
+      "exchanges_position_polling_frequency": "持仓数据更新频率",
+      "smart": "智能",
+      "total_p_l_based_imported_positions": "总盈亏 (基于已导入仓位)",
+      "alert_combinations_formula_based": "警报组合 (基于公式)",
+      "total_profit_loss_triggered_close_position_u": "触发平仓总盈亏 (U)",
+      "not_enabled": "未启用",
+      "formula_cannot_empty": "公式不能为空",
+      "bracket_mismatch_extra_right_bracket": "括号不匹配：多余的右括号",
+      "bracket_mismatch_missing_closing_bracket": "括号不匹配：缺少右括号",
+      "formula_not_include_alarm_numbers_eg_1_2": "公式中未包含任何警报序号 (如: 1, 2)",
+      "corresponding_alarm_task_alarm_number_param0_not_found": "警报序号 {p0} 未找到对应的警报任务",
+      "formula_contains_invalid_characters_duplicate_operators": "公式包含无效字符或运算符重复",
+      "interpretation": "当 ",
+      "and": " 且 ",
+      "or": " 或 ",
+      "alert_param0_triggered": "[警报#{p0}触发]",
+      "formula_format_correct": "公式格式正确",
+      "enter_alert_formula_above": "请在上方输入警报公式",
+      "formula_format_error_param0": "公式格式错误：{p0}",
+      "formula_verification_successful": "公式验证成功！",
+      "net_profit": "净盈利",
+      "net_loss": "净亏损",
+      "total_entered_positions": "全部录入仓位合计",
+      "joint_opening_closing_positions_triggered": "时，触发联合开平仓",
+      "alarm_group_formula": "警报组公式",
+      "operator_and_or": "支持的运算符：",
+      "confirm": "确认"
+    },
+    "dialog": {
+      "save_changes_first": "请先【保存更改】。\n\n",
+      "configure_alarm_conditions_alert_group": "然后在“警报组”中配置好所有警报条件。\n\n",
+      "finally_return_page_enter_formula_click_confirm_save_changes_again": "最后返回此页面，输入公式+点击确认，并再次保存更改。",
+      "position_poll_frequency_invalid": "轮询频率格式错误：请输入大于0且不超过3600的数值，最多保留1位小数。"
+    },
+    "tooltip": {
+      "alarm_group": "警报组",
+      "position_poll_smart": "根据当前子任务数量自动调整持仓轮询间隔。子任务越多，轮询越慢；智能范围为 1.0~5.0 秒/次。"
+    },
+    "placeholder": {
+      "example_prefix": "例如: ",
+      "current_param0s_once": "当前{p0}s/次"
+    }
+  },
+  "plan_settings_handoff": {
+    "text": {
+      "pre_strategy_card": "前置策略卡",
+      "trigger_condition": "激活条件",
+      "trigger_condition_no_matter_what": "策略计划已完成 (计划层)",
+      "trigger_condition_any_completed": "接力单-任意一侧已完成 (子任务层)",
+      "trigger_condition_relay_a_only": "接力单-A (或TP单) 已完成 (子任务层)",
+      "trigger_condition_relay_b_only": "接力单-B (或SL单) 已完成 (子任务层)",
+      "no_pre_strategy_card_trigger_immediately": "无前置策略卡 - 立即触发",
+      "select_another_running_waiting_handoff_schedule_precondition": "选择另一个未结束的 Handoff / GC 计划作为前置条件。"
+    },
+    "error": {
+      "failed_load_alias": "加载别名失败"
+    }
+  },
+  "plan_settings_scaled": {
+    "tooltip": {
+      "fund_transfer": "资金划转"
+    },
+    "placeholder": {
+      "new_quota": "新额度"
+    },
+    "text": {
+      "total_planned_cost": "计划总成本:",
+      "already_assigned": "已分配:",
+      "allocation_quota": "分配额度",
+      "exchange_listed_order_price": "交易所挂单价",
+      "cond_order_limit_price": "条件单委托限价",
+      "capital_guaranteed_activation_ratio": "保本激活比例",
+      "pin_offset_ratio": "接针偏移比例",
+      "trigger_price": "触发价格"
+    },
+    "dialog": {
+      "enter_valid_number": "请输入有效的数字",
+      "error_occupied_slash_allocated_param0_exceeds_newly_set_total_param1": "错误：已占用/分配 {p0} 超过了新设定的总额 {p1}",
+      "allocated_quota_slot_param0_cannot_used_quota": "Slot #{p0} 的分配额度不能小于已用额度"
+    }
+  },
+  "plan_slot_cfswing01": {
+    "text": {
+      "position_param0": "仓位 #{p0}",
+      "progress_str": "未建仓",
+      "avg_label": "开仓均价",
+      "coin_name": "币",
+      "progress_str_2": "{p0} / {p1} {p2} ( 剩 {p3} )",
+      "is_long_dir": "开多均价",
+      "average_price_short_opening": "开空均价",
+      "progress_str_3": "建仓量为0",
+      "auto_alias_open_long": "开多",
+      "auto_alias_open_short": "开空",
+      "auto_alias_entry_param0_param1_param2": "{p0}{p1}{p2}U",
+      "auto_alias_closed_param0_param1_param2": "已平{p0} {p1} {'|'} {p2}",
+      "auto_alias_roi_calc_failed": "计算失败",
+      "is_wick": "鸡爪仓位 #{p0}（固定接针单）",
+      "chicken_feet_position_param0_manual_closing": "鸡爪仓位 #{p0}（手动平仓）",
+      "is_slot_fully_closed": "该仓位已平仓完成，锁定不可解除",
+      "lock_slash_unlock_position": "锁定/解锁仓位",
+      "slot_chase_close": "追单平仓",
+      "slot_market_close": "市价平仓",
+      "slot_chase_close_strategy": "LIMIT_CHASE 策略（超时10分钟后吃单）",
+      "slot_market_close_strategy": "MARKET 策略（立即市价成交）",
+      "is_seq_disabled": "请先完成前序建仓",
+      "configuring_a_position": "配置建仓",
+      "unlock_position_first": "请先解锁该仓位",
+      "position_closing_progress": "平仓进度",
+      "realized_profit_loss": "已实现盈亏",
+      "unrealized_profit_loss": "未实现盈亏",
+      "entry_cost": "剩余成本"
+    },
+    "placeholder": {
+      "click_manually_close_position_advance": "点击提前手动平仓..."
+    },
+    "status": {
+      "progress_str": "未建仓",
+      "avg_label": "开仓均价"
+    },
+    "label": {
+      "plan_remaining_balance": "计划剩余额度",
+      "available_positions_remaining": "剩余可用持仓 "
+    },
+    "tooltip": {
+      "is_entry": "仓位 #{p0}（固定建仓单）",
+      "is_tp": "鸡爪仓位 #{p0}（固定止盈单）",
+      "is_be": "鸡爪仓位 #{p0}（固定保本单）",
+      "view_position_statistics": "查看仓位统计",
+      "slot_chase_close": "仅对当前仓位执行追单平仓",
+      "slot_market_close": "仅对当前仓位执行市价平仓",
+      "slot_close_message_param0": "{p0} 正在执行平仓流程...",
+      "pause_auto_close_orders": "暂停自动补单\n（撤掉 TP/BE 自动子任务，并停止自动补发）",
+      "resume_auto_close_orders": "恢复自动补单\n（立即补发 TP/BE 自动子任务，并恢复自动补发）",
+      "add_task": "添加任务"
+    },
+    "dialog": {
+      "confirm_slot_close_param0_param1_param2": "⚠️ 确认对【{p0}】执行【{p1}】？\n\n此操作将执行以下流程：\n1. 立即停止/取消该仓位进行中的开仓任务（Entry）。\n2. 计算该仓位当前剩余持仓量。\n3. 使用 {p2} 平掉该仓位当前剩余持仓。\n\n确认要继续吗？"
+    }
+  },
+  "plan_slot_cfswing02": {
+    "text": {
+      "position_param0": "仓位 #{p0}",
+      "progress_str": "未建仓",
+      "avg_label": "开仓均价",
+      "coin_name": "币",
+      "progress_str_2": "{p0} / {p1} {p2} ( 剩 {p3} )",
+      "is_long_dir": "开多均价",
+      "average_price_short_opening": "开空均价",
+      "progress_str_3": "建仓量为0",
+      "auto_alias_open_long": "开多",
+      "auto_alias_open_short": "开空",
+      "auto_alias_entry_param0_param1_param2": "{p0}{p1}{p2}U",
+      "auto_alias_closed_param0_param1_param2": "已平{p0} {p1} {'|'} {p2}",
+      "auto_alias_roi_calc_failed": "计算失败",
+      "is_wick": "鸡爪仓位 #{p0}（固定接针单）",
+      "chicken_feet_position_param0_manual_closing": "鸡爪仓位 #{p0}（手动平仓）",
+      "is_slot_fully_closed": "该仓位已平仓完成，锁定不可解除",
+      "lock_slash_unlock_position": "锁定/解锁仓位",
+      "slot_chase_close": "追单平仓",
+      "slot_market_close": "市价平仓",
+      "slot_chase_close_strategy": "LIMIT_CHASE 策略（超时10分钟后吃单）",
+      "slot_market_close_strategy": "MARKET 策略（立即市价成交）",
+      "is_seq_disabled": "请先完成前序建仓",
+      "configuring_a_position": "配置建仓",
+      "unlock_position_first": "请先解锁该仓位",
+      "position_closing_progress": "平仓进度",
+      "realized_profit_loss": "已实现盈亏",
+      "unrealized_profit_loss": "未实现盈亏",
+      "entry_cost": "剩余成本",
+      "stop_loss_price": "止损价格",
+      "take_profit_price": "止盈价格",
+      "stop_loss_ratio": "止损比例",
+      "take_profit_ratio": "止盈比例",
+      "rr_ratio": "盈亏比",
+      "be_risk_ratio": "保损比",
+      "none": "--"
+    },
+    "placeholder": {
+      "click_manually_close_position_advance": "点击提前手动平仓..."
+    },
+    "status": {
+      "progress_str": "未建仓",
+      "avg_label": "开仓均价"
+    },
+    "label": {
+      "plan_remaining_balance": "计划剩余额度",
+      "available_positions_remaining": "剩余可用持仓 "
+    },
+    "tooltip": {
+      "is_entry": "仓位 #{p0}（固定建仓单）",
+      "is_sl": "鸡爪仓位 #{p0}（固定止损单）",
+      "is_tp": "鸡爪仓位 #{p0}（固定止盈单）",
+      "is_be": "鸡爪仓位 #{p0}（固定保本单）",
+      "lock_param_row": "锁定参数并提交",
+      "unlock_param_row": "解锁参数以继续编辑",
+      "view_position_statistics": "查看仓位统计",
+      "slot_chase_close": "仅对当前仓位执行追单平仓",
+      "slot_market_close": "仅对当前仓位执行市价平仓",
+      "slot_close_message_param0": "{p0} 正在执行平仓流程...",
+      "pause_auto_close_orders": "暂停自动补单\n（撤掉 SL/TP/BE 自动子任务，并停止自动补发）",
+      "resume_auto_close_orders": "恢复自动补单\n（立即补发 SL/TP/BE 自动子任务，并恢复自动补发）",
+      "add_task": "添加任务"
+    },
+    "dialog": {
+      "confirm_slot_close_param0_param1_param2": "⚠️ 确认对【{p0}】执行【{p1}】？\n\n此操作将执行以下流程：\n1. 立即停止/取消该仓位进行中的开仓任务（Entry）。\n2. 计算该仓位当前剩余持仓量。\n3. 使用 {p2} 平掉该仓位当前剩余持仓。\n\n确认要继续吗？"
+    }
+  },
+  "plan_slot_cpm": {
+    "text": {
+      "alarm_group": "警报组",
+      "sure_want_continue": "确定要继续吗？",
+      "is_cpm_formula_confirmed": "点击将自动暂停策略并重置公式确认状态",
+      "add_task": "添加任务",
+      "unlock_position_first": "请先解锁该仓位",
+      "joint_execution_triggered_cannot_add_or_configure_subtasks": "已触发联合开平仓，禁止新增或配置新的子任务"
+    },
+    "tooltip": {
+      "position_param0": "仓位 #{p0}",
+      "is_alert_slot": "警报组 (#0) {'|'} 警报编号：{p0}",
+      "configure_task_param0": "配置任务 ({p0})",
+      "model": "模式",
+      "joint_opening": "联合开仓",
+      "joint_closing": "联合平仓"
+    },
+    "placeholder": {
+      "click_configure_alerts": "点击配置警报...",
+      "click_configure_position_opening_task": "点击配置开仓任务...",
+      "click_configure_closing_task": "点击配置平仓任务...",
+      "deleting_alert_task_affect_existing_formula_matches": "⚠️ 删除该警报任务会影响现有公式匹配！\n\n",
+      "system_following": "系统将执行以下操作：\n",
+      "forced_suspension_strategy": "1. 强制暂停策略\n",
+      "clear_formula_needs_reconfigured_according_task_number": "2. 清空公式 (需按任务序号重新配置)\n\n"
+    },
+    "dialog": {
+      "deleting_alarm_task_clear_current_formula_cancel_confirmation_status_continue": "删除警报任务后将清空当前公式并取消确认状态。继续？"
+    }
+  },
+  "plan_slot_handoff": {
+    "text": {
+      "prerequisites_none": "前置依赖: 无",
+      "current_level": "🔗 当前层级:",
+      "task_force": "任务组",
+      "position_param0": "仓位 #{p0}",
+      "wait_first_order_completed_automatically_derive_take_profit_order": "等待头单成交后自动派生止盈单",
+      "wait_first_order_completed_automatically_derive_stop_loss_order": "等待头单成交后自动派生止损单",
+      "first_order_ended": "头单已结束",
+      "click_configure_relay_order": "点击配置接力单 A...",
+      "click_configure_relay_order_b": "点击配置接力单 B...",
+      "connector_oco": "OCO",
+      "connector_ono": "ONO",
+      "total_post_position_strategy_tree": "策略树总后置：",
+      "directly_subordinate": "直属后置："
+    },
+    "tooltip": {
+      "order_relay_first_order": "订单接力 - 头单",
+      "order_relay_order": "订单接力 - 接力单 A",
+      "order_relay_order_b": "订单接力 - 接力单 B"
+    },
+    "placeholder": {
+      "click_configure_header_order": "点击配置头单..."
+    }
+  },
+  "plan_slot_scaled": {
+    "text": {
+      "exchange_listed_order_price": "交易所挂单价",
+      "cond_order_limit_price": "条件单委托限价",
+      "capital_guaranteed_activation_ratio": "保本激活比例",
+      "pin_offset_ratio": "接针偏移比例",
+      "price_trigger": "价格触发",
+      "position_param0": "仓位 #{p0}",
+      "unlock_position_first": "请先解锁该仓位",
+      "wait_backend_create_then_configure": "等待后端创建完成后再配置"
+    },
+    "placeholder": {
+      "click_create_new_subtask": "点击创建新的子任务..."
+    },
+    "tooltip": {
+      "config_title": "配置仓位 #{p0}",
+      "single_click_copy_configuration_next_position_double_click_right_click_adapt_remaining_positions_batches": "单击：复制配置到下一仓位\n双击(右键)：批量适配到剩余所有仓位\n单击和双击都只对此仓位的下方仓位有效\n\n(注: 触发价格和下单数量将自动适配策略详情，其余参数保持完全一致)",
+      "add_task": "添加任务"
+    },
+    "label": {
+      "remaining_quota": "剩余配额"
+    },
+    "dialog": {
+      "batch_adaptation_confirmation_task_configuration_current_slot_automatically_calculated_according_fund_ratio_applied_unlocked": "【批量适配确认】\n\n是否将当前槽位的任务配置，按资金比例自动计算并应用到下方 [所有] 未锁定的槽位？\n\n(此操作不可撤销)",
+      "copy_blocked_until_slot_task_loaded": "当前仓位还有子任务正在加载，请等待加载完成后再复制。"
+    }
+  },
+  "use_plan_execution": {
+    "dialog": {
+      "confirm_delete_draft_plan": "确认删除该计划草稿？",
+      "confirm_stopping_strategy_cancel_subtasks_together": "确认停止策略？这将一并取消所有子任务。",
+      "confirm_stop_slash_cancel_task": "确认停止/取消该任务？",
+      "operation_failed_param0": "操作失败: {p0}",
+      "select_trading_account_top_first": "请先在顶部选择一个交易账户！",
+      "confirm_launch_plan_trading_pair_param0_total_amount_param1_note_configured_subtasks_automatically_dispatched": "确认启动计划吗？\n\n交易对: {p0}\n总额: {p1}\n\n注意：启动后将自动派发已配置的子任务。",
+      "startup_failed_param0": "启动失败: {p0}",
+      "policy_tree_startup_instructions_sent_param0_plans_total": "策略树启动指令已全部发送（共 {p0} 个计划）。"
+    },
+    "status": {
+      "stop_request_failed": "停止请求失败:",
+      "local_draft_tasks_delete_them_directly": "本地草稿任务，直接删除"
+    },
+    "tooltip": {
+      "cancellation_request_sent": "取消请求已发送",
+      "message": "等待后端返回任务最终状态...",
+      "plan_started": "计划已启动",
+      "message_2": "已自动派发 {p0} 个预配置的子任务。"
+    }
+  },
+  "use_plan_store": {
+    "progress": {
+      "configuration_saved": "配置已保存"
+    },
+    "dialog": {
+      "slot_delete_failed_param0": "删除仓位失败: {p0}"
+    }
+  },
+  "use_slot_configuration": {
+    "dialog": {
+      "internal_error_occurred_operating_check_console": "操作时发生内部错误，请检查控制台。",
+      "failed_dispatch_task_param0": "派发任务失败: {p0}"
+    }
+  }
+}

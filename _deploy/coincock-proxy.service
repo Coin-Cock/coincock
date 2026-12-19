@@ -1,0 +1,22 @@
+[Unit]
+Description=Coincock HTTPS reverse proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=coincock-proxy
+Environment=XDG_DATA_HOME=/var/lib/coincock/proxy
+Environment=XDG_CONFIG_HOME=/var/lib/coincock/proxy
+RuntimeDirectory=coincock-caddy
+RuntimeDirectoryMode=0700
+ExecStart=/opt/coincock/bin/caddy run --config /etc/coincock/caddy/Caddyfile --adapter caddyfile
+ExecReload=/opt/coincock/bin/caddy reload --address unix//run/coincock-caddy/admin.sock --config /etc/coincock/caddy/Caddyfile --adapter caddyfile
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/coincock/proxy
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

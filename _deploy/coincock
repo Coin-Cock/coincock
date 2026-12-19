@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/coincock/venv/bin/python -I -B /opt/coincock/deploy/cli.py "$@"

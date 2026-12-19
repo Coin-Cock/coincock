@@ -1,0 +1,69 @@
+.label-row-check {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+  height: 17px;
+}
+.custom-check-box {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--text-tertiary);
+  border-radius: 2px;
+  margin-left: 1px;
+  margin-right: 5px;
+  margin-bottom: -2px;
+  background-color: transparent;
+  position: relative;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 0 6px 1px rgba(255, 255, 255, 0.15);
+}
+.custom-check-box:hover {
+  border-color: var(--text-primary);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 0 8px 2px rgba(255, 255, 255, 0.25);
+}
+.custom-check-box.checked {
+  background-color: var(--accent-gold);
+  border-color: var(--accent-gold);
+  box-shadow: none;
+}
+.custom-check-box.checked::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #1e2329;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.custom-check-box.disabled-mode {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none !important;
+  border-color: var(--border-color);
+}
+.custom-check-box.disabled-mode:hover {
+  border-color: var(--border-color);
+}
+.check-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 0 !important;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.2s;
+}
+.check-label:hover {
+  color: var(--text-primary);
+}
+.check-label.disabled-mode {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

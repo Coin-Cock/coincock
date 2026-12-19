@@ -1,0 +1,41 @@
+{
+  "productName": "Coincock",
+  "version": "0.1.0",
+  "identifier": "app.coincock.desktop",
+  "build": {
+    "devUrl": "http://127.0.0.1:27741",
+    "beforeBuildCommand": "npm run desktop:build:ui",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "",
+        "decorations": false,
+        "zoomHotkeysEnabled": false,
+        "resizable": true,
+        "width": 1280,
+        "height": 900,
+        "minWidth": 900,
+        "onNewWindow": {
+          "action": "allowTauriWindow",
+          "urls": ["https://coincock.app"]
+        }
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; media-src 'self' data: blob:",
+      "devCsp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:27741; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; media-src 'self' data: blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["../public/favicon.ico", "icons/icon.icns", "icons/128x128.png"],
+    "resources": {
+      "../../LICENSE": "licenses/CoinCock-LICENSE.txt",
+      "../../_misc/licenses/": "licenses/"
+    },
+    "targets": "all"
+  }
+}

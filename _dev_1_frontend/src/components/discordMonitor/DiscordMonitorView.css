@@ -1,0 +1,100 @@
+.discord-monitor-page__main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+.discord-monitor-page__workspace {
+  --discord-monitor-accent: #5865f2;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 4px 0;
+  overflow: visible;
+}
+.discord-monitor-tabs-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 28px;
+  border-bottom: 1px solid var(--border-color);
+}
+.discord-monitor-tab {
+  position: relative;
+  top: -8.5px;
+  margin: 0 0 -4px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+}
+.discord-monitor-tab.first-tab {
+  margin-left: 4px;
+}
+.discord-monitor-tab.active {
+  z-index: 2;
+  border: 1px solid var(--border-color);
+  border-top: 2px solid var(--discord-monitor-accent);
+  border-bottom: none;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 5px 0 var(--bg-card);
+}
+.discord-monitor-page__tab-content {
+  padding: 10px 14px 14px;
+}
+.discord-monitor-page__history-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.discord-monitor-page__history-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.discord-monitor-page__history-controls input {
+  width: 92px;
+  min-height: 26px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: right;
+}
+.discord-monitor-page__history-controls button {
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.discord-monitor-page__history-controls button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.discord-monitor-page__history-footer {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+.discord-monitor-page__loading {
+  padding: 18px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+@media (max-width: 720px) {
+  .discord-monitor-page__history-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

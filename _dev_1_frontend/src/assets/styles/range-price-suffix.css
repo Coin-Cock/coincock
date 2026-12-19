@@ -1,0 +1,18 @@
+.pm-price-suffix-inline,
+.range-group .pm-price-suffix-inline {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  width: auto;
+  padding-left: 2px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: transparent;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 3;
+}

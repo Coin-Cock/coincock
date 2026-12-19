@@ -1,0 +1,2 @@
+class SpotBybitExecutionMixin:
+    pass

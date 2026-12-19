@@ -1,0 +1,31 @@
+name: Logic bug / 逻辑漏洞
+description: Unexpected trading, task, signal, or data behavior. / 交易、任务、信号或数据处理的实际行为与预期不一致。
+title: "[Logic Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the issue involves unauthorized access, exposed credentials, or potential abuse, email [security@coincock.app](mailto:security@coincock.app) privately. Redact public attachments.
+
+        如果问题可能涉及越权、凭据泄露或被恶意利用，请发邮件至 [security@coincock.app](mailto:security@coincock.app)。公开附件请先脱敏。
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment / 版本与运行环境
+      description: Include the version, affected feature, and any relevant exchange and live/testnet mode. / 写明 CoinCock 版本、受影响功能。如涉及交易，可注明交易所与实盘或模拟盘。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: List the shortest sequence and any settings needed. / 按顺序列出最少的操作与必要配置。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected result, actual result, and impact / 预期结果、实际结果和影响
+      description: Describe each separately. Redacted logs are welcome. / 请分别说明这三项。可附脱敏日志。
+    validations:
+      required: true

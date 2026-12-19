@@ -1,0 +1,89 @@
+/* Tauri 桌面端全局滚动条，仅应用于标题栏下方的页面内容区。 */
+@media (forced-colors: none) {
+  html.is-desktop-client {
+    --tauri-global-scrollbar-track: #e4e9ef;
+    --tauri-global-scrollbar-thumb: #798696;
+    --tauri-global-scrollbar-thumb-hover: #5e6c7e;
+    --tauri-global-scrollbar-thumb-active: #48576a;
+  }
+
+  html.is-desktop-client[data-theme='dark'] {
+    --tauri-global-scrollbar-track: #22242b;
+    --tauri-global-scrollbar-thumb: #656f7d;
+    --tauri-global-scrollbar-thumb-hover: #8b96a6;
+    --tauri-global-scrollbar-thumb-active: #a8b3c2;
+  }
+
+  html.is-desktop-client[data-theme='hyperliquid'] {
+    --tauri-global-scrollbar-track: #19272c;
+    --tauri-global-scrollbar-thumb: #4c807e;
+    --tauri-global-scrollbar-thumb-hover: #6caaa4;
+    --tauri-global-scrollbar-thumb-active: #8ac7bf;
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar {
+    width: 8px;
+    height: 10px;
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-track:vertical {
+    background: var(--tauri-global-scrollbar-track);
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-track:horizontal,
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-corner {
+    background: var(--bg-body);
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-thumb {
+    background-color: var(--tauri-global-scrollbar-thumb);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-thumb:hover {
+    background-color: var(--tauri-global-scrollbar-thumb-hover);
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-thumb:active {
+    background-color: var(--tauri-global-scrollbar-thumb-active);
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  /* 全局竖向滚动条两端各显示一个原生滚动按钮。 */
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-button:vertical:start:decrement,
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-button:vertical:end:increment {
+    --tauri-global-scrollbar-arrow-color: var(--tauri-global-scrollbar-thumb);
+    display: block;
+    height: 10px;
+    background-color: var(--tauri-global-scrollbar-track);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 6px 2.5px;
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-button:vertical:start:decrement {
+    background-image: conic-gradient(
+      from 130deg at 50% 0%,
+      var(--tauri-global-scrollbar-arrow-color) 100deg,
+      transparent 0
+    );
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-button:vertical:end:increment {
+    background-image: conic-gradient(
+      from 310deg at 50% 100%,
+      var(--tauri-global-scrollbar-arrow-color) 100deg,
+      transparent 0
+    );
+  }
+
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-button:vertical:start:decrement:hover,
+  html.is-desktop-client [data-app-scroll-viewport]::-webkit-scrollbar-button:vertical:end:increment:hover {
+    --tauri-global-scrollbar-arrow-color: var(--tauri-global-scrollbar-thumb-hover);
+  }
+}

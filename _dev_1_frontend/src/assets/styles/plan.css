@@ -1,0 +1,201 @@
+/* src/assets/plan.css */
+
+/* === 严厉的网格布局 === */
+.strat-form-row {
+  display: flex;
+  gap: 20px;
+  align-items: flex-end; /* 底部对齐 */
+  margin-bottom: 16px;
+  width: 100%;
+}
+
+.col-left,
+.col-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+  line-height: 1.2;
+}
+
+.segmented-control label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 !important;
+}
+
+/* === 价格区间 === */
+.range-group {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+}
+.range-input {
+  flex: 1;
+  min-width: 0;
+}
+.range-separator {
+  flex: 0 0 10px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-weight: bold;
+  height: 40px;
+  line-height: 40px;
+}
+
+/* === 镜像结构通用类 === */
+.mirror-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px; /* 统一输入框和下方按钮的间距 */
+  width: 100%;
+}
+
+/* === 按钮组 (完美复刻 TWAP) === */
+.dist-btn-group {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.dist-btn {
+  flex: 1;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  padding: 0;
+  font-size: 12px;
+  cursor: pointer;
+  height: 28px; /* TWAP 标准高度 */
+  min-width: 0;
+  transition: all 0.2s;
+}
+
+.dist-btn:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+
+.dist-btn.active {
+  /* 激活样式 */
+  border-color: var(--text-primary); /* 白色边框 */
+  color: var(--text-primary);
+  background-color: var(--bg-segment); /* 浅灰底 */
+  font-weight: 600;
+}
+
+/* === 执行按钮 (条状，与左侧对齐) === */
+.execute-btn-strip {
+  height: 28px; /* [修改] 与右侧总金额输入框对齐 */
+  width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0; /* 移除可能的 margin */
+}
+
+/* === 其他 === */
+.split-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.split-item {
+  flex: 1;
+  min-width: 0;
+}
+.est-value-hint {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-left: auto;
+  margin-bottom: 2px;
+  text-align: right;
+  display: block;
+}
+.input-error {
+  border-color: var(--accent-red) !important;
+}
+.error-tooltip {
+  color: var(--accent-red);
+  font-size: 11px;
+  margin-top: 4px;
+  position: absolute;
+}
+.compact-wrapper {
+  height: 40px;
+}
+
+/* 常规行：22px 标签占位、40px 控件、20px 行间距。 */
+.strat-form-row {
+  margin-bottom: 20px;
+}
+
+.strat-form-row :is(.col-left, .col-right, .split-item, .estimated-cell) > label,
+.strat-form-row :is(.label-row, .order-mode-label-row, .header-row, .range-header, .tight-label-row),
+.strat-form-row :deep(.pm-identifier-picker__label-row) {
+  height: auto;
+  min-height: 18px;
+  line-height: 18px;
+  margin-top: 0;
+  margin-bottom: 4px;
+  align-items: end;
+}
+
+.strat-form-row :is(.col-left, .col-right, .split-item, .estimated-cell) > label,
+.strat-form-row :is(.label-row, .order-mode-label-row, .header-row, .range-header, .tight-label-row) label,
+.strat-form-row :deep(.pm-identifier-picker__label) {
+  min-width: 0;
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.strat-form-row :is(.label-row, .order-mode-label-row, .header-row, .range-header, .tight-label-row) label {
+  margin: 0;
+}
+
+.strat-form-row .label-row > :deep(.refresh-btn:not(.refresh-btn--inline)) {
+  top: auto;
+  bottom: 2px;
+  height: auto;
+}
+
+.strat-form-row :is(.label-row, .order-mode-label-row, .header-row, .range-header)
+  > :deep(:is(.info-icon-wrapper, .floating-tooltip-trigger:has(> .info-icon-wrapper))),
+.strat-form-row .label-row > :deep(.refresh-btn--inline) {
+  margin-bottom: 2px;
+}
+
+.strat-form-row :deep(.guarded-action-button > .action-btn) {
+  display: block;
+  margin-top: 0;
+}
+
+.strat-form-row.relative-row {
+  padding: 0;
+  margin-left: 0;
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+.strat-form-row.relative-row > .dashed-outline {
+  inset: -8px;
+}
+
+.strat-form-row.compact-actions-row {
+  margin-top: -4px;
+}

@@ -1,0 +1,81 @@
+/* 复用 Alert 内嵌条件按钮、公式工具按钮及 Trail 价格类型按钮。 */
+.input-wrapper.prefix-wrapper {
+  padding-left: 0;
+  display: flex;
+  align-items: center;
+}
+.prefix-btn {
+  width: 48px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: bold;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  transition: color 0.2s;
+  pointer-events: auto !important;
+  position: relative;
+  z-index: 10;
+}
+.prefix-btn:hover {
+  color: var(--accent-gold);
+}
+.insert-btn {
+  background: none;
+  border: 1px dashed var(--border-color);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.insert-btn:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+button.trail-trigger-price-ref-btn {
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  padding: 0 6px;
+}
+button.trail-trigger-price-ref-btn:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+.order-entry-direction input:checked + label.BUY {
+  background-color: var(--accent-green) !important;
+  color: white !important;
+  box-shadow: none;
+}
+.order-entry-direction input:checked + label.SELL {
+  background-color: var(--accent-red) !important;
+  color: white !important;
+  box-shadow: none;
+}
+
+.order-entry-side-text {
+  display: contents;
+}
+
+.order-entry-side-text.is-stacked:lang(en) {
+  display: block;
+  inline-size: min-content;
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
+}

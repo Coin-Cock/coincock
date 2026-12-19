@@ -1,0 +1,38 @@
+.process-state-picker {
+  --process-state-draft: #1e293b;
+  --process-state-waiting-dispatch: #334155;
+  --process-state-pending: #263e49;
+  --process-state-waiting: #273245;
+  --process-state-ex-waiting: #775800;
+  --process-state-running: #005637;
+  --process-state-paused: #811647;
+  --process-state-settling: #624500;
+  --process-state-completed: #103f9b;
+  --process-state-partial: #5716b0;
+  --process-state-cancelled: #842900;
+  --process-state-failed: #92152a;
+}
+
+.process-state-picker :deep(.native-like-picker__trigger:disabled) {
+  background-color: var(--bg-segment);
+  border-color: var(--border-color);
+  color: var(--text-tertiary);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+:global([data-theme='dark'] .process-state-picker),
+:global([data-theme='hyperliquid'] .process-state-picker) {
+  --process-state-draft: #e2e8f0;
+  --process-state-waiting-dispatch: #d2deed;
+  --process-state-pending: #c7e7f5;
+  --process-state-waiting: #d4dfff;
+  --process-state-ex-waiting: #f5d778;
+  --process-state-running: #64ffb5;
+  --process-state-paused: #ffb9e3;
+  --process-state-settling: #fff170;
+  --process-state-completed: #8dc8ff;
+  --process-state-partial: #d6b2ff;
+  --process-state-cancelled: #ffbc80;
+  --process-state-failed: #ffacba;
+}

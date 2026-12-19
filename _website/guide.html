@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181511">
+  <link rel="canonical" href="https://coincock.app/{{route}}/">
+  <title>{{title}} · CoinCock</title>
+  <link rel="icon" href="{{root}}assets/coincock-favicon.png" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="{{root}}{{official.css}}">
+  <link rel="stylesheet" href="{{root}}{{guide.css}}">
+  <script src="{{root}}{{official-i18n.js}}" defer></script>
+  <script src="{{root}}{{guide.js}}" defer></script>
+</head>
+<body class="guide-page">
+  <header class="shell topbar guide-topbar">
+    <a class="brand" href="{{root}}" data-guide-route aria-label="CoinCock">
+      <img src="{{root}}assets/coincock-logo.webp" width="42" height="42" alt="">CoinCock
+    </a>
+    <a class="guide-back" href="{{back}}" data-guide-route>
+      <span aria-hidden="true">←</span> <span data-text="{{backKey}}">{{backText}}</span>
+    </a>
+    <button class="language" type="button" data-guide-language hidden>EN</button>
+  </header>
+  {{content}}
+</body>
+</html>

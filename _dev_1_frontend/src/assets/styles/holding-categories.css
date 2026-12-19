@@ -1,0 +1,11 @@
+.holding-category-oo { --holding-color: #22d3ee; }
+.holding-category-long { --holding-color: var(--accent-green); }
+.holding-category-short { --holding-color: var(--accent-red); }
+.holding-category-yes { --holding-color: #38bdf8; }
+.holding-category-no { --holding-color: #f97316; }
+.holding-category-d1 { --holding-color: #AAF0D1; }
+.holding-category-d0 { --holding-color: #FFEA00; }
+.holding-category-s1 { --holding-color: #106643; }
+.holding-category-s0 { --holding-color: #C49A00; }
+.holding-category-dd { --holding-color: #8B5A00; }
+.holding-category-fd { --holding-color: #513300; }

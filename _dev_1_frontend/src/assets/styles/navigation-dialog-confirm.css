@@ -1,0 +1,39 @@
+.navigation-dialog-confirmation {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 16px 16px;
+  border-top: 1px solid var(--border-color);
+}
+
+.navigation-dialog-confirmation__countdown {
+  min-height: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.navigation-dialog-confirmation__button {
+  min-width: 132px;
+  min-height: 36px;
+  padding: 5px 16px;
+  border: 1px solid var(--accent-gold);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent-gold) 12%, var(--bg-card));
+  color: var(--accent-gold);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.navigation-dialog-confirmation__button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-gold) 22%, var(--bg-card));
+}
+
+.navigation-dialog-confirmation__button:disabled {
+  border-color: var(--border-color);
+  background: var(--bg-input);
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}

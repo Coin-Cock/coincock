@@ -1,0 +1,18 @@
+.plan-card.linked-highlight-gold,
+.slot-container.linked-highlight-gold {
+  border-color: var(--accent-gold) !important;
+  box-shadow:
+    0 0 0 1px var(--accent-gold),
+    0 0 10px var(--accent-gold);
+  animation: pulse-linked-highlight-gold 1.5s infinite ease-in-out;
+  z-index: 20;
+}
+
+@keyframes pulse-linked-highlight-gold {
+  0%, 100% {
+    box-shadow: 0 0 0 1px var(--accent-gold), 0 0 6px var(--accent-gold);
+  }
+  50% {
+    box-shadow: 0 0 0 1px var(--accent-gold), 0 0 14px var(--accent-gold);
+  }
+}

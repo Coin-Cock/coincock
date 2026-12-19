@@ -1,0 +1,16 @@
+name: Other / 其他
+description: Documentation, translation, or other feedback. / 文档、翻译及其他不属于以上类别的反馈。
+title: "[Other] "
+body:
+  - type: textarea
+    id: topic
+    attributes:
+      label: What would you like to report? / 想反馈什么？
+      description: Describe the context, relevant page or document, and the outcome you would like. / 简述背景、涉及的页面或文档，以及您希望得到的结果。
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional information / 补充资料
+      description: Add relevant links, the version, or redacted screenshots. / 可附相关链接、版本或脱敏截图。

@@ -1,0 +1,310 @@
+/* Shared cross-type styles for cards / slots / settings */
+
+.text-green {
+  color: var(--accent-green);
+  font-weight: 600;
+}
+
+.text-red {
+  color: var(--accent-red);
+  font-weight: 600;
+}
+
+.tt-row {
+  margin-bottom: 2px;
+}
+
+.alias-confirm-btn {
+  background-color: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 10px;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 0.2s;
+  line-height: 1.2;
+  min-width: 24px;
+  text-align: center;
+}
+
+.alias-confirm-btn:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background-color: transparent;
+}
+
+.plan-card :deep(.alias-input:focus),
+.slot-container :deep(.alias-input:focus),
+.modal-overlay :deep(.alias-input:focus) {
+  border-color: var(--accent-gold);
+}
+
+.plan-card :deep(.alias-confirm-btn),
+.slot-container :deep(.alias-confirm-btn),
+.modal-overlay :deep(.alias-confirm-btn) {
+  background-color: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 10px;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 0.2s;
+  line-height: 1.2;
+  min-width: 24px;
+  text-align: center;
+}
+
+.plan-card :deep(.alias-confirm-btn:hover),
+.slot-container :deep(.alias-confirm-btn:hover),
+.modal-overlay :deep(.alias-confirm-btn:hover) {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background-color: transparent;
+}
+
+.plan-list-container {
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.plan-card-list-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.plan-card-list-grid.is-tile-view {
+  --plan-card-tile-grid-row-gap: 16px;
+  --plan-card-tile-grid-column-gap: 16px;
+  display: grid;
+  grid-template-columns: repeat(var(--trading-card-tile-columns, 3), minmax(0, 1fr));
+  row-gap: var(--plan-card-tile-grid-row-gap);
+  column-gap: var(--plan-card-tile-grid-column-gap);
+  align-items: start;
+}
+
+.plan-card-list-grid.is-tile-view :deep(.plan-card),
+.plan-card-list-grid.is-tile-view :deep(.plan-tree-card-shell) {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.plan-card-list-grid.is-tile-view :deep(.plan-card.is-expanded),
+.plan-card-list-grid.is-tile-view :deep(.plan-tree-card-shell.plan-card-tree-full-row) {
+  grid-column: 1 / -1;
+}
+
+.plan-card-list-grid.is-tile-view :deep(.plan-card.is-expanded:not(:first-child)),
+.plan-card-list-grid.is-tile-view :deep(.plan-tree-card-shell.plan-card-tree-full-row:not(:first-child)) {
+  margin-top: calc(var(--plan-card-gap, 16px) - var(--plan-card-tile-grid-row-gap));
+}
+
+.plan-card-list-grid.is-tile-view :deep(.plan-card.is-expanded:not(:last-child)),
+.plan-card-list-grid.is-tile-view :deep(.plan-tree-card-shell.plan-card-tree-full-row:not(:last-child)) {
+  margin-bottom: calc(var(--plan-card-gap, 16px) - var(--plan-card-tile-grid-row-gap));
+}
+
+.plan-card-list-grid.is-tile-view :deep(.plan-card.is-expanded + .plan-card.is-expanded),
+.plan-card-list-grid.is-tile-view :deep(.plan-card.is-expanded + .plan-tree-card-shell.plan-card-tree-full-row),
+.plan-card-list-grid.is-tile-view :deep(.plan-tree-card-shell.plan-card-tree-full-row + .plan-card.is-expanded),
+.plan-card-list-grid.is-tile-view
+  :deep(.plan-tree-card-shell.plan-card-tree-full-row + .plan-tree-card-shell.plan-card-tree-full-row) {
+  margin-top: 0;
+}
+
+.plan-card-list-grid.is-tile-view.is-tile-columns-5 :deep(.plan-card.is-thumbnail .plan-header-exchange-logo) {
+  display: none;
+}
+
+.plan-card-list-grid.is-tile-view.is-tile-columns-5 :deep(.plan-card.is-thumbnail .ph-left) {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.plan-card-list-grid.is-tile-view.is-tile-columns-5 :deep(.plan-card.is-thumbnail .plan-type-group) {
+  justify-self: start;
+  min-width: 0;
+}
+
+.plan-card-list-grid.is-tile-view.is-tile-columns-5 :deep(.plan-card.is-thumbnail .plan-type-group + .tag.status) {
+  justify-self: stretch;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.plan-card-list-grid.is-tile-view.is-tile-columns-5 :deep(.plan-card.is-thumbnail .info-icon-wrapper) {
+  justify-self: end;
+  margin-left: 0;
+}
+
+.alert-item {
+  margin-bottom: 10px;
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 360px;
+}
+
+.plan-card,
+.slot-container {
+  contain-intrinsic-size: 1px 420px;
+}
+
+.list-move,
+.list-enter-active,
+.list-leave-active {
+  transition: all 0.5s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.list-enter-from,
+.list-leave-to {
+  opacity: 0;
+  transform: scale(0.9) translateY(-30px);
+}
+
+.list-leave-active {
+  position: absolute;
+  width: 100%;
+  z-index: 0;
+}
+
+.plan-card.is-thumbnail {
+  height: var(--trading-card-thumbnail-height, 112px);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  contain-intrinsic-size: var(--trading-card-thumbnail-height, 112px);
+}
+
+.plan-card.is-thumbnail :deep(.plan-header) {
+  min-height: 32px;
+  border-bottom: 1px solid var(--plan-border-color, var(--border-color));
+  flex: 0 0 auto;
+}
+
+.plan-card.is-thumbnail :deep(.ph-left) {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.plan-card.is-thumbnail :deep(.ph-right) {
+  display: none;
+}
+
+.plan-card.is-thumbnail :deep(.plan-type-group),
+.plan-card.is-thumbnail :deep(.tag.status),
+.plan-card.is-thumbnail :deep(.info-icon-wrapper) {
+  flex: 0 0 auto;
+}
+
+.plan-card.is-thumbnail :deep(.alias-text),
+.plan-card.is-thumbnail :deep(.plan-id) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-thumbnail-info {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--trading-card-thumbnail-info-padding, 8px 10px 9px);
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: var(--trading-card-thumbnail-row-gap, 3px);
+  background: var(--bg-body);
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+  overflow: hidden;
+}
+
+.plan-thumbnail-info__row {
+  display: flex;
+  align-items: center;
+  column-gap: 1ch;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--trading-card-thumbnail-info-font-size, 12px);
+  line-height: var(--trading-card-thumbnail-info-line-height, 1.25);
+}
+
+.plan-thumbnail-info__row strong {
+  color: var(--text-secondary);
+  flex: 0 0 auto;
+  margin-right: 0;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.plan-thumbnail-info__value {
+  display: flex;
+  align-items: baseline;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-binance);
+  font-weight: 500;
+}
+
+.plan-thumbnail-info__main {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-thumbnail-info__value.has-subtext .plan-thumbnail-info__main {
+  flex: 0 1 auto;
+}
+
+.plan-thumbnail-info__segment.is-active-count,
+.plan-thumbnail-info__segment.is-buy-count {
+  color: var(--accent-green);
+  font-weight: 700;
+}
+
+.plan-thumbnail-info__segment.is-sell-count {
+  color: var(--accent-red);
+  font-weight: 700;
+}
+
+.plan-thumbnail-info__segment.is-long-base {
+  color: var(--accent-green);
+  font-weight: 700;
+}
+
+.plan-thumbnail-info__segment.is-short-base {
+  color: var(--accent-red);
+  font-weight: 700;
+}
+
+.plan-thumbnail-info__subtext {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 6px;
+  color: var(--text-tertiary);
+  font-size: var(--trading-card-thumbnail-subtext-font-size, 11px);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

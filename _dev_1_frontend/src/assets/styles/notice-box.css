@@ -1,0 +1,9 @@
+.account-warning-box {
+  border: 1px solid color-mix(in srgb, var(--accent-red) 78%, var(--border-color));
+  border-radius: 6px;
+  padding: 8px 12px;
+  color: var(--accent-red);
+  background: color-mix(in srgb, var(--accent-red) 7%, var(--bg-card));
+  font-size: 12px;
+  line-height: 1.55;
+}

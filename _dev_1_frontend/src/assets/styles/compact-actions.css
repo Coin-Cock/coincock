@@ -1,0 +1,26 @@
+.compact-gold-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 7px;
+  border: 1.6px solid var(--accent-gold);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-gold);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.compact-gold-action:is(:hover, :focus-visible):not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent-gold) 12%, transparent);
+}
+
+.compact-gold-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

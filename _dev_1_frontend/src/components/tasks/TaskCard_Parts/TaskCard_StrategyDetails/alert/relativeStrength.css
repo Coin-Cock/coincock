@@ -1,0 +1,8 @@
+.task-detail-strength-row > .info-item {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.task-detail-strength-row .task-subtext span.locked-text {
+  color: var(--accent-gold) !important;
+}

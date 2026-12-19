@@ -1,0 +1,133 @@
+/* Twitter 监控与条件多选下拉共用样式。 */
+.filter-select,
+.twitter-monitor-task-config__content-mode-select,
+.twitter-monitor-task-config__rule-select {
+  position: relative;
+}
+
+.filter-select .filter-select-trigger,
+.twitter-monitor-task-config .twitter-monitor-task-config__content-mode-trigger,
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 40px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.filter-select-trigger > span,
+.twitter-monitor-task-config__content-mode-trigger span,
+.twitter-monitor-task-config__rule-select-trigger span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-select-trigger .arrow,
+.twitter-monitor-task-config__content-mode-trigger .arrow,
+.twitter-monitor-task-config__rule-select-trigger .arrow {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  margin-left: 8px;
+  color: var(--text-secondary);
+  transition: transform 0.2s;
+}
+
+.filter-select-trigger .arrow.open,
+.twitter-monitor-task-config__content-mode-trigger .arrow.open,
+.twitter-monitor-task-config__rule-select-trigger .arrow.open {
+  transform: rotate(180deg);
+}
+
+.filter-select-menu,
+.twitter-monitor-task-config__content-mode-menu,
+.twitter-monitor-task-config__rule-select-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-tertiary) transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-card);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.filter-select-menu::-webkit-scrollbar,
+.twitter-monitor-task-config__content-mode-menu::-webkit-scrollbar,
+.twitter-monitor-task-config__rule-select-menu::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.filter-select-menu::-webkit-scrollbar-track,
+.twitter-monitor-task-config__content-mode-menu::-webkit-scrollbar-track,
+.twitter-monitor-task-config__rule-select-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.filter-select-menu::-webkit-scrollbar-thumb,
+.twitter-monitor-task-config__content-mode-menu::-webkit-scrollbar-thumb,
+.twitter-monitor-task-config__rule-select-menu::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--text-tertiary);
+}
+
+.filter-select-menu::-webkit-scrollbar-thumb:hover,
+.twitter-monitor-task-config__content-mode-menu::-webkit-scrollbar-thumb:hover,
+.twitter-monitor-task-config__rule-select-menu::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+.filter-select .filter-select-option,
+.twitter-monitor-task-config .twitter-monitor-task-config__content-mode-option,
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-option {
+  display: block;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  min-width: 0;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 34px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filter-select .filter-select-option:hover,
+.twitter-monitor-task-config .twitter-monitor-task-config__content-mode-option:hover,
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-option:hover {
+  background: var(--bg-segment);
+}
+
+.filter-select .filter-select-option.active,
+.twitter-monitor-task-config .twitter-monitor-task-config__content-mode-option.active,
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-option.active {
+  color: var(--accent-gold);
+  font-weight: 600;
+}

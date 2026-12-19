@@ -1,0 +1,2 @@
+class SpotBitgetAccountMixin:
+    pass

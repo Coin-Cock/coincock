@@ -1,0 +1,99 @@
+name: 测试 macOS 和 Linux 桌面客户端
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 要测试的正式发布标签，例如 v7.7.7
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: 下载并校验实际发布的安装包
+        shell: bash
+        run: |
+          [[ "$(uname -m)" == arm64 ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease \
+            --jq 'select(.isDraft == false and .isPrerelease == false)' | grep -q .
+          mkdir -p "$RUNNER_TEMP/desktop-test"
+          cd "$RUNNER_TEMP/desktop-test"
+          gh release download "$RELEASE_TAG" \
+            --pattern 'coincock-frontend-macos-arm64.dmg' --pattern SHA256SUMS.txt
+          grep -E '^[[:xdigit:]]{64}  coincock-frontend-macos-arm64\.dmg$' SHA256SUMS.txt |
+            shasum -a 256 -c -
+
+      - name: 安装并执行桌面交互测试
+        shell: bash
+        run: |
+          test_script='.github/desktop-tests/macOS交互测试.swift'
+          encoded_path=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1]))' "$test_script")
+          gh api --method GET "repos/$GH_REPO/contents/$encoded_path" \
+            -f ref="$GITHUB_SHA" --jq .content | base64 --decode > "$RUNNER_TEMP/desktop-test/smoke.swift"
+          cd "$RUNNER_TEMP/desktop-test"
+          mkdir -p image screenshots
+          hdiutil attach coincock-frontend-macos-arm64.dmg -readonly -nobrowse -mountpoint "$PWD/image"
+          trap 'hdiutil detach "$PWD/image" -quiet' EXIT
+          ditto image/Coincock.app Coincock.app
+          codesign --verify --deep --strict Coincock.app
+          swiftc smoke.swift -o smoke
+          env -u GH_TOKEN ./smoke "$PWD/Coincock.app" "$PWD/screenshots"
+
+      - name: 保存测试画面
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-desktop-test-${{ github.run_id }}
+          path: ${{ runner.temp }}/desktop-test/screenshots/
+          if-no-files-found: ignore
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: 下载并校验实际发布的安装包
+        shell: bash
+        run: |
+          [[ "$(uname -m)" == x86_64 ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease \
+            --jq 'select(.isDraft == false and .isPrerelease == false)' | grep -q .
+          mkdir -p "$RUNNER_TEMP/desktop-test"
+          cd "$RUNNER_TEMP/desktop-test"
+          gh release download "$RELEASE_TAG" \
+            --pattern 'coincock-frontend-linux-x64.AppImage' --pattern SHA256SUMS.txt
+          grep -E '^[[:xdigit:]]{64}  coincock-frontend-linux-x64\.AppImage$' SHA256SUMS.txt |
+            sha256sum -c -
+
+      - name: 使用虚拟桌面启动并验证实际应用
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool dbus-x11 \
+            python3-pyatspi at-spi2-core libwebkit2gtk-4.1-0 libayatana-appindicator3-1 \
+            libxdo3 libsecret-1-0 fonts-noto-cjk
+          test_script='.github/desktop-tests/Linux交互测试.py'
+          encoded_path=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1]))' "$test_script")
+          cd "$RUNNER_TEMP/desktop-test"
+          gh api --method GET "repos/$GH_REPO/contents/$encoded_path" \
+            -f ref="$GITHUB_SHA" --jq .content | base64 --decode > smoke.py
+          chmod +x coincock-frontend-linux-x64.AppImage
+          mkdir -m 700 home runtime
+          export HOME="$PWD/home" XDG_RUNTIME_DIR="$PWD/runtime" NO_AT_BRIDGE=0
+          env -u GH_TOKEN dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1000x24' \
+            /usr/bin/python3 smoke.py "$PWD/coincock-frontend-linux-x64.AppImage"

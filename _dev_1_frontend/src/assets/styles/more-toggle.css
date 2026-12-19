@@ -1,0 +1,27 @@
+.more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  cursor: pointer;
+}
+.more-toggle:hover {
+  color: var(--accent-gold) !important;
+}
+.more-toggle__chevron {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-right: 1.2px solid currentColor;
+  border-bottom: 1.2px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 0.2s ease;
+}
+.more-toggle__chevron.is-expanded {
+  transform: rotate(-135deg) translateY(-1px) translateX(-1px);
+}

@@ -1,0 +1,79 @@
+.liquid-glass {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid rgb(255 255 255 / 13%);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-card) 14%, transparent),
+    color-mix(in srgb, var(--bg-card) 7%, transparent)
+  );
+  box-shadow:
+    0 12px 28px rgb(0 0 0 / 14%),
+    inset 0 0 0 1px rgb(255 255 255 / 7%),
+    inset 0 1px 1px rgb(255 255 255 / 18%),
+    inset 0 -1px 1px rgb(255 255 255 / 6%);
+  -webkit-backdrop-filter: blur(3px) saturate(128%) contrast(104%) brightness(106%);
+  backdrop-filter: blur(3px) saturate(128%) contrast(104%) brightness(106%);
+}
+
+[data-theme='dark'] .liquid-glass,
+[data-theme='hyperliquid'] .liquid-glass {
+  border-color: rgb(255 255 255 / 10%);
+  background: linear-gradient(180deg, rgb(28 35 46 / 18%), rgb(10 14 22 / 8%));
+  box-shadow:
+    0 12px 30px rgb(0 0 0 / 26%),
+    inset 0 0 0 1px rgb(255 255 255 / 5%),
+    inset 0 1px 1px rgb(255 255 255 / 12%),
+    inset 0 -1px 1px rgb(255 255 255 / 4%);
+}
+
+.liquid-glass::before,
+.liquid-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.liquid-glass::before {
+  padding: 1px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 20%), rgb(255 255 255 / 6%));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.48;
+}
+
+.liquid-glass::after {
+  background:
+    linear-gradient(90deg, rgb(255 255 255 / 5%), transparent 16% 84%, rgb(255 255 255 / 4%)),
+    linear-gradient(180deg, rgb(255 255 255 / 5%), transparent 20% 82%, rgb(255 255 255 / 2.5%));
+  opacity: 0.5;
+}
+
+.surface-rim-shadow {
+  --rim-shadow-near: rgb(30 41 59 / 20%);
+  --rim-shadow-far: rgb(30 41 59 / 16%);
+  --rim-highlight: rgb(255 255 255 / 85%);
+  --rim-shadow: rgb(30 41 59 / 12%);
+}
+
+[data-theme='dark'] .surface-rim-shadow,
+[data-theme='hyperliquid'] .surface-rim-shadow {
+  --rim-shadow-near: rgb(0 0 0 / 50%);
+  --rim-shadow-far: rgb(0 0 0 / 55%);
+  --rim-highlight: rgb(255 255 255 / 17%);
+  --rim-shadow: rgb(0 0 0 / 28%);
+}
+
+.surface-rim-shadow,
+[data-theme='dark'] .surface-rim-shadow,
+[data-theme='hyperliquid'] .surface-rim-shadow {
+  box-shadow:
+    2px 3px 7px var(--rim-shadow-near),
+    5px 10px 22px -4px var(--rim-shadow-far),
+    inset 1px 1px 0 var(--rim-highlight),
+    inset -1px -1px 0 var(--rim-shadow);
+}
