@@ -19,6 +19,8 @@ import LogViewer from '@/components/debug/LogViewer.vue'
 import EntityLogWindows from '@/components/debug/entityLogs/EntityLogWindows.vue'
 import TradingWorkbenchView from '@/views/trading/TradingWorkbenchView.vue'
 import { useAlertNotificationRuntime } from '@/components/strategies/alert/notifications/useAlertNotificationRuntime'
+import { pendingNoticeJump, requestNoticeJump } from '@/views/guide/notifications/noticeJump'
+import { useOfficialNoticePolling } from '@/views/guide/notifications/useOfficialNoticePolling'
 import { useSidebarNavigation } from '@/composables/app/useSidebarNavigation'
 import { useBaseData } from '@/composables/app/useBaseData'
 import { useColorStyleSettings } from '@/composables/app/useColorStyleSettings'
@@ -70,6 +72,13 @@ const {
   reorderBottomItems,
 } = useSidebarNavigation()
 const { addToast } = useToast()
+useOfficialNoticePolling((id) => {
+  if (!selectNav('usage-guide') || activeNavId.value !== 'usage-guide') return false
+  requestNoticeJump(id)
+})
+watch(activeNavId, (pageId) => {
+  if (pageId !== 'usage-guide') pendingNoticeJump.value = null
+}, { flush: 'sync' })
 const openAuthorizationLogin = inject('openAuthorizationLogin')
 onBeforeUnmount(() => finishTwoStepPrompt())
 watch(authorizationState, (value) => {
@@ -92,6 +101,7 @@ watch([activeNavId, configuringHotkeyTask], ([pageId, configuring]) => {
 }, { flush: 'sync' })
 const refreshActivePage = () => {
   if (activeNavId.value === 'settings' && !confirmDiscardSettings()) return
+  if (activeNavId.value === 'usage-guide') pendingNoticeJump.value = null
   const wasConfiguringHotkey = configuringHotkeyTask.value
   window.dispatchEvent(new Event('trade-hotkey-reset'))
   resetHotkeyDraft()
@@ -298,7 +308,7 @@ const connectionStatusText = computed(() => {
 
 const guardPoweredOffAction = (event) => {
   if (!systemPowerLocked.value || (event.type !== 'submit' && !event.target.closest('button, input, select, textarea, [role="button"]'))) return
-  if (event.target.closest('[data-power-control]')) return
+  if (event.target.closest('[data-power-control], [data-notification-center]')) return
   event.preventDefault()
   event.stopImmediatePropagation()
   alert(tGlobal('ui.app.text.power_commands_locked'))

@@ -164,6 +164,10 @@ export function useTradingPanelPreferenceTemplate() {
       pagination.bayesTotalSamplesPageSizeInput, normalizePaginationSizeInput,
       pagination.setBayesTotalSamplesPageSizeInput, pagination.commitBayesTotalSamplesPageSizeInput,
     ),
+    notificationCenterPageSizeInput: bindInput(
+      pagination.notificationCenterPageSizeInput, normalizePaginationSizeInput,
+      pagination.setNotificationCenterPageSizeInput, pagination.commitNotificationCenterPageSizeInput,
+    ),
     strategyTabVisibleWidthPercentInput: bindInput(
       tabOverflow.strategyTabVisibleWidthPercentInput, normalizeCommittedPercentInput,
       tabOverflow.setStrategyTabVisibleWidthPercentInput, tabOverflow.commitStrategyTabVisibleWidthPercentInput,

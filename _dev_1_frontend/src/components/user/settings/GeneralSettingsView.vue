@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
 import FrontendPollingSettingsPanel from '@/components/user/settings/FrontendPollingSettingsPanel.vue'
+import NoticePopupSettingsPanel from '@/components/user/settings/NoticePopupSettingsPanel.vue'
 import GeneralColorStyleSettingsSection from '@/components/user/settings/GeneralColorStyleSettingsSection.vue'
 import GeneralDebugSettingsSection from '@/components/user/settings/GeneralDebugSettingsSection.vue'
 import GeneralDisplayPreferencesSection from '@/components/user/settings/GeneralDisplayPreferencesSection.vue'
@@ -406,6 +407,7 @@ onBeforeUnmount(() => {
 
     <HotkeySettingsPanel />
     <FrontendPollingSettingsPanel />
+    <NoticePopupSettingsPanel />
 
     <section class="trade-panel settings-panel-preferences__panel">
       <section class="settings-panel-preferences__setting">

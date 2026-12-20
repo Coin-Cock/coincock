@@ -17,6 +17,7 @@ export const FRONTEND_POLLING_KEYS = Object.freeze({
   POSITION_STATS: 'positionStats',
   LIVE_PRICE: 'livePrice',
   AVAILABLE_LIST_OBJECTS: 'availableListObjects',
+  OFFICIAL_NOTICES: 'officialNotices',
 })
 
 export const FRONTEND_POLLING_DEFAULTS = Object.freeze({
@@ -33,6 +34,7 @@ export const FRONTEND_POLLING_DEFAULTS = Object.freeze({
   [FRONTEND_POLLING_KEYS.POSITION_STATS]: 2000,
   [FRONTEND_POLLING_KEYS.LIVE_PRICE]: 2000,
   [FRONTEND_POLLING_KEYS.AVAILABLE_LIST_OBJECTS]: 1000,
+  [FRONTEND_POLLING_KEYS.OFFICIAL_NOTICES]: 60,
 })
 
 export const FRONTEND_POLLING_ITEMS = Object.freeze([
@@ -107,6 +109,13 @@ export const FRONTEND_POLLING_ITEMS = Object.freeze([
     labelKey: 'ui.app.text.settings_general_polling_system_logs_label',
     tooltipKey: 'ui.app.text.settings_general_polling_system_logs_tooltip',
   },
+  {
+    key: FRONTEND_POLLING_KEYS.OFFICIAL_NOTICES,
+    labelKey: 'ui.notification_center.polling_label',
+    tooltipKey: 'ui.notification_center.polling_tooltip',
+    unitKey: 'ui.notification_center.polling_unit',
+    inlineInfo: true,
+  },
 ])
 
 const sanitizeFrontendPollingInput = (rawValue) => String(rawValue ?? '').replace(/[^\d]/g, '')
@@ -160,8 +169,8 @@ const frontendPollingOverrides = ref(readFrontendPollingOverrides())
 
 export const getFrontendPollingIntervalMs = (key) => {
   const parsed = Number.parseInt(frontendPollingOverrides.value?.[key] || '', 10)
-  if (Number.isFinite(parsed) && parsed > 0) return parsed
-  return FRONTEND_POLLING_DEFAULTS[key] || 1000
+  const interval = Number.isFinite(parsed) && parsed > 0 ? parsed : FRONTEND_POLLING_DEFAULTS[key] || 1000
+  return key === FRONTEND_POLLING_KEYS.OFFICIAL_NOTICES ? interval * 60_000 : interval
 }
 
 export function useFrontendPollingSettings() {

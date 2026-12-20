@@ -2,17 +2,24 @@
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import ReleaseNotes from '@/components/shared/ReleaseNotes.vue'
+import NavigationDialogButton from '@/components/shared/NavigationDialogButton.vue'
+import TwitterRecommendationsDialog from '@/components/user/TwitterRecommendationsDialog.vue'
+import NotificationCenterView from './notifications/NotificationCenterView.vue'
+import { pendingNoticeJump } from './notifications/noticeJump'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
 import { useVersionInfo } from '@/composables/app/useVersionInfo'
 import {
   DEFAULT_USAGE_GUIDE_SECTION_ID,
   USAGE_GUIDE_SECTION_ID_CHANGELOG,
   USAGE_GUIDE_SECTION_ID_DOCS,
+  USAGE_GUIDE_SECTION_ID_NOTIFICATIONS,
   USAGE_GUIDE_SECTION_IDS,
   USAGE_GUIDE_SECTION_ITEMS,
   USAGE_GUIDE_SECTION_SWITCH_EVENT,
   USAGE_GUIDE_STORAGE_KEY,
 } from '@/constants/guide/usageGuideSections'
+
+const twitterRecommendationsOpen = ref(false)
 
 const sanitizeSectionId = (rawSectionId) => {
   if (USAGE_GUIDE_SECTION_IDS.includes(rawSectionId)) return rawSectionId
@@ -49,6 +56,16 @@ const releaseBlockVersionSignature = computed(() =>
   releaseBlocks.value.map((block) => block.versionText).join('\n'),
 )
 const hasReleaseBlocks = computed(() => releaseBlocks.value.length > 0)
+
+const formatReleaseLogsForDisplay = (logs) =>
+  Object.fromEntries(
+    Object.entries(logs).map(([language, text]) => [
+      language,
+      text
+        .replace(/^# (?:Changelog \(English\)|更新日志 中文)[ \t]*(?:\r?\n|$)/, '')
+        .replace(/^(?:[ \t]*\r?\n)*\d+\.\d+\.\d+ - (?=(?:Release Date|发布日期)[ \t]*:)/, ''),
+    ]),
+  )
 
 const resetReleaseBlockExpansion = () => {
   releaseStateRevision += 1
@@ -137,6 +154,10 @@ watch(activeSectionId, (sectionId, previousSectionId) => {
   }
 })
 
+watch(pendingNoticeJump, (target) => {
+  if (target) activeSectionId.value = USAGE_GUIDE_SECTION_ID_NOTIFICATIONS
+}, { immediate: true })
+
 watch(releaseBlockVersionSignature, resetReleaseBlockExpansion, { immediate: true })
 
 const handleExternalSectionSwitch = (event) => {
@@ -176,8 +197,19 @@ useHotkeyPageTarget('usage-guide', (id) => { activeSectionId.value = id })
       </section>
 
       <div class="layout-docked-aside__main">
-        <section class="trade-panel usage-guide__panel">
+        <NotificationCenterView v-if="activeSectionId === USAGE_GUIDE_SECTION_ID_NOTIFICATIONS" />
+        <section v-else class="trade-panel usage-guide__panel">
           <template v-if="activeSectionId === USAGE_GUIDE_SECTION_ID_CHANGELOG">
+            <NavigationDialogButton
+              trigger-class="usage-guide__community"
+              :dialog-open="twitterRecommendationsOpen"
+              :name="$t('ui.twitter_recommendations.title')"
+              @click="twitterRecommendationsOpen = true"
+            />
+            <TwitterRecommendationsDialog
+              v-if="twitterRecommendationsOpen"
+              v-model="twitterRecommendationsOpen"
+            />
             <div v-if="hasReleaseBlocks" class="usage-guide__release-list">
               <section
                 v-for="block in releaseBlocksForDisplay"
@@ -208,7 +240,7 @@ useHotkeyPageTarget('usage-guide', (id) => { activeSectionId.value = id })
                 </div>
                 <ReleaseNotes
                   v-if="isReleaseBlockExpanded(block) && block.contentLoaded"
-                  :logs="block.versionLogs"
+                  :logs="formatReleaseLogsForDisplay(block.versionLogs)"
                 />
               </section>
             </div>
@@ -234,12 +266,29 @@ useHotkeyPageTarget('usage-guide', (id) => { activeSectionId.value = id })
 .usage-guide__panel {
   --usage-guide-release-edge-gap: 24px;
 
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-height: 360px;
   padding-top: var(--usage-guide-release-edge-gap);
   padding-left: 19.2px;
+}
+
+.usage-guide__panel :deep(.usage-guide__community) {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.usage-guide__panel :deep(.usage-guide__community svg) {
+  width: 100%;
+  height: 100%;
 }
 
 .usage-guide__eyebrow {

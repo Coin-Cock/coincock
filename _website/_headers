@@ -1,6 +1,10 @@
 /*
   Cache-Control: public, no-cache
 
+/official-notices/*
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff
+
 /demo/*
-  Content-Security-Policy: default-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; worker-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; connect-src https://coincock.app/official-notices/; form-action 'none'; base-uri 'none'; object-src 'none'; worker-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff

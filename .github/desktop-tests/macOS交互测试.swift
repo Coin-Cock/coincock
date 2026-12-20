@@ -162,7 +162,7 @@ do {
     guard AXUIElementPerformAction(consent, kAXPressAction as CFString) == .success else {
         throw TestFailure(description: "无法勾选首次许可声明")
     }
-    let confirm = try wait("首次许可 15 秒倒计时", timeout: 24) { () -> AXUIElement? in
+    let confirm = try wait("首次许可 10 秒倒计时", timeout: 24) { () -> AXUIElement? in
         guard let button = find(desktop, labels: ["Confirm & Continue", "确认并继续"], role: kAXButtonRole),
               attribute(button, kAXEnabledAttribute) == true else { return nil }
         return button
@@ -171,6 +171,8 @@ do {
         throw TestFailure(description: "无法完成首次许可确认")
     }
     print("通过：首次风险披露和许可确认")
+    try visible(desktop, ["Accounts & Communities", "关注与社群"])
+    try press(desktop, ["Close", "关闭"])
     try visible(desktop, ["Trading Panel"])
     try press(desktop, ["User Center"])
     try visible(desktop, ["Auth Status", "Go to Sign-in"])

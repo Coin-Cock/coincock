@@ -1,3 +1,46 @@
+[0.1.1]
+# Changelog (English)
+
+0.1.1 - Release Date : 2026-12-20
+
+Frontend version : 0002
+Backend version : 0002
+
+## Added
+- Added a Notification Center under the User Guide for official announcements. Browse announcements by page in your selected language, mark individual announcements as read or unread, or mark all announcements as read. Authorized clients save read status on the server.
+- Added configurable pop-ups for new announcements by priority. Urgent announcements are enabled by default. Click a pop-up to open the page containing the announcement and highlight it if it is unread.
+- Added a Follow & Community dialog after the first risk disclosure confirmation. It is also available from the changelog. The public repository now offers sponsorship links and donation addresses by network.
+
+## Changed
+- The client opens Exchange Accounts on first launch and suggests starting with a demo account. On subsequent launches, it restores the last page by default.
+- Shortened the first risk disclosure countdown to 10 seconds and simplified the changelog display.
+- The public repository now opens with the English README. Updated the website icon for search results.
+
+## Fixed
+- The Notification Center automatically retries once if an announcement page fails to load. If the retry fails, the last successfully loaded page in the selected language remains visible when available.
+
+# 更新日志 中文
+
+0.1.1 - 发布日期 :  2026-12-20
+
+前端版本 : 0002
+后端版本 : 0002
+
+## 新增
+- 「使用说明」新增「通知中心」，可以按当前界面语言分页查看官方通知，逐条标记为已读或未读，也可以将全部通知标为已读。已授权客户端的已读状态保存在后端。
+- 新通知可按紧急程度配置弹窗，默认只提醒紧急通知。点击弹窗可跳到通知所在的页，并高亮尚未读过的那条通知。
+- 首次确认风险提示后会打开「关注与社群」，也可以从「更新日志」随时打开。开源仓库新增赞助入口和各网络的赞助地址。
+
+## 变更
+- 客户端首次启动时会打开「交易所账号」并提示先用模拟盘测试，之后默认恢复上次使用的页面。
+- 首次风险提示的确认倒计时缩短至 10 秒，「更新日志」的展示也更加简洁。
+- 开源仓库默认显示英文项目说明，官网更新了用于搜索结果的图标。
+
+## 修复
+- 通知页面加载失败时会自动重试一次。再次失败时，如果当前语言已有成功加载的页面，会保留该页供用户查看。
+
+
+
 [0.1.0]
 # Changelog (English)
 

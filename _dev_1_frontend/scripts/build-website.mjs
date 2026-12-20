@@ -4,6 +4,7 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import { buildWebsiteGuides } from './build-website-guides.mjs'
+import { buildWebsiteNotifications } from './build-website-notifications.mjs'
 
 const frontend = fileURLToPath(new URL('../', import.meta.url))
 const website = fileURLToPath(new URL('../../_website/', import.meta.url))
@@ -36,6 +37,7 @@ const [homepage, assetNames] = await Promise.all([
   cp(join(website, 'assets'), join(output, 'assets'), { recursive: true }),
   cp(fontLicenses, join(output, 'demo', 'licenses'), { recursive: true }),
   copyFile(join(website, '_headers'), join(output, '_headers')),
+  buildWebsiteNotifications(website, output),
 ])
 const publishedHomepage = assetNames.reduce(
   (html, [name, publishedName]) => html.replace(`"./${name}"`, `"./${publishedName}"`),

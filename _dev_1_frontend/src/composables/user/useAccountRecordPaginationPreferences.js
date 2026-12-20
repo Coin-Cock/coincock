@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 export const PROFIT_LOSS_RECORDS_PAGE_SIZE_DEFAULT = 20
 export const HISTORY_PROCESSES_PAGE_SIZE_DEFAULT = 50
 export const BAYES_TOTAL_SAMPLES_PAGE_SIZE_DEFAULT = 50
+export const NOTIFICATION_CENTER_PAGE_SIZE_DEFAULT = 10
 
 const PROFIT_LOSS_RECORDS_PAGE_SIZE_STORAGE_KEY = 'trade_profit_loss_records_page_size'
 const HISTORY_PROCESSES_PAGE_SIZE_STORAGE_KEY = 'trade_history_processes_page_size'
 const BAYES_TOTAL_SAMPLES_PAGE_SIZE_STORAGE_KEY = 'trade_bayes_total_samples_page_size'
+const NOTIFICATION_CENTER_PAGE_SIZE_STORAGE_KEY = 'trade_notification_center_page_size'
 
 export const normalizePaginationSizeInput = (value) => {
   const digits = String(value ?? '').replace(/[^\d]/g, '')
@@ -59,6 +61,9 @@ const historyProcessesPageSizeInput = ref(
 const bayesTotalSamplesPageSizeInput = ref(
   readStoredPaginationSizeInput(BAYES_TOTAL_SAMPLES_PAGE_SIZE_STORAGE_KEY),
 )
+const notificationCenterPageSizeInput = ref(
+  readStoredPaginationSizeInput(NOTIFICATION_CENTER_PAGE_SIZE_STORAGE_KEY),
+)
 
 const setProfitLossRecordsPageSizeInput = (value) => {
   const normalizedValue = normalizePaginationSizeInput(value)
@@ -96,6 +101,18 @@ const commitBayesTotalSamplesPageSizeInput = () => {
   persistPaginationSizeInput(BAYES_TOTAL_SAMPLES_PAGE_SIZE_STORAGE_KEY, normalizedValue)
 }
 
+const setNotificationCenterPageSizeInput = (value) => {
+  const normalizedValue = normalizePaginationSizeInput(value)
+  notificationCenterPageSizeInput.value = normalizedValue
+  persistPaginationSizeInput(NOTIFICATION_CENTER_PAGE_SIZE_STORAGE_KEY, normalizedValue)
+}
+
+const commitNotificationCenterPageSizeInput = () => {
+  const normalizedValue = normalizeCommittedPaginationSizeInput(notificationCenterPageSizeInput.value)
+  notificationCenterPageSizeInput.value = normalizedValue
+  persistPaginationSizeInput(NOTIFICATION_CENTER_PAGE_SIZE_STORAGE_KEY, normalizedValue)
+}
+
 export function useAccountRecordPaginationPreferences() {
   const resolvedProfitLossRecordsPageSize = computed(() =>
     resolvePaginationSizeValue(
@@ -118,19 +135,30 @@ export function useAccountRecordPaginationPreferences() {
     ),
   )
 
+  const resolvedNotificationCenterPageSize = computed(() =>
+    resolvePaginationSizeValue(
+      notificationCenterPageSizeInput.value,
+      NOTIFICATION_CENTER_PAGE_SIZE_DEFAULT,
+    ),
+  )
+
   return {
     profitLossRecordsPageSizeInput,
     historyProcessesPageSizeInput,
     bayesTotalSamplesPageSizeInput,
+    notificationCenterPageSizeInput,
     resolvedProfitLossRecordsPageSize,
     resolvedHistoryProcessesPageSize,
     resolvedBayesTotalSamplesPageSize,
+    resolvedNotificationCenterPageSize,
     setProfitLossRecordsPageSizeInput,
     setHistoryProcessesPageSizeInput,
     setBayesTotalSamplesPageSizeInput,
+    setNotificationCenterPageSizeInput,
     commitProfitLossRecordsPageSizeInput,
     commitHistoryProcessesPageSizeInput,
     commitBayesTotalSamplesPageSizeInput,
+    commitNotificationCenterPageSizeInput,
   }
 }
 

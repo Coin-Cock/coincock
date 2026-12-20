@@ -32,6 +32,7 @@ from main_routers.market_rule_data import router as market_rule_data_router
 from main_routers.bayes_statistics import router as bayes_statistics_router
 from main_routers.discord_monitor import router as discord_monitor_router
 from main_routers.history_processes import router as history_processes_router
+from main_routers.notification_center import router as notification_center_router
 from main_routers.prediction_market import router as prediction_market_router
 from main_routers.position_stats import router as position_stats_router
 from main_routers.runtime import router as runtime_router
@@ -105,6 +106,7 @@ app.include_router(module_api_accounts.router)
 app.include_router(module_profit_loss_ledgers.router)
 app.include_router(bayes_statistics_router)
 app.include_router(history_processes_router)
+app.include_router(notification_center_router)
 app.include_router(system_router)
 app.include_router(software_update_router)
 app.include_router(telegram_monitor_router)

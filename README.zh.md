@@ -17,7 +17,9 @@
   <a href="https://coincock.app/demo/?lang=zh"><img alt="在线体验 CoinCock 界面" src="https://img.shields.io/badge/CoinCock-体验界面-AF8848"></a>
 </p>
 
-<p align="center"><a href="README.en.md">English</a> · <a href="README.zh.md">中文</a></p>
+<p align="center"><a href="README.en.md">English</a> · <kbd><strong>中文</strong></kbd></p>
+
+<p align="center"><a href="_misc/SPONSOR.md">赞助 CoinCock</a></p>
 
 CoinCock 是一款免费的，对新手十分友好的，开发者非常乐于接受意见交易系统。<br>
 您可以在可视化、模块化的界面里，将信号、交易条件、执行动作等原子组件自由搭配，以搭建属于自己的交易策略。只需付出极低的心智负担，永远无需编写代码。<br>

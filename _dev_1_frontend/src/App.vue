@@ -3,6 +3,8 @@ import { computed, onMounted, provide, ref, watch } from 'vue'
 import AppShell from '@/layouts/AppShell.vue'
 import AuthorizationLogin from '@/components/user/authorization/AuthorizationLogin.vue'
 import RiskDisclosureDialog from '@/components/user/RiskDisclosureDialog.vue'
+import TwitterRecommendationsDialog from '@/components/user/TwitterRecommendationsDialog.vue'
+import { setDemoTipPending } from '@/components/account/apiKeys/demoWelcomeTip'
 import DesktopTitleBar from '@/components/shared/DesktopTitleBar.vue'
 import DesktopPageZoom from '@/components/shared/DesktopPageZoom.vue'
 import { useBaseData } from '@/composables/app/useBaseData'
@@ -52,6 +54,7 @@ function readRiskAcceptance() {
 const riskAccepted = ref(!isWebsiteDemo && readRiskAcceptance())
 const riskPromptStarted = ref(false)
 const riskReviewOpen = ref(false)
+const twitterRecommendationsOpen = ref(false)
 watch(showApp, (visible) => {
   if (!isWebsiteDemo && visible && !riskAccepted.value) riskPromptStarted.value = true
   if (!visible) riskReviewOpen.value = false
@@ -65,6 +68,8 @@ provide('riskDisclosureReview', {
 })
 
 function acceptRiskDisclosure() {
+  twitterRecommendationsOpen.value = !readRiskAcceptance()
+  if (twitterRecommendationsOpen.value) setDemoTipPending(true)
   try {
     localStorage.setItem(RISK_ACCEPTANCE_KEY, '1')
   } catch {
@@ -128,6 +133,7 @@ if (isDesktop) {
     @accept="acceptRiskDisclosure"
     @close="riskReviewOpen = false"
   />
+  <TwitterRecommendationsDialog v-if="twitterRecommendationsOpen" v-model="twitterRecommendationsOpen" />
   <DesktopPageZoom v-if="isDesktop" />
 </template>
 

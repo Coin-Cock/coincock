@@ -17,7 +17,9 @@
   <a href="https://coincock.app/demo/?lang=en"><img alt="Explore the CoinCock interface" src="https://img.shields.io/badge/CoinCock-Interface%20demo-AF8848"></a>
 </p>
 
-<p align="center"><a href="README.en.md">English</a> · <a href="README.zh.md">中文</a></p>
+<p align="center"><kbd><strong>English</strong></kbd> · <a href="README.zh.md">中文</a></p>
+
+<p align="center"><a href="_misc/SPONSOR.md">Sponsor CoinCock</a></p>
 
 CoinCock is a free, beginner-friendly trading system. The developer welcomes feedback.<br>
 In its visual, modular interface, you can combine building blocks such as signals, trading conditions & execution actions to build a strategy of your own. It's easy to get started, and you'll never need to write code.<br>

@@ -32,6 +32,7 @@ CONTROL_ROUTES = {
     ("PUT", "/authorization/presence"),
     ("GET", "/authorization/grants"), ("POST", "/authorization/grants/revoke-shared"),
     ("GET", "/authorization/profile"),
+    ("GET", "/notification-center/read-receipts"), ("PUT", "/notification-center/read-receipts"),
     ("GET", "/authorization/two-step"), ("POST", "/authorization/two-step/verify"),
     ("POST", "/authorization/two-step/setup"), ("POST", "/authorization/two-step/confirm"),
     ("POST", "/authorization/two-step/disable"),

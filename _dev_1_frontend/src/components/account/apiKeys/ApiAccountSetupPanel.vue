@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { demoTipOpen, setDemoTipPending } from './demoWelcomeTip'
 import { tGlobal } from '@/i18n'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
 import NavigationDialogButton from '@/components/shared/NavigationDialogButton.vue'
@@ -65,6 +66,7 @@ const selectedExchangeId = ref(readStoredSelectedExchangeId())
 const accountId = ref('')
 const nickname = ref('')
 const demoEnabled = ref(false)
+const demoTipId = useId()
 const demoHintAcknowledged = ref(readDemoHintAcknowledged())
 const formValues = ref({})
 const exchangeMenuOpen = ref(false)
@@ -345,11 +347,28 @@ const handleAddAccount = () => {
           class="api-account-setup__demo-btn add-slot-hint-anchor"
           :class="{ 'is-active': demoEnabled }"
           :aria-pressed="demoEnabled"
+          :aria-describedby="demoTipOpen ? demoTipId : undefined"
           :data-tooltip="$t('ui.app.text.api_accounts_demo_tooltip')"
           @click="handleDemoToggle"
         >
           <span v-if="!demoHintAcknowledged" class="exclamation-icon" aria-hidden="true">!</span>
-          DEMO
+          {{ $t('ui.app.text.api_accounts_demo_label') }}
+        </button>
+        <button
+          v-if="demoTipOpen"
+          :id="demoTipId"
+          class="api-account-setup__demo-tip"
+          type="button"
+          @click="setDemoTipPending(false)"
+        >
+          <strong>{{ $t('ui.app.text.api_accounts_demo_welcome') }}</strong>
+          <i18n-t keypath="ui.app.text.api_accounts_demo_reminder" tag="span" scope="global">
+            <template #remember><b>{{ $t('ui.app.text.api_accounts_demo_remember') }}</b></template>
+            <template #demo>{{ $t('ui.app.text.api_accounts_demo_label') }}</template>
+          </i18n-t>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.6" />
+          </svg>
         </button>
       </div>
 
@@ -685,6 +704,7 @@ const handleAddAccount = () => {
 }
 
 .api-account-setup__id-shell {
+  position: relative;
   min-width: 0;
   height: auto;
   min-height: 0;
@@ -896,8 +916,65 @@ const handleAddAccount = () => {
   bottom: auto;
 }
 
-.api-account-setup__demo-btn:hover::after {
+.api-account-setup__demo-btn:not([aria-describedby]):hover::after {
   opacity: 1;
+}
+
+.api-account-setup__demo-tip {
+  --tip-bg: color-mix(in srgb, var(--accent-gold) 6%, var(--bg-card));
+  display: grid;
+  gap: 9px;
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 12px);
+  right: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(390px, 100% + 120px);
+  padding: 14px 36px 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 48%, var(--border-color));
+  border-radius: 12px;
+  background: var(--tip-bg);
+  color: var(--text-secondary);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 16%);
+  text-align: left;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.api-account-setup__demo-tip::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  right: 19px;
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+  background: var(--tip-bg);
+  border-top: inherit;
+  border-left: inherit;
+}
+
+.api-account-setup__demo-tip svg {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  width: 15px;
+}
+
+.api-account-setup__demo-tip strong {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.api-account-setup__demo-tip b {
+  color: var(--accent-gold);
+}
+
+.api-account-setup__demo-tip:hover svg {
+  color: color-mix(in srgb, var(--accent-gold) 74%, var(--text-primary));
 }
 
 @media (max-width: 720px) {

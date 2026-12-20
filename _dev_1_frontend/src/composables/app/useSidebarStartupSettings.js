@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { isWebsiteDemo } from '@/websiteDemo/mode'
 import {
   SIDEBAR_DEFAULT_NAV_ID,
   SIDEBAR_LAST_ACTIVE_STORAGE_KEY,
@@ -25,7 +26,8 @@ const readSidebarStartupTarget = () => {
   }
 
   try {
-    return normalizeSidebarStartupTarget(localStorage.getItem(SIDEBAR_STARTUP_TARGET_STORAGE_KEY))
+    const saved = localStorage.getItem(SIDEBAR_STARTUP_TARGET_STORAGE_KEY)
+    return saved === null ? SIDEBAR_STARTUP_TARGET_LAST_ACTIVE : normalizeSidebarStartupTarget(saved)
   } catch {
     return SIDEBAR_STARTUP_TARGET_LAST_ACTIVE
   }
@@ -42,7 +44,9 @@ const readLastActiveSidebarNavId = () => {
   }
 
   try {
-    return sanitizeSidebarNavId(localStorage.getItem(SIDEBAR_LAST_ACTIVE_STORAGE_KEY))
+    const lastActive = localStorage.getItem(SIDEBAR_LAST_ACTIVE_STORAGE_KEY)
+    if (lastActive === null && !isWebsiteDemo) return 'api-keys'
+    return sanitizeSidebarNavId(lastActive)
   } catch {
     return SIDEBAR_DEFAULT_NAV_ID
   }

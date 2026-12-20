@@ -9,7 +9,7 @@ const props = defineProps({
   requireAcceptance: { type: Boolean, required: true },
 })
 const emit = defineEmits(['accept', 'close'])
-const READING_SECONDS = 15
+const READING_SECONDS = 10
 const countdownId = useId()
 const consent = ref(!props.requireAcceptance)
 const secondsLeft = useReadingCountdown(props.requireAcceptance ? READING_SECONDS : 0)
@@ -67,7 +67,11 @@ function confirm() {
         <template v-if="requireAcceptance">
           <div class="navigation-dialog-confirmation__countdown">
             <span v-if="secondsLeft > 0" :id="countdownId" role="timer">
-              {{ $t('ui.risk_disclosure.countdown', { seconds: secondsLeft }) }}
+              <i18n-t keypath="ui.risk_disclosure.countdown" scope="global">
+                <template #seconds>
+                  <strong class="risk-disclosure__seconds">{{ secondsLeft }}</strong>
+                </template>
+              </i18n-t>
             </span>
           </div>
           <button
@@ -165,6 +169,12 @@ function confirm() {
 
 .risk-disclosure__section h3 {
   font-size: 1em;
+}
+
+.risk-disclosure__seconds {
+  color: color-mix(in srgb, var(--accent-gold) 78%, var(--text-primary));
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 .risk-disclosure__controls {

@@ -11,6 +11,7 @@ export const isPowerRequestAllowed = (method, path) => {
   if (path === '/system/update/frontend-result' && method === 'POST') return true
   if (path === '/authorization/session' && ['GET', 'POST'].includes(method)) return true
   if (path === '/authorization/profile' && method === 'GET') return true
+  if (path === '/notification-center/read-receipts' && ['GET', 'PUT'].includes(method)) return true
   if (path === '/authorization/presence' && method === 'PUT') return true
   if (path === '/authorization/grants' && method === 'GET') return true
   if (path === '/authorization/grants/revoke-shared' && method === 'POST') return true

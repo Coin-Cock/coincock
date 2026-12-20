@@ -3,7 +3,7 @@ import { onBeforeUnmount, ref, useId, watch } from 'vue'
 
 const props = defineProps({
   title: { type: String, required: true },
-  reopenTarget: { type: String, required: true },
+  reopenTarget: { type: String, default: '' },
   dismissible: { type: Boolean, default: true },
 })
 
@@ -69,7 +69,7 @@ watch(
       </div>
       <slot name="before-footer" />
       <slot name="footer">
-        <footer class="navigation-dialog__footer">
+        <footer v-if="reopenTarget" class="navigation-dialog__footer">
           {{ $t('ui.common.navigation_dialog_reopen', { target: reopenTarget }) }}
         </footer>
       </slot>

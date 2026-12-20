@@ -13,6 +13,7 @@ import { useSubscriptionDataRuntimeStore } from '@/composables/market/useSubscri
 import {
   BAYES_TOTAL_SAMPLES_PAGE_SIZE_DEFAULT,
   HISTORY_PROCESSES_PAGE_SIZE_DEFAULT,
+  NOTIFICATION_CENTER_PAGE_SIZE_DEFAULT,
   PROFIT_LOSS_RECORDS_PAGE_SIZE_DEFAULT,
   useAccountRecordPaginationPreferences,
 } from '@/composables/user/useAccountRecordPaginationPreferences'
@@ -41,12 +42,15 @@ const {
   profitLossRecordsPageSizeInput,
   historyProcessesPageSizeInput,
   bayesTotalSamplesPageSizeInput,
+  notificationCenterPageSizeInput,
   setProfitLossRecordsPageSizeInput,
   setHistoryProcessesPageSizeInput,
   setBayesTotalSamplesPageSizeInput,
+  setNotificationCenterPageSizeInput,
   commitProfitLossRecordsPageSizeInput,
   commitHistoryProcessesPageSizeInput,
   commitBayesTotalSamplesPageSizeInput,
+  commitNotificationCenterPageSizeInput,
 } = useAccountRecordPaginationPreferences()
 
 const pollingDraftMap = ref({})
@@ -55,6 +59,7 @@ const REST_API_SLOW_DEFAULT_SECONDS = 60.0
 const PROFIT_LOSS_RECORDS_PAGE_SIZE_PLACEHOLDER = String(PROFIT_LOSS_RECORDS_PAGE_SIZE_DEFAULT)
 const HISTORY_PROCESSES_PAGE_SIZE_PLACEHOLDER = String(HISTORY_PROCESSES_PAGE_SIZE_DEFAULT)
 const BAYES_TOTAL_SAMPLES_PAGE_SIZE_PLACEHOLDER = String(BAYES_TOTAL_SAMPLES_PAGE_SIZE_DEFAULT)
+const NOTIFICATION_CENTER_PAGE_SIZE_PLACEHOLDER = String(NOTIFICATION_CENTER_PAGE_SIZE_DEFAULT)
 const restApiFrequencyErrorText = ref('')
 const restApiFastDraft = ref('')
 const restApiFastFocused = ref(false)
@@ -234,6 +239,10 @@ const handleHistoryProcessesPageSizeInput = (event) => {
 
 const handleBayesTotalSamplesPageSizeInput = (event) => {
   setBayesTotalSamplesPageSizeInput(event?.target?.value || '')
+}
+
+const handleNotificationCenterPageSizeInput = (event) => {
+  setNotificationCenterPageSizeInput(event?.target?.value || '')
 }
 
 const handleRestApiFastInput = (event) => {
@@ -432,8 +441,20 @@ ensureDiscordMonitorRuntimeLoaded().catch(() => {
           class="polling-settings__row"
           :for="`settings-general-polling-${item.key}`"
         >
-          <span class="polling-settings__label" :title="item.tooltipKey ? $t(item.tooltipKey) : ''">
+          <span
+            class="polling-settings__label"
+            :class="{ 'polling-settings__label--with-info': item.inlineInfo }"
+            :title="item.tooltipKey && !item.inlineInfo ? $t(item.tooltipKey) : ''"
+          >
             {{ $t(item.labelKey) }}
+            <InfoIcon
+              v-if="item.inlineInfo"
+              width="270px"
+              tabindex="0"
+              :aria-label="$t(item.tooltipKey)"
+            >
+              <div class="tt-desc premium-setting-tooltip-text">{{ $t(item.tooltipKey) }}</div>
+            </InfoIcon>
           </span>
           <span class="input-wrapper suffix-input settings-inline-input-shell polling-settings__input-wrap">
             <input
@@ -449,7 +470,7 @@ ensureDiscordMonitorRuntimeLoaded().catch(() => {
               @blur="handlePollingBlur(item.key)"
             />
             <span class="suffix settings-inline-input-shell__suffix polling-settings__suffix">
-              ms
+              {{ item.unitKey ? $t(item.unitKey) : 'ms' }}
             </span>
           </span>
         </label>
@@ -541,6 +562,33 @@ ensureDiscordMonitorRuntimeLoaded().catch(() => {
               </span>
             </div>
           </div>
+          <label
+            class="polling-settings__inline-group polling-settings__inline-group--record-pagination-secondary"
+          >
+            <span class="polling-settings__form-label">
+              {{ $t('ui.app.text.settings_general_notification_center_page_size_label') }}
+            </span>
+            <span
+              class="input-wrapper suffix-input settings-inline-input-shell polling-settings__compact-input"
+            >
+              <input
+                :value="notificationCenterPageSizeInput"
+                type="text"
+                class="no-border"
+                inputmode="numeric"
+                spellcheck="false"
+                :placeholder="NOTIFICATION_CENTER_PAGE_SIZE_PLACEHOLDER"
+                @input="handleNotificationCenterPageSizeInput"
+                @blur="commitNotificationCenterPageSizeInput"
+              />
+              <span
+                class="suffix settings-inline-input-shell__suffix polling-settings__compact-input-suffix"
+                aria-hidden="true"
+              >
+                {{ $t('ui.app.text.settings_general_record_pagination_suffix') }}
+              </span>
+            </span>
+          </label>
         </div>
       </div>
     </section>
@@ -597,6 +645,12 @@ ensureDiscordMonitorRuntimeLoaded().catch(() => {
   color: var(--text-secondary);
   line-height: 1.35;
   white-space: nowrap;
+}
+
+.polling-settings__label--with-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .polling-settings__input-wrap {

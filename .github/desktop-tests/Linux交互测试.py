@@ -57,6 +57,8 @@ try:
         raise RuntimeError("无法勾选首次许可声明")
     click(wait_for("Confirm & Continue", "确认并继续", timeout=24, enabled=True))
     print("通过：首次风险披露和许可确认", flush=True)
+    wait_for("Accounts & Communities", "关注与社群")
+    click(wait_for("Close", "关闭", role=pyatspi.ROLE_PUSH_BUTTON))
     wait_for("Settings", "设置")
     print("通过：点击进入主界面，侧栏可见", flush=True)
 finally:

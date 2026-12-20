@@ -15,6 +15,9 @@ import { useSystemLogSettings } from '@/composables/app/useSystemLogSettings'
 import { useDiscordMonitorLogSettings } from '@/composables/app/useDiscordMonitorLogSettings'
 import { useTelegramMonitorLogSettings } from '@/composables/app/useTelegramMonitorLogSettings'
 import {
+  normalizeNoticePopupPriorities, noticePopupPriorities, setNoticePopupPriorities,
+} from '@/views/guide/notifications/noticePopupPreferences'
+import {
   normalizeDraggableTabOrder,
   readDraggableTabOrder,
   saveDraggableTabOrder,
@@ -62,6 +65,9 @@ export function useFrontendSettingsTemplate() {
     ),
     frontendPollingOverrides: bindPreference(
       polling.frontendPollingOverrides, normalizeFrontendPollingOverrides, polling.replaceFrontendPollingOverrides,
+    ),
+    noticePopupPriorities: bindPreference(
+      noticePopupPriorities, normalizeNoticePopupPriorities, setNoticePopupPriorities,
     ),
     systemLogWindowEnabled: bindPreference(
       systemLog.systemLogWindowEnabled, logWindowEnabled, systemLog.setSystemLogWindowEnabled,
