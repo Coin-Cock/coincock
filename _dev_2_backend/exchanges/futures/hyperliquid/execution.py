@@ -1,9 +1,11 @@
 
 from exchanges.core.fill_progress import ChaseFillProgress
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence, resolve_terminal_fill, unknown_order
+from exchanges.order_recovery import confirm_order
+from exchanges.fill_confirmation import FillEvidenceError, unknown_order
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from exchanges.order_errors import is_post_only_rejection
+from exchanges.order_outcome import is_confirmed_rejection
 import asyncio
 from strategies.order_submission import submit_prepared_order
 from datetime import datetime
@@ -83,31 +85,12 @@ class HyperliquidExecutionMixin:
                 order_id = order.get("id")
                 if not order_id:
                     raise unknown_order()
-                filled = _filled_qty(order)
-                avg = self._extract_avg_price(order)
-                execution_identity = extract_execution_identity(order)
-
-                snapshot = order
-                for _ in range(10):
-                    status = market_order_status(snapshot)
-                    snapshot_qty = _filled_qty(snapshot)
-                    if status == "FILLED" and snapshot_qty >= filled > 0 and avg > 0:
-                        break
-                    if status in {"CANCELLED", "FAILED"} and snapshot_qty >= filled and (
-                        avg > 0 or explicit_zero_fill(snapshot)
-                    ):
-                        break
-                    await asyncio.sleep(0.3)
-                    try:
-                        snapshot = await client.fetch_order(order_id, symbol)
-                        filled, avg = merge_fill_evidence(filled, avg, _filled_qty(snapshot), self._extract_avg_price(snapshot))
-                        execution_identity = extract_execution_identity(snapshot) or execution_identity
-                    except Exception:
-                        pass
-
-                if _filled_qty(snapshot) < filled:
-                    raise unknown_order(order_id, filled, avg)
-                resolve_terminal_fill(order_id, market_order_status(snapshot), filled, avg, zero_confirmed=explicit_zero_fill(snapshot))
+                snapshot, filled, avg = await confirm_order(
+                    order_id, lambda: client.fetch_order(order_id, symbol),
+                    lambda row: (_filled_qty(row), self._extract_avg_price(row)), initial=order, task_id=task_id, cancel_event=cancel_event,
+                    cancel=lambda: self.cancel_order(symbol, order_id, task_id), use_cancel_receipt=True,
+                )
+                execution_identity = extract_execution_identity(snapshot) or extract_execution_identity(order)
                 return filled, avg, execution_identity
             except FillEvidenceError:
                 raise
@@ -150,70 +133,33 @@ class HyperliquidExecutionMixin:
                 if not order_id:
                     return None
 
-                latest_status = None
-                latest_snapshot = None
-
-                async def _apply_snapshot(fetched):
-                    nonlocal current_order_snapshot, total_filled, remaining_qty, latest_status, latest_snapshot
-                    latest_snapshot = fetched
-                    if str(fetched.get("id")) != str(order_id):
-                        raise RuntimeError(fi18n("ui.backend.text.order_cancel_unconfirmed", {"order": str(order_id)}))
-                    latest_status = fetched.get("status")
-                    filled_now = _filled_qty(fetched)
-                    price_val = self._extract_avg_price(fetched)
-                    delta = filled_now - current_order_snapshot
-                    if delta > 0:
-                        execution_fills.append(
-                            {
-                                "qty": delta,
-                                "avg_price": price_val,
-                                "execution_identity": extract_execution_identity(fetched) or "maker",
-                            }
-                        )
-                        total_filled += delta
-                        remaining_qty = adjust_quantity(max(remaining_qty - delta, 0.0), step_size)
-                        current_order_snapshot = filled_now
-
-                    fill_progress.update(total_filled, order_id, filled_now, price_val)
+                priced_qty, value = fill_progress.orders.get(order_id, (0, 0))
+                known_price = value / priced_qty if priced_qty and priced_qty == current_order_snapshot else 0
                 try:
-                    fetched_before = await client.fetch_order(order_id, symbol)
-                    await _apply_snapshot(fetched_before)
+                    fetched, filled_now, price_val = await confirm_order(
+                        order_id, lambda: client.fetch_order(order_id, symbol),
+                        lambda row: (_filled_qty(row), self._extract_avg_price(row)), task_id=task_id, cancel_event=cancel_event,
+                        cancel=lambda: self.cancel_order(symbol, order_id, task_id),
+                        monitor=True, finalize=finalize, known=(current_order_snapshot, known_price), use_cancel_receipt=True, require_id=True,
+                    )
                 except FillEvidenceError:
+                    current_order_id = None
                     raise
-                except Exception as exc:
-                    if not finalize:
-                        raise
-                    dlog(task_id, log_message('exchanges_futures_hyperliquid_execution.reconcile_current_order_02', f"{exc}"))
+                latest_status = fetched.get("status")
+                delta = filled_now - current_order_snapshot
+                if delta > 0:
+                    execution_fills.append(
+                        {
+                            "qty": delta,
+                            "avg_price": price_val,
+                            "execution_identity": extract_execution_identity(fetched) or "maker",
+                        }
+                    )
+                    total_filled += delta
+                    remaining_qty = adjust_quantity(max(remaining_qty - delta, 0.0), step_size)
+                    current_order_snapshot = filled_now
 
-                if finalize:
-                    terminal_statuses = {"canceled", "closed", "rejected"}
-                    if latest_status not in terminal_statuses:
-                        confirmed_snapshot = None
-                        try:
-                            _, confirmed_snapshot = await self._cancel_order_with_recheck(symbol, order_id, task_id)
-                        except FillEvidenceError:
-                            raise
-                        except Exception as exc:
-                            dlog(task_id, log_message(
-                                'exchanges_futures_hyperliquid_execution.reconcile_current_order_01',
-                                f"{symbol}",
-                                f"{order_id}",
-                                f"{exc}",
-                            ))
-                        try:
-                            fetched_after = confirmed_snapshot if confirmed_snapshot is not None else await client.fetch_order(order_id, symbol)
-                            await _apply_snapshot(fetched_after)
-                        except FillEvidenceError:
-                            raise
-                        except Exception:
-                            pass
-                terminal_status = market_order_status(latest_snapshot)
-                if finalize or terminal_status in {"FILLED", "CANCELLED", "FAILED"}:
-                    if latest_snapshot is None:
-                        raise unknown_order(order_id)
-                    executed_now, price_val = _filled_qty(latest_snapshot), self._extract_avg_price(latest_snapshot)
-                    fill_progress.confirm_terminal_order(order_id, terminal_status, current_order_snapshot, executed_now, price_val,
-                                          zero_confirmed=explicit_zero_fill(latest_snapshot))
+                fill_progress.update(total_filled, order_id, filled_now, price_val)
                 if finalize:
                     current_order_id = None
                     current_order_snapshot = 0.0
@@ -264,15 +210,14 @@ class HyperliquidExecutionMixin:
                             if last_placed_price and abs(price_adj - last_placed_price) < 1e-10:
                                 should_place = False
                             else:
-                                try:
-                                    await _reconcile_current_order(finalize=True)
-                                except FillEvidenceError:
-                                    raise
-                                except Exception:
-                                    pass
+                                await _reconcile_current_order(finalize=True)
                                 if current_order_id:
                                     should_place = False
 
+                        if cancel_event and cancel_event.is_set():
+                            break
+                        if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                            break
                         if should_place:
                             qty_adj = adjust_quantity(remaining_qty, step_size)
                             if qty_adj > 0:
@@ -359,8 +304,10 @@ class HyperliquidExecutionMixin:
                         fill_progress.update(total_filled, "taker", filled, price_val)
                 except FillEvidenceError:
                     raise
-                except Exception:
-                    pass
+                except Exception as exc:
+                    if not is_confirmed_rejection(exc):
+                        raise
+                    dlog(task_id, log_message('exchanges_futures_hyperliquid_execution.execute_order_06', f"{exc}"))
 
             avg = fill_progress.average(total_filled)
             self.set_last_execution_report(

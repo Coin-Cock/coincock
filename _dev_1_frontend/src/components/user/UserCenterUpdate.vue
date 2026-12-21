@@ -1,7 +1,6 @@
 <script setup>
 import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UpdateConfirmation from '@/components/user/UpdateConfirmation.vue'
 import { useSoftwareUpdate } from '@/composables/app/useSoftwareUpdate'
 import { systemPowerLocked } from '@/composables/app/systemPowerState'
 import { authorizationState } from '@/services/api/connection'
@@ -11,7 +10,6 @@ const emit = defineEmits(['preview'])
 const { job, plan, desktop, checking, busy, check, download, discard } = useSoftwareUpdate()
 const dots = ref('.')
 const error = ref(null)
-const discardConfirmation = ref('')
 const downloaded = computed(() => job.value?.status === 'downloaded' &&
   (!job.value.frontend || desktop.value?.downloaded))
 const installing = computed(() => ['installing', 'restarting', 'awaiting_frontend', 'rolling_back'].includes(job.value?.status))
@@ -42,16 +40,13 @@ function refresh() {
 }
 
 function confirmDiscard() {
+  if (!downloaded.value || busy.value || systemPowerLocked.value) return
   const current = job.value
   const components = [current.frontend && message('frontend_component'), current.backend && message('backend_component')].filter(Boolean)
   const lines = [message('discard_confirm'), message('discard_components', { components: components.join(' ') })]
   if (current.frontend) lines.push(message('frontend_directory', { directory: desktop.value?.directory ?? '' }))
   if (current.backend) lines.push(message('backend_directory', { directory: current.backend_directory }))
-  discardConfirmation.value = lines.join('\n')
-}
-
-function discardDownload() {
-  discardConfirmation.value = ''
+  if (!window.confirm(lines.join('\n'))) return
   void act(discard)
 }
 
@@ -110,15 +105,6 @@ watch([authorizationState, systemPowerLocked], refresh)
       >{{ message('download_button') }}</button>
     </template>
     <span v-if="error || job?.status === 'failed'" class="user-center-update__error" role="status">{{ message(error ?? 'failed') }}</span>
-    <UpdateConfirmation
-      v-if="discardConfirmation"
-      :title="message('discard_button')"
-      :description="discardConfirmation"
-      :action="message('discard_button')"
-      :disabled="!downloaded || busy || systemPowerLocked"
-      @close="discardConfirmation = ''"
-      @confirm="discardDownload"
-    />
   </div>
 </template>
 

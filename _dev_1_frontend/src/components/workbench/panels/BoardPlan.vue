@@ -72,6 +72,7 @@ const props = defineProps({
   selectedAccount: String,
   isBaseAmountLocked: Boolean,
   copiedPlan: { type: Object, default: null },
+  showSwitchHint: Boolean,
 })
 const emit = defineEmits([
   'update:selectedAccount',
@@ -832,6 +833,7 @@ onUnmounted(() => {
       <div class="switch-btn-container">
         <FloatingTooltip placement="left" align="center" tooltip-class="compact-floating-tooltip">
           <div class="switch-btn" @click="emit('switch-to-strategy')">
+            <span v-if="showSwitchHint" class="exclamation-icon" aria-hidden="true">!</span>
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="16"
@@ -1128,6 +1130,7 @@ onUnmounted(() => {
 }
 
 .switch-btn {
+  position: relative;
   width: 24px;
   height: 24px;
   cursor: pointer;

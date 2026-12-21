@@ -1,6 +1,8 @@
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
 import importlib
+from uuid import uuid4
+from exchanges.order_recovery import submit_with_lookup
 from enum import Enum
 
 from .binance_account_assets import BinanceAccountAssetsMixin
@@ -796,22 +798,36 @@ class BinanceNativeClient(BinanceAccountAssetsMixin, BaseNativeClient):
     async def futures_create_order(self, **params):
         payload = dict(params or {})
         api = self._ensure_futures_api()
-        return await self._call_api(
-            api.new_order,
-            symbol=self._native_symbol(self._payload_value(payload, "symbol")),
-            side=self._payload_value(payload, "side"),
-            type=self._payload_value(payload, "type"),
-            position_side=self._payload_value(payload, "positionSide", "position_side"),
-            time_in_force=self._payload_value(payload, "timeInForce", "time_in_force"),
-            quantity=self._payload_decimal_text(payload, "quantity"),
-            reduce_only=self._payload_flag(payload, "reduceOnly", "reduce_only"),
-            price=self._payload_decimal_text(payload, "price"),
-            new_client_order_id=self._payload_value(payload, "newClientOrderId", "new_client_order_id"),
-            new_order_resp_type=self._payload_value(payload, "newOrderRespType", "new_order_resp_type"),
-            price_match=self._payload_value(payload, "priceMatch", "price_match"),
-            self_trade_prevention_mode=self._payload_value(payload, "selfTradePreventionMode", "self_trade_prevention_mode"),
-            good_till_date=self._payload_int(payload, "goodTillDate", "good_till_date"),
-            recv_window=self._payload_recv_window(payload),
+        client_id = None
+        if not self._payload_value(payload, "newClientOrderId", "new_client_order_id"):
+            client_id = payload["newClientOrderId"] = uuid4().hex
+
+        async def lookup():
+            row = await self.futures_get_order(symbol=payload["symbol"], origClientOrderId=client_id)
+            if row.get("clientOrderId") == client_id and row.get("orderId"):
+                return row
+
+        async def submit():
+            return await self._call_api(
+                api.new_order,
+                symbol=self._native_symbol(self._payload_value(payload, "symbol")),
+                side=self._payload_value(payload, "side"),
+                type=self._payload_value(payload, "type"),
+                position_side=self._payload_value(payload, "positionSide", "position_side"),
+                time_in_force=self._payload_value(payload, "timeInForce", "time_in_force"),
+                quantity=self._payload_decimal_text(payload, "quantity"),
+                reduce_only=self._payload_flag(payload, "reduceOnly", "reduce_only"),
+                price=self._payload_decimal_text(payload, "price"),
+                new_client_order_id=self._payload_value(payload, "newClientOrderId", "new_client_order_id"),
+                new_order_resp_type=self._payload_value(payload, "newOrderRespType", "new_order_resp_type"),
+                price_match=self._payload_value(payload, "priceMatch", "price_match"),
+                self_trade_prevention_mode=self._payload_value(payload, "selfTradePreventionMode", "self_trade_prevention_mode"),
+                good_till_date=self._payload_int(payload, "goodTillDate", "good_till_date"),
+                recv_window=self._payload_recv_window(payload),
+            )
+
+        return await submit_with_lookup(
+            submit, lookup, client_id, missing=lambda row: not row or not row.get("orderId"),
         )
 
     async def futures_get_order(self, **params):

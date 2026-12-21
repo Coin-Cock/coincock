@@ -12,6 +12,7 @@ from typing import Any, Dict, Optional, Tuple
 from exchanges.utils import dlog
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from methods.method_cancel_confirmation import confirm_order_cancel
+from exchanges.order_recovery import retry_read
 from strategies.pm_fill_accounting import PMOrderFillLedger, confirm_pm_fill_price
 from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, unknown_order
 from exchanges.order_outcome import submit_order_once
@@ -729,7 +730,13 @@ async def _execute_limit_chase(
         if not current_order_id:
             return ""
         terminal_statuses = PM_ORDER_DONE_STATUSES | PM_ORDER_CANCELLED_STATUSES | PM_ORDER_FAILED_STATUSES
-        detail = await _fetch_order_detail(task, ctx, current_order_id, log_tag)
+        async def read_detail():
+            return await _fetch_order_detail(task, ctx, current_order_id, log_tag)
+
+        detail = await retry_read(
+            read_detail, lambda row: _extract_order_status(row) not in {"", "UNKNOWN"},
+            stop=cancel_event, seconds=2 if finalize else None, task_id=log_tag, order_id=current_order_id,
+        ) or {}
         status = ""
         if detail:
             status = await _apply_order_detail(detail)

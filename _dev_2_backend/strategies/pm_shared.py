@@ -13,6 +13,7 @@ from exchanges.core import extract_execution_identity
 from exchanges.terminal_order_reason import HYPERLIQUID_CANCEL, HYPERLIQUID_REJECT
 from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, resolve_terminal_fill, unknown_order, positive_fill_value
 from strategies.pm_fill_accounting import merge_pm_fill
+from exchanges.order_recovery import complete, retry_read
 from exchanges.utils import dlog
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from methods.method_fill_completion import FILL_COMPLETION_RATIO
@@ -1114,31 +1115,28 @@ async def pm_execute_market_order(
     terminal_zero = (status in {"CANCELLED", "FAILED"}
                      and (explicit_zero_fill(response) or explicit_zero_fill(raw_response)))
     if provider_order_id and hasattr(ctx.provider, "get_order_details"):
-        try:
-            order_detail = await asyncio.to_thread(
-                ctx.provider.get_order_details,
-                provider_order_id,
-                ctx.account_id,
+        def accept_detail(detail):
+            nonlocal status, terminal_zero, filled_qty, avg_price, execution_identity
+            if not isinstance(detail, dict):
+                return False
+            checked_status = normalize_market_status(str(detail.get("status") or "").upper())
+            qty = pm_extract_order_detail_fill_qty(detail)
+            price = pm_extract_order_detail_avg_price(detail)
+            filled_qty, avg_price = merge_pm_fill(filled_qty, avg_price, qty, price)
+            execution_identity = pm_extract_execution_identity(detail) or execution_identity
+            if qty < filled_qty or checked_status not in {"FILLED", "CANCELLED", "FAILED"}:
+                return False
+            status = checked_status
+            terminal_zero = explicit_zero_fill(detail) or explicit_zero_fill(detail.get("order"))
+            return complete(status, filled_qty, avg_price, terminal_zero)
+
+        if not complete(status, filled_qty, avg_price, terminal_zero):
+            confirmed = await retry_read(
+                lambda: asyncio.to_thread(ctx.provider.get_order_details, provider_order_id, ctx.account_id),
+                accept_detail, order_id=provider_order_id, task_id=task_id,
             )
-        except Exception:
-            order_detail = {}
-        if isinstance(order_detail, dict):
-            detail_status = str(order_detail.get("status") or "").upper()
-            checked_status = normalize_market_status(detail_status)
-            detail_terminal = checked_status in {"FILLED", "CANCELLED", "FAILED"}
-            detail_filled_qty = pm_extract_order_detail_fill_qty(order_detail)
-            detail_avg_price = pm_extract_order_detail_avg_price(order_detail)
-            if detail_terminal and detail_filled_qty >= filled_qty:
-                status = checked_status
-                terminal_zero = checked_status in {"CANCELLED", "FAILED"} and (
-                    explicit_zero_fill(order_detail) or explicit_zero_fill(order_detail.get("order"))
-                )
-            elif detail_status and status not in {"FILLED", "CANCELLED", "FAILED"}:
-                status = "UNKNOWN" if detail_terminal else checked_status
-            filled_qty, avg_price = merge_pm_fill(filled_qty, avg_price, detail_filled_qty, detail_avg_price)
-            detail_execution_identity = pm_extract_execution_identity(order_detail)
-            if detail_execution_identity:
-                execution_identity = detail_execution_identity
+            if confirmed is None:
+                raise unknown_order(provider_order_id, filled_qty, avg_price)
     task["provider_order_id"] = provider_order_id
     if not provider_order_id and not (filled_qty > 0 or terminal_zero):
         raise unknown_order()

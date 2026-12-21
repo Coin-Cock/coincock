@@ -1,3 +1,4 @@
+from exchanges.order_recovery import confirm_order, retry_read, complete
 from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence, resolve_terminal_fill, unknown_order
 
 from exchanges.core.fill_progress import ChaseFillProgress
@@ -589,13 +590,36 @@ class OKXExecutionMixin:
         last_filled_source = None
         status_data = {}
 
+        def ready(row, *, terminal_only=False):
+            nonlocal filled_raw, avg_price, child_order_id
+            qty = _safe_float(row.get("filled_qty_coin") or row.get("filled_qty"), 0.0)
+            filled_raw, avg_price = merge_fill_evidence(filled_raw, avg_price, qty, row.get("avg_price"))
+            child_order_id = row.get("child_order_id") or child_order_id
+            status = market_order_status(row)
+            if status == "PENDING" and not terminal_only:
+                return True
+            return qty >= filled_raw and complete(
+                status, filled_raw, avg_price, row.get("fill_quantity_confirmed") is True,
+            )
+
         async def stop_chase():
             try:
-                return await self.cancel_native_chase_order(
+                result = await asyncio.wait_for(self.cancel_native_chase_order(
                     symbol=symbol, algo_id=algo_id, child_order_id=child_order_id, task_id=task_id,
-                )
-            except Exception as exc:
-                raise unknown_order(algo_id, filled_raw, avg_price) from exc
+                ), 10)
+                if result and ready(result, terminal_only=True):
+                    return result
+            except FillEvidenceError:
+                raise
+            except Exception:
+                pass
+            result = await retry_read(
+                lambda: self.get_native_chase_order_status(symbol, algo_id),
+                lambda row: ready(row, terminal_only=True), stop=cancel_event, task_id=task_id, order_id=algo_id,
+            )
+            if not result:
+                raise unknown_order(algo_id, filled_raw, avg_price, quantity_in_coin=True)
+            return result
 
         started_ts = time.time()
         while not (cancel_event and cancel_event.is_set()):
@@ -618,15 +642,10 @@ class OKXExecutionMixin:
                 execution_identity = str(cancel_status_data.get("execution_identity") or execution_identity).strip()
                 break
 
-            for attempt in range(2):
-                try:
-                    status_data = await self.get_native_chase_order_status(symbol, algo_id)
-                except Exception:
-                    status_data = {}
-                if market_order_status(status_data) != "UNKNOWN":
-                    break
-                if attempt == 0:
-                    await asyncio.sleep(0.3)
+            status_data = await retry_read(
+                lambda: self.get_native_chase_order_status(symbol, algo_id), ready,
+                task_id=task_id, order_id=algo_id, stop=cancel_event,
+            ) or {}
             status_norm = str(status_data.get("status") or "").strip().upper() or "UNKNOWN"
             status_source = str(status_data.get("source") or "").strip()
             raw_state = str(status_data.get("raw_state") or "").strip()
@@ -834,7 +853,7 @@ class OKXExecutionMixin:
         async def try_create_limit_order(qty_to_fill, price):
             if cancel_event and cancel_event.is_set():
                 raise Exception("Cancelled")
-            params = {"tdMode": self.order_margin_mode(), "clientOrderId": f"tm{uuid.uuid4().hex[:12]}"}
+            params = {"tdMode": self.order_margin_mode()}
             params["posSide"] = ("long" if side == "buy" else "short") if action == "OPEN" else ("short" if side == "buy" else "long")
             params["postOnly"] = True
             return await client.create_order(symbol, "limit", side, qty_to_fill, price, params=params)
@@ -882,67 +901,41 @@ class OKXExecutionMixin:
                 if not order_id:
                     return None
 
-                latest_status = None
-                latest_snapshot = None
-
-                async def _apply_snapshot(fetched):
-                    nonlocal current_order_snapshot, total_filled, remaining_qty, latest_status, latest_snapshot
-                    latest_snapshot = fetched
-                    latest_status = fetched.get("status")
-                    filled_now, avg_now = _extract_order_fill_snapshot(fetched)
-                    delta = filled_now - current_order_snapshot
-                    if delta > 0:
-                        execution_fills.append(
-                            {
-                                "qty": delta,
-                                "avg_price": avg_now,
-                                "execution_identity": extract_execution_identity(fetched) or "maker",
-                            }
-                        )
-                        total_filled += delta
-                        remaining_qty = adjust_quantity(remaining_qty - delta, step_size)
-                        current_order_snapshot = filled_now
-                        dlog(
-                            task_id,
-                            log_message(
-                                'exchanges_futures_okx_execution.apply_snapshot_01',
-                                f"{_fmt_qty(_driver_to_coin_log_qty(delta))}",
-                                f"{_fmt_qty(_driver_to_coin_log_qty(remaining_qty))}",
-                            ),
-                        )
-
-                    fill_progress.update(total_filled, current_order_id, filled_now, avg_now)
+                priced_qty, value = fill_progress.orders.get(order_id, (0, 0))
+                known_price = value / priced_qty if priced_qty and priced_qty == current_order_snapshot else 0
                 try:
-                    fetched_before = await client.fetch_order(order_id, symbol)
-                    await _apply_snapshot(fetched_before)
+                    fetched, filled_now, price_val = await confirm_order(
+                        order_id, lambda: client.fetch_order(order_id, symbol),
+                        _extract_order_fill_snapshot, task_id=task_id, cancel_event=cancel_event,
+                        cancel=lambda: self.cancel_order(symbol, order_id),
+                        monitor=True, finalize=finalize, known=(current_order_snapshot, known_price),
+                    )
                 except FillEvidenceError:
+                    current_order_id = None
                     raise
-                except Exception as exc:
-                    if not finalize:
-                        raise
-                    dlog(task_id, log_message('exchanges_futures_okx_execution.reconcile_current_order_01', f"{exc}"))
+                latest_status = fetched.get("status")
+                delta = filled_now - current_order_snapshot
+                if delta > 0:
+                    execution_fills.append(
+                        {
+                            "qty": delta,
+                            "avg_price": price_val,
+                            "execution_identity": extract_execution_identity(fetched) or "maker",
+                        }
+                    )
+                    total_filled += delta
+                    remaining_qty = adjust_quantity(remaining_qty - delta, step_size)
+                    current_order_snapshot = filled_now
+                    dlog(
+                        task_id,
+                        log_message(
+                            'exchanges_futures_okx_execution.apply_snapshot_01',
+                            f"{_fmt_qty(_driver_to_coin_log_qty(delta))}",
+                            f"{_fmt_qty(_driver_to_coin_log_qty(remaining_qty))}",
+                        ),
+                    )
 
-                if finalize:
-                    try:
-                        await self.cancel_order(symbol, order_id)
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
-                    try:
-                        fetched_after = await client.fetch_order(order_id, symbol)
-                        await _apply_snapshot(fetched_after)
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
-                terminal_status = market_order_status(latest_snapshot)
-                if finalize or terminal_status in {"FILLED", "CANCELLED", "FAILED"}:
-                    if latest_snapshot is None:
-                        raise unknown_order(order_id)
-                    executed_now, price_val = _extract_order_fill_snapshot(latest_snapshot)
-                    fill_progress.confirm_terminal_order(order_id, terminal_status, current_order_snapshot, executed_now, price_val,
-                                          zero_confirmed=explicit_zero_fill(latest_snapshot))
+                fill_progress.update(total_filled, current_order_id, filled_now, price_val)
                 if finalize:
                     current_order_id = None
                     current_order_snapshot = 0.0
@@ -1007,16 +1000,15 @@ class OKXExecutionMixin:
                             if last_placed_price and abs(price_adj - last_placed_price) < 1e-10:
                                 should_place = False
                             else:
-                                try:
-                                    await _reconcile_current_order(finalize=True)
-                                except FillEvidenceError:
-                                    raise
-                                except Exception:
-                                    pass
+                                await _reconcile_current_order(finalize=True)
 
                         if remaining_qty <= 0:
                             break
 
+                        if cancel_event and cancel_event.is_set():
+                            break
+                        if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                            break
                         if should_place:
                             try:
                                 order = await try_create_limit_order(remaining_qty, price_adj)

@@ -2,6 +2,8 @@
 from main_app.frontend_i18n import frontend_i18n as fi18n
 import asyncio
 import importlib
+from uuid import uuid4
+from exchanges.order_recovery import submit_with_lookup
 import inspect
 from strategies.order_submission import check_submission_cancelled
 from exchanges.fill_confirmation import unknown_order
@@ -208,7 +210,19 @@ class SpotBinanceAdapter(
             raise normalized from exc
 
     async def _submit_new_order(self, **params):
-        response = await submit_order_once(self._call_api, self.client.new_order, **params)
+        client_id = None
+        if not params.get("new_client_order_id"):
+            client_id = params["new_client_order_id"] = uuid4().hex
+
+        async def lookup():
+            row = await self._call_api(self.client.get_order, symbol=params["symbol"], orig_client_order_id=client_id)
+            if row.get("clientOrderId") == client_id and row.get("orderId"):
+                return row
+
+        response = await submit_order_once(
+            submit_with_lookup, lambda: self._call_api(self.client.new_order, **params),
+            lookup, client_id, missing=lambda row: not row or not row.get("orderId"),
+        )
         if not isinstance(response, dict) or not response.get("orderId"):
             raise unknown_order()
         return response

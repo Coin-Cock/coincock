@@ -1,4 +1,4 @@
-"""Validate fill evidence; explicitly fail missing fields after one immediate reconciliation attempt."""
+"""Validate cumulative fill evidence and propagate unresolved order outcomes."""
 
 import asyncio
 import math

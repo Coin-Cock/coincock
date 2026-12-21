@@ -96,9 +96,11 @@ class SpotBinanceOrdersMixin:
             await self.init_client()
         market_info = await self.get_market_info(symbol)
         symbol = market_info["symbol"]
-        await self._call_api(self.client.delete_order, symbol=symbol, order_id=int(order_id))
+        result = await self._call_api(self.client.delete_order, symbol=symbol, order_id=int(order_id))
+        if isinstance(result, dict) and str(result.get("orderId")) == str(order_id):
+            return self._map_open_order_row(result, symbol=symbol)
 
-    async def get_order_status(self, symbol, order_id):
+    async def get_order_status(self, symbol, order_id, *, include_execution_identity=True):
         if not self.client:
             await self.init_client()
 
@@ -109,7 +111,7 @@ class SpotBinanceOrdersMixin:
         quote_qty = float(order.get("cummulativeQuoteQty", 0.0))
         avg_price = (quote_qty / executed_qty) if executed_qty > 0 else 0.0
         execution_identity = extract_execution_identity(order)
-        if executed_qty > 0 and not execution_identity:
+        if include_execution_identity and executed_qty > 0 and not execution_identity:
             execution_identity = await self._fetch_order_execution_identity(symbol, order_id)
         return {
             "status": order.get("status", "UNKNOWN"),
@@ -120,6 +122,9 @@ class SpotBinanceOrdersMixin:
             "execution_identity": execution_identity,
             "info": order,
         }
+
+    async def get_order_status_for_confirmation(self, symbol, order_id):
+        return await self.get_order_status(symbol, order_id, include_execution_identity=False)
 
     async def place_limit_common(self, symbol, side, qty, price, action="OPEN", **kwargs):
         if not self.client:
@@ -209,7 +214,7 @@ class SpotBinanceOrdersMixin:
         res = await self._submit_new_order(**payload)
         return res.get("orderId")
 
-    async def fetch_order(self, order_id, symbol):
+    async def fetch_order(self, order_id, symbol, *, include_execution_identity=True):
         if not self.client:
             await self.init_client()
 
@@ -241,7 +246,10 @@ class SpotBinanceOrdersMixin:
             "price": float(res.get("price", 0.0) or 0.0),
             "execution_identity": (
                 extract_execution_identity(res)
-                or (await self._fetch_order_execution_identity(symbol, order_id) if executed_qty > 0 else "")
+                or (await self._fetch_order_execution_identity(symbol, order_id) if include_execution_identity and executed_qty > 0 else "")
             ),
             "info": res,
         }
+
+    async def fetch_order_for_confirmation(self, order_id, symbol):
+        return await self.fetch_order(order_id, symbol, include_execution_identity=False)

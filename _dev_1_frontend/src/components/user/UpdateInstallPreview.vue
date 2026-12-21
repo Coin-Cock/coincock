@@ -3,7 +3,6 @@ import { computed, onActivated, onDeactivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PlanSettingsBase from '@/components/plans/base/Base_PlanSettings.vue'
 import ReleaseNotes from '@/components/shared/ReleaseNotes.vue'
-import UpdateConfirmation from '@/components/user/UpdateConfirmation.vue'
 import { useSoftwareUpdate } from '@/composables/app/useSoftwareUpdate'
 import { systemPowerLocked } from '@/composables/app/systemPowerState'
 
@@ -16,7 +15,6 @@ const closeButton = ref(null)
 const preview = ref(null)
 const loading = ref(false)
 const error = ref(null)
-const confirming = ref(false)
 const type = computed(() => props.job.backend
   ? (props.job.frontend ? 'combined' : 'backend')
   : (props.job.frontend ? 'frontend' : 'metadata'),
@@ -36,8 +34,8 @@ async function load() {
 }
 
 async function confirmInstall() {
-  confirming.value = false
   if (!preview.value || busy.value || systemPowerLocked.value) return
+  if (!window.confirm(`${text(`install_${type.value}`)}\n\n${text('install_confirm')}`)) return
   error.value = null
   try {
     await install(props.job.id)
@@ -51,10 +49,7 @@ onMounted(() => {
   void load()
 })
 onActivated(() => { active.value = true })
-onDeactivated(() => {
-  active.value = false
-  confirming.value = false
-})
+onDeactivated(() => { active.value = false })
 </script>
 
 <template>
@@ -91,20 +86,11 @@ onDeactivated(() => {
           type="button"
           class="update-text-action"
           :disabled="!preview || busy || systemPowerLocked"
-          @click="confirming = true"
+          @click="confirmInstall"
         >{{ text('install_update') }}</button>
       </div>
     </PlanSettingsBase>
   </Teleport>
-  <UpdateConfirmation
-    v-if="confirming"
-    :title="text('install_confirm')"
-    :description="text(`install_${type}`)"
-    :action="text('install_update')"
-    :disabled="busy || systemPowerLocked"
-    @close="confirming = false"
-    @confirm="confirmInstall"
-  />
 </template>
 
 <style scoped>

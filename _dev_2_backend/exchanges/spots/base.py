@@ -7,7 +7,8 @@ from exchanges.core import (
     extract_execution_identity,
 )
 from exchanges.core.fill_progress import ChaseFillProgress
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence, resolve_terminal_fill, unknown_order
+from exchanges.order_recovery import confirm_order
+from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence
 from exchanges.core.symbol_input import build_position_cache_key
 from exchanges.order_errors import is_post_only_rejection
 from exchanges.native_clients.base import split_symbol, to_float
@@ -410,10 +411,13 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
             snapshot = {"status": "UNKNOWN", "filled": 0.0, "average": 0.0, "execution_identity": "", "zero_confirmed": False}
             order_data = None
             try:
-                order_data = await self.fetch_order(order_id, symbol)
+                fetch = getattr(self, "fetch_order_for_confirmation", None) or self.fetch_order
+                order_data = await fetch(order_id, symbol)
             except Exception:
                 order_data = None
 
+            if isinstance(order_data, dict) and order_data.get("id") and str(order_data["id"]) != str(order_id):
+                return snapshot
             if isinstance(order_data, dict):
                 snapshot["status"] = order_data.get("status", snapshot["status"])
                 filled_qty, avg_price = _extract_order_fill_snapshot(order_data)
@@ -433,7 +437,8 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
 
             if need_status_fallback:
                 try:
-                    status_data = await self.get_order_status(symbol, order_id)
+                    fetch_status = getattr(self, "get_order_status_for_confirmation", None) or self.get_order_status
+                    status_data = await fetch_status(symbol, order_id)
                     if isinstance(status_data, dict):
                         fallback_status = market_order_status(status_data)
                         if normalized_status == "UNKNOWN" or fallback_status in {"FILLED", "CANCELLED", "FAILED"}:
@@ -495,26 +500,24 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
             nonlocal current_order_priced_qty
             if not current_order_id:
                 return None
-            snapshot = await _fetch_order_snapshot(current_order_id)
-            latest_status = await _apply_snapshot(snapshot)
-            finalize = finalize or latest_status == "UNKNOWN"
-            if finalize and latest_status not in {"FILLED", "CANCELLED", "FAILED"}:
-                try:
-                    await self.cancel_order(symbol, current_order_id)
-                except Exception:
-                    pass
-                snapshot = await _fetch_order_snapshot(current_order_id)
-                latest_status = await _apply_snapshot(snapshot)
-            if finalize or latest_status in {"FILLED", "CANCELLED", "FAILED"}:
-                last_avg = (
-                    current_order_value_snapshot / current_order_snapshot
-                    if current_order_snapshot > 0 and current_order_priced_qty == current_order_snapshot
-                    else 0.0
-                )
-                if snapshot["filled"] < current_order_snapshot:
-                    raise unknown_order(current_order_id, current_order_snapshot, last_avg)
-                resolve_terminal_fill(current_order_id, latest_status, snapshot["filled"], snapshot["average"] or last_avg,
-                                      zero_confirmed=snapshot["zero_confirmed"])
+            last_avg = (
+                current_order_value_snapshot / current_order_snapshot
+                if current_order_snapshot > 0 and current_order_priced_qty == current_order_snapshot else 0
+            )
+            async def cancel_snapshot():
+                row = await self.cancel_order(symbol, current_order_id)
+                if isinstance(row, dict) and str(row.get("id")) == str(current_order_id):
+                    filled, average = _extract_order_fill_snapshot(row)
+                    return dict(row, filled=filled, average=average, zero_confirmed=explicit_zero_fill(row))
+
+            snapshot, qty, avg = await confirm_order(
+                current_order_id, lambda: _fetch_order_snapshot(current_order_id),
+                lambda row: (row["filled"], row["average"]),
+                task_id=task_id, cancel_event=cancel_event, monitor=True, finalize=finalize,
+                cancel=cancel_snapshot, use_cancel_receipt=True,
+                known=(current_order_snapshot, last_avg), zero=lambda row: row["zero_confirmed"],
+            )
+            latest_status = await _apply_snapshot(dict(snapshot, filled=qty, average=avg))
             if finalize:
                 current_order_id = None
                 current_order_snapshot = 0.0
@@ -571,6 +574,10 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
                 else:
                     await _reconcile_current_order(finalize=True)
 
+            if cancel_event and cancel_event.is_set():
+                break
+            if timeout_seconds > 0 and loop.time() - start_ts >= timeout_seconds:
+                break
             if should_place:
                 qty_adj = to_float(adjust_quantity(remaining_qty, step_size), 0.0)
                 if qty_adj <= 0:

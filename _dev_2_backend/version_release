@@ -1,3 +1,42 @@
+[0.1.2]
+# Changelog (English)
+
+0.1.2 - Release Date : 2026-12-21
+
+Frontend version : 0003
+Backend version : 0003
+
+## Added
+- Added a hint to each button for switching between Tactical Tasks and Strategic Plans in the trading panel. The hint for each direction disappears after you first click its button. The client and the website demo track the hints separately.
+
+## Changed
+- Installing updates and deleting downloaded updates now use native confirmation dialogs. Before installation, the dialog explains how the update affects the client or server. Before deletion, it lists the downloaded components and their locations.
+
+## Fixed
+- Fixed an issue where chase and market orders stopped prematurely on several exchanges when an order could not be found temporarily due to network fluctuations. The system pauses replacement and top-up orders while it verifies the original order within a time limit. If the result remains unknown, it stops placing further orders and keeps any available order ID and confirmed fills.
+- Fixed some prediction market tasks failing prematurely when filled quantities or average fill prices arrived late. The task checks the original order for up to 30 seconds. If fill data is still missing, it keeps confirmed fills and stops further trading.
+- Fixed Gate futures orders reporting an unknown order outcome when the margin mode was missing or invalid. The task now reports a configuration error before submitting the order.
+
+# 更新日志 中文
+
+0.1.2 - 发布日期 : 2026-12-21
+
+前端版本 : 0003
+后端版本 : 0003
+
+## 新增
+- 交易面板的战术任务和策略计划页面各新增一个切换提示。两个方向分别记录，首次点击某个方向的切换按钮后，该方向的提示会隐藏。客户端和官网体验页各自记录。
+
+## 变更
+- 安装更新和删除已下载的更新均使用原生确认弹窗。安装前会说明更新对客户端或服务器的影响，删除前会列出本次下载的组件及所在目录。
+
+## 修复
+- 修复多家交易所的追单和市价单在网络波动下可能暂时查不到订单而提前停止的问题。系统会在限定时间内核实原订单，并暂停重新挂单或补量。若仍无法确认，会停止后续下单，保留已取得的订单编号和已确认的成交。
+- 修复预测市场部分任务因成交数量或均价延迟返回而提前失败的问题。任务最多继续核对原订单 30 秒，仍缺少成交数据时会保留已确认的成交并停止后续交易。
+- 修复 Gate 合约下单时保证金模式缺失或无效却提示下单结果未知的问题。任务会在提交订单前提示配置错误。
+
+
+
 [0.1.1]
 # Changelog (English)
 

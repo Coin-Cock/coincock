@@ -11,6 +11,7 @@ import random
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, getcontext
 import order_driver
+from exchanges.order_recovery import wait_for_confirmations
 from market_feed import feed
 from exchanges.core.symbol_input import build_exchange_symbol_input
 from exchanges.utils import get_exchange_adapter, dlog, format_log_time_utc
@@ -695,6 +696,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         twap_log(task_id, log_message('strategies_twap.run_15', f"{target_total_amount}", f"{order_mode}"))
 
         while True:
+            await wait_for_confirmations(cancel_event)
             if await twap_check_unexecutable_remainder(force=True):
                 break
             if terminal_end_reason:

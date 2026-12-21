@@ -1,6 +1,7 @@
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from exchanges.core import extract_execution_identity
+from exchanges.fill_confirmation import explicit_zero_fill, market_order_status
 
 
 def _bitget_orders_to_float(value, default=0.0):
@@ -85,6 +86,17 @@ def _bitget_orders_status_payload(order, mapped_status, avg_price, filled_qty):
 
 
 class BitgetOrdersMixin:
+    async def fetch_order_for_confirmation(self, order_id, symbol):
+        client = await self._ensure_client()
+        return await client.fetch_order(str(order_id), symbol, params={"include_execution_identity": False})
+
+    async def get_order_status_for_confirmation(self, symbol, order_id):
+        order = await self.fetch_order_for_confirmation(order_id, symbol)
+        filled_qty, avg_price = _bitget_orders_fill_snapshot(order)
+        result = _bitget_orders_status_payload(order, market_order_status(order), avg_price, filled_qty)
+        result["fill_quantity_confirmed"] = filled_qty > 0 or explicit_zero_fill(order)
+        return result
+
     async def cancel_order(self, symbol, order_id):
         if not self.client:
             await self.init_client()

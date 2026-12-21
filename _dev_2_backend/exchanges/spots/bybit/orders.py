@@ -11,13 +11,13 @@ class SpotBybitOrdersMixin:
             trades = []
         return extract_execution_identity({"fills": trades})
 
-    async def get_order_status(self, symbol, order_id):
+    async def get_order_status(self, symbol, order_id, *, include_execution_identity=True):
         if not self.client:
             await self.init_client()
         order = await self.fetch_order(order_id, symbol)
         filled_qty, avg_price = _extract_order_fill_snapshot(order)
         execution_identity = extract_execution_identity(order)
-        if filled_qty > 0 and not execution_identity:
+        if include_execution_identity and filled_qty > 0 and not execution_identity:
             execution_identity = await self._fetch_bybit_spot_order_execution_identity(symbol, order_id)
         return {
             "status": market_order_status(order),
@@ -26,3 +26,6 @@ class SpotBybitOrdersMixin:
             "fill_quantity_confirmed": filled_qty > 0 or explicit_zero_fill(order),
             "execution_identity": execution_identity,
         }
+
+    async def get_order_status_for_confirmation(self, symbol, order_id):
+        return await self.get_order_status(symbol, order_id, include_execution_identity=False)

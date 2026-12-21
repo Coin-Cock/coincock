@@ -28,6 +28,7 @@ import { useTradingCardFilterExclusionRulePreference } from '@/composables/user/
 import { useTradingCardFilterHoverPreference } from '@/composables/user/useTradingCardFilterHoverPreference'
 import { useTradingCardLayoutSettings } from '@/composables/user/useTradingCardLayoutSettings'
 import { POSITION_STATS_CREATE_ALERT_SUBSCRIPTION_EVENT } from '@/constants/account/positionStatsBinding'
+import { isWebsiteDemo } from '@/websiteDemo/mode'
 
 const { addToast } = useToast()
 const { configuringTask: configuringHotkeyTask } = useHotkeys()
@@ -163,6 +164,21 @@ const {
   handleOpenSettings,
   handleCloseSettings,
 } = useSlotConfiguration(selectedAccount)
+
+const switchHintStorageKey = (view) =>
+  `${isWebsiteDemo ? 'website_demo_' : ''}trade_switch_hint_acknowledged_${view.toLowerCase()}`
+
+const switchHintAcknowledged = ref({
+  STRATEGY: localStorage.getItem(switchHintStorageKey('STRATEGY')) === '1',
+  PLAN: localStorage.getItem(switchHintStorageKey('PLAN')) === '1',
+})
+
+const handleViewSwitch = (fromView, toView) => {
+  currentView.value = toView
+  if (switchHintAcknowledged.value[fromView]) return
+  switchHintAcknowledged.value[fromView] = true
+  localStorage.setItem(switchHintStorageKey(fromView), '1')
+}
 
 const slotWillDispatch = computed(() => {
   const planId = currentSlotContext.value?.planId
@@ -445,8 +461,9 @@ onUnmounted(() => {
               :copiedAlert="activeAlertData"
               :copiedTask="activeTaskCopyData"
               :copiedPlan="activePlanCopyData"
-              @switch-to-plan="currentView = 'PLAN'"
-              @switch-to-strategy="currentView = 'STRATEGY'"
+              :show-switch-hint="!switchHintAcknowledged[currentView]"
+              @switch-to-plan="handleViewSwitch('STRATEGY', 'PLAN')"
+              @switch-to-strategy="handleViewSwitch('PLAN', 'STRATEGY')"
               @task-submit-committed="consumeBaseAmountOneTimeForTactical"
               @plan-config-committed="consumeBaseAmountOneTimeForPlan"
               @start-plan="handleStartPlan"

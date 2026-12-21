@@ -7,7 +7,9 @@ import asyncio
 from exchanges.core import build_order_execution_result, extract_execution_identity
 from exchanges.quantity import driver_to_coin_quantity
 from exchanges.utils import dlog
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, resolve_terminal_fill, unknown_order
+from contextlib import ExitStack
+from exchanges.order_recovery import complete, hold_submissions, report
+from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, unknown_order
 from exchanges.order_outcome import submit_order_once
 
 
@@ -43,10 +45,11 @@ async def execute_market_order(
     if order_id is None or not str(order_id).strip():
         raise unknown_order()
     try:
-        return await _confirm_market_order(
-            adapter, symbol, order_id, market_info, cancel_event, task_id,
-            extract_fill_snapshot, order_update,
-        )
+        with ExitStack() as holds:
+            return await _confirm_market_order(
+                adapter, symbol, order_id, market_info, cancel_event, task_id,
+                extract_fill_snapshot, order_update, holds,
+            )
     except FillEvidenceError:
         raise
     except (Exception, asyncio.CancelledError) as exc:
@@ -55,15 +58,17 @@ async def execute_market_order(
 
 async def _confirm_market_order(
     adapter, symbol, order_id, market_info, cancel_event, task_id,
-    extract_fill_snapshot, order_update,
+    extract_fill_snapshot, order_update, holds,
 ):
     filled = 0.0
     average = 0.0
     identity = ""
     settling = False
-    rechecked_unknown = False
+    attempts = 0
+    held = False
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + MARKET_CONFIRMATION_SECONDS
+    start = loop.time()
+    deadline = start + MARKET_CONFIRMATION_SECONDS
 
     async def request(operation, *args):
         now = loop.time()
@@ -83,6 +88,7 @@ async def _confirm_market_order(
 
     publish("PENDING")
     while True:
+        attempts += 1
         now = loop.time()
         if not settling and (now >= deadline or (cancel_event and cancel_event.is_set())):
             settling = True
@@ -94,8 +100,10 @@ async def _confirm_market_order(
 
         payloads = []
         try:
-            fetch = getattr(adapter, "fetch_order", None) or adapter.client.fetch_order
-            payloads.append(await request(fetch, order_id, symbol))
+            fetch = getattr(adapter, "fetch_order_for_confirmation", None) or getattr(adapter, "fetch_order", None) or adapter.client.fetch_order
+            row = await request(fetch, order_id, symbol)
+            if isinstance(row, dict) and str(row.get("id") or row.get("orderId") or order_id) == str(order_id):
+                payloads.append(row)
         except Exception as exc:
             dlog(task_id, log_message('order_market_execution.execute_market_order_02', f"{exc}"))
 
@@ -113,7 +121,10 @@ async def _confirm_market_order(
         stop_pending = not settling and cancel_event and cancel_event.is_set()
         if needs_recheck and (not stop_pending or status in {"FILLED", "CANCELLED", "FAILED"}):
             try:
-                payloads.append(await request(adapter.get_order_status, symbol, order_id))
+                fetch_status = getattr(adapter, "get_order_status_for_confirmation", None) or adapter.get_order_status
+                row = await request(fetch_status, symbol, order_id)
+                if isinstance(row, dict) and str(row.get("id") or row.get("orderId") or order_id) == str(order_id):
+                    payloads.append(row)
             except Exception as exc:
                 dlog(task_id, log_message('order_market_execution.execute_market_order_01', f"{exc}"))
 
@@ -142,20 +153,20 @@ async def _confirm_market_order(
 
         if filled > 0 and not identity:
             identity = "taker"
-        if status in {"FILLED", "CANCELLED", "FAILED"}:
-            if terminal_filled < filled:
-                raise unknown_order(order_id, filled, average, quantity_in_coin=True)
-            resolve_terminal_fill(order_id, status, filled, average, zero_confirmed=zero_confirmed, quantity_in_coin=True)
+        if terminal_filled >= filled and complete(status, filled, average, zero_confirmed):
+            if held:
+                report(task_id, order_id, "resolved", status, filled, attempts, loop.time() - start)
             publish(status)
             return build_order_execution_result(filled, average, execution_identity=identity)
-        publish(status)
+        if not held and status != "PENDING":
+            holds.enter_context(hold_submissions())
+            held = True
+            report(task_id, order_id, "waiting", status, filled, attempts, loop.time() - start)
+        publish(status if status == "PENDING" else "UNKNOWN")
         now = loop.time()
-        if settling:
-            if now >= deadline:
-                raise unknown_order(order_id, filled, average, quantity_in_coin=True)
-        elif now >= deadline or (cancel_event and cancel_event.is_set()):
-            continue
-        elif status == "UNKNOWN" and rechecked_unknown:
+        if settling and now >= deadline:
+            report(task_id, order_id, "expired", status, filled, attempts, now - start)
             raise unknown_order(order_id, filled, average, quantity_in_coin=True)
-        rechecked_unknown = status == "UNKNOWN"
+        if not settling and (now >= deadline or (cancel_event and cancel_event.is_set())):
+            continue
         await asyncio.sleep(min(MARKET_POLL_SECONDS, deadline - now))

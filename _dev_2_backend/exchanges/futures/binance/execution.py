@@ -1,6 +1,7 @@
 
 from exchanges.core.fill_progress import ChaseFillProgress
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence, resolve_terminal_fill, unknown_order
+from exchanges.order_recovery import confirm_order
+from exchanges.fill_confirmation import FillEvidenceError, unknown_order
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from exchanges.order_errors import is_post_only_rejection
@@ -175,25 +176,11 @@ class BinanceExecutionMixin:
                 order_id = response.get("orderId")
                 if not order_id:
                     raise unknown_order()
-                filled, avg_price, _ = _order_fill_snapshot(response)
-
-                final_order, new_qty = response, filled
-                status = market_order_status(response)
-                for _ in range(2):
-                    if status in {"FILLED", "CANCELLED", "FAILED"} and new_qty >= filled and (
-                        (filled > 0 and avg_price > 0)
-                        or (status != "FILLED" and explicit_zero_fill(final_order))
-                    ):
-                        break
-                    await asyncio.sleep(1.0)
-                    final_order = await client.futures_get_order(symbol=symbol, orderId=order_id)
-                    new_qty, new_price, _ = _order_fill_snapshot(final_order)
-                    filled, avg_price = merge_fill_evidence(filled, avg_price, new_qty, new_price)
-                    status = market_order_status(final_order)
-
-                if new_qty < filled:
-                    raise unknown_order(order_id, filled, avg_price)
-                resolve_terminal_fill(order_id, status, filled, avg_price, zero_confirmed=explicit_zero_fill(final_order))
+                _, filled, avg_price = await confirm_order(
+                    order_id, lambda: client.futures_get_order(symbol=symbol, orderId=order_id),
+                    lambda row: _order_fill_snapshot(row)[:2], initial=response, task_id=task_id, cancel_event=cancel_event,
+                    cancel=lambda: client.futures_cancel_order(symbol=symbol, orderId=order_id), use_cancel_receipt=True,
+                )
                 execution_identity = await _fetch_order_execution_identity(order_id) if filled > 0 else ""
                 self.set_last_execution_report(execution_identity=execution_identity or ("taker" if filled > 0 else ""))
                 return filled, avg_price
@@ -263,66 +250,40 @@ class BinanceExecutionMixin:
                 if not order_id:
                     return None
 
-                latest_status = None
-                latest_snapshot = None
-
-                async def _apply_snapshot(check):
-                    nonlocal current_order_snapshot, total_filled, remaining_qty, latest_status, latest_snapshot
-                    latest_snapshot = check
-                    latest_status = check.get("status")
-                    executed_now, price_val, value_now = _order_fill_snapshot(check)
-                    delta = executed_now - current_order_snapshot
-                    if delta > 0:
-                        execution_fills.append(
-                            {
-                                "qty": delta,
-                                "avg_price": price_val,
-                                "execution_identity": extract_execution_identity(check) or "maker",
-                            }
-                        )
-                        total_filled += delta
-                        remaining_qty -= delta
-                        if abs(remaining_qty) <= position_floor:
-                            remaining_qty = 0.0
-                        current_order_snapshot = executed_now
-                        dlog(task_id, log_message(
-                            'exchanges_futures_binance_execution.apply_snapshot_01',
-                            f"{_fmt_qty(delta)}",
-                            f"{_fmt_qty(remaining_qty)}",
-                        ))
-
-                    fill_progress.update(total_filled, current_order_id, executed_now, price_val, value_now)
+                priced_qty, value = fill_progress.orders.get(order_id, (0, 0))
+                known_price = value / priced_qty if priced_qty and priced_qty == current_order_snapshot else 0
                 try:
-                    check_before = await client.futures_get_order(symbol=symbol, orderId=order_id)
-                    await _apply_snapshot(check_before)
+                    fetched, filled_now, price_val = await confirm_order(
+                        order_id, lambda: client.futures_get_order(symbol=symbol, orderId=order_id),
+                        lambda row: _order_fill_snapshot(row)[:2], task_id=task_id, cancel_event=cancel_event,
+                        cancel=lambda: client.futures_cancel_order(symbol=symbol, orderId=order_id),
+                        monitor=True, finalize=finalize, known=(current_order_snapshot, known_price), use_cancel_receipt=True,
+                    )
                 except FillEvidenceError:
+                    current_order_id = None
                     raise
-                except Exception as exc:
-                    if not finalize:
-                        raise
-                    dlog(task_id, log_message('exchanges_futures_binance_execution.reconcile_current_order_01', f"{exc}"))
+                latest_status = fetched.get("status")
+                delta = filled_now - current_order_snapshot
+                if delta > 0:
+                    execution_fills.append(
+                        {
+                            "qty": delta,
+                            "avg_price": price_val,
+                            "execution_identity": extract_execution_identity(fetched) or "maker",
+                        }
+                    )
+                    total_filled += delta
+                    remaining_qty -= delta
+                    if abs(remaining_qty) <= position_floor:
+                        remaining_qty = 0.0
+                    current_order_snapshot = filled_now
+                    dlog(task_id, log_message(
+                        'exchanges_futures_binance_execution.apply_snapshot_01',
+                        f"{_fmt_qty(delta)}",
+                        f"{_fmt_qty(remaining_qty)}",
+                    ))
 
-                if finalize:
-                    try:
-                        await client.futures_cancel_order(symbol=symbol, orderId=order_id)
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
-                    try:
-                        check_after = await client.futures_get_order(symbol=symbol, orderId=order_id)
-                        await _apply_snapshot(check_after)
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
-                terminal_status = market_order_status(latest_snapshot)
-                if finalize or terminal_status in {"FILLED", "CANCELLED", "FAILED"}:
-                    if latest_snapshot is None:
-                        raise unknown_order(order_id)
-                    executed_now, price_val, _ = _order_fill_snapshot(latest_snapshot)
-                    fill_progress.confirm_terminal_order(order_id, terminal_status, current_order_snapshot, executed_now, price_val,
-                                          zero_confirmed=explicit_zero_fill(latest_snapshot))
+                fill_progress.update(total_filled, current_order_id, filled_now, price_val)
                 if finalize:
                     current_order_id = None
                     current_order_snapshot = 0.0
@@ -372,13 +333,12 @@ class BinanceExecutionMixin:
                             if last_placed_price and abs(price_adj - last_placed_price) < 1e-10:
                                 should_place = False
                             else:
-                                try:
-                                    await _reconcile_current_order(finalize=True)
-                                except FillEvidenceError:
-                                    raise
-                                except Exception:
-                                    pass
+                                await _reconcile_current_order(finalize=True)
 
+                        if cancel_event and cancel_event.is_set():
+                            break
+                        if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                            break
                         if should_place:
                             qty_adj = adjust_quantity(remaining_qty, step_size)
                             if qty_adj > 0:

@@ -1,6 +1,7 @@
 
 from exchanges.core.fill_progress import ChaseFillProgress
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence, resolve_terminal_fill, unknown_order
+from exchanges.order_recovery import confirm_order
+from exchanges.fill_confirmation import FillEvidenceError, market_order_status, unknown_order
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from exchanges.order_errors import is_post_only_rejection
@@ -127,52 +128,19 @@ class BybitExecutionMixin:
                 if not order_id:
                     raise unknown_order()
 
-                fetched = order
-                filled, avg_price = _extract_bybit_fill_snapshot(order)
-                new_qty = filled
-                for _ in range(3):
-                    await asyncio.sleep(1.5)
-                    try:
-                        fetch_params = {"category": "linear"}
-                        fetched = await client.fetch_order(order_id, symbol, params=fetch_params)
-                        new_qty, new_price = _extract_bybit_fill_snapshot(fetched)
-                        filled, avg_price = merge_fill_evidence(filled, avg_price, new_qty, new_price)
-                    except Exception:
-                        pass
+                async def supplement_trades(row, qty, price):
+                    target = qty or (final_qty if market_order_status(row) == "FILLED" else 0)
+                    if not target:
+                        return None
+                    trades = await client.fetch_my_trades(symbol, params={"orderId": order_id, "category": "linear"})
+                    amount = sum(float(trade["amount"]) for trade in trades)
+                    if amount > 0 and isclose(amount, target, rel_tol=1e-9):
+                        return target, sum(float(t["amount"]) * float(t["price"]) for t in trades) / amount
 
-                    status = market_order_status(fetched)
-                    if avg_price <= 0 and (status == "FILLED" or new_qty > 0):
-                        try:
-                            dlog(task_id, log_message('exchanges_futures_bybit_execution.execute_order_15'))
-                            trades = await client.fetch_my_trades(
-                                symbol,
-                                params={"orderId": order_id, "category": "linear"},
-                            )
-                            if trades:
-                                filled_sum = 0.0
-                                value_sum = 0.0
-                                for trade in trades:
-                                    trade_amt = float(trade.get("amount", 0))
-                                    trade_price = float(trade.get("price", 0))
-                                    filled_sum += trade_amt
-                                    value_sum += trade_amt * trade_price
-                                confirmed_target = new_qty or (final_qty if status == "FILLED" else 0)
-                                if confirmed_target > 0 and isclose(filled_sum, confirmed_target, rel_tol=1e-9):
-                                    new_qty = confirmed_target
-                                    filled = confirmed_target
-                                    avg_price = value_sum / filled_sum
-                        except Exception:
-                            pass
-
-                    if new_qty >= filled and ((status == "FILLED" and filled > 0 and avg_price > 0) or (
-                        status in {"CANCELLED", "FAILED"} and (avg_price > 0 or explicit_zero_fill(fetched))
-                    )):
-                        break
-
-                if new_qty < filled:
-                    raise unknown_order(order_id, filled, avg_price)
-                resolve_terminal_fill(
-                    order_id, market_order_status(fetched), filled, avg_price, zero_confirmed=explicit_zero_fill(fetched),
+                _, filled, avg_price = await confirm_order(
+                    order_id, lambda: client.fetch_order(order_id, symbol, params={"category": "linear"}),
+                    _extract_bybit_fill_snapshot, initial=order, task_id=task_id, cancel_event=cancel_event,
+                    cancel=lambda: client.cancel_order(order_id, symbol, params={"category": "linear"}), enrich=supplement_trades,
                 )
                 if filled > 0:
                     self.set_last_execution_report(
@@ -227,65 +195,38 @@ class BybitExecutionMixin:
                 if not order_id:
                     return None
 
-                fetch_params = {"category": "linear"}
-                latest_status = None
-                latest_snapshot = None
-
-                async def _apply_snapshot(fetched):
-                    nonlocal current_order_snapshot, total_filled, remaining_qty, latest_status, latest_snapshot
-                    latest_snapshot = fetched
-                    latest_status = fetched.get("status")
-                    filled_now, price_val = _extract_bybit_fill_snapshot(fetched)
-                    delta = filled_now - current_order_snapshot
-                    if delta > 0:
-                        execution_fills.append(
-                            {
-                                "qty": delta,
-                                "avg_price": price_val,
-                                "execution_identity": extract_execution_identity(fetched) or "maker",
-                            }
-                        )
-                        total_filled += delta
-                        remaining_qty = adjust_quantity(max(remaining_qty - delta, 0.0), step_size)
-                        current_order_snapshot = filled_now
-                        dlog(task_id, log_message(
-                            'exchanges_futures_bybit_execution.apply_snapshot_01',
-                            f"{_fmt_qty(delta)}",
-                            f"{_fmt_qty(remaining_qty)}",
-                        ))
-
-                    fill_progress.update(total_filled, current_order_id, filled_now, price_val)
+                priced_qty, value = fill_progress.orders.get(order_id, (0, 0))
+                known_price = value / priced_qty if priced_qty and priced_qty == current_order_snapshot else 0
                 try:
-                    fetched_before = await client.fetch_order(order_id, symbol, params=fetch_params)
-                    await _apply_snapshot(fetched_before)
+                    fetched, filled_now, price_val = await confirm_order(
+                        order_id, lambda: client.fetch_order(order_id, symbol, params={"category": "linear"}),
+                        _extract_bybit_fill_snapshot, task_id=task_id, cancel_event=cancel_event,
+                        cancel=lambda: client.cancel_order(order_id, symbol, params={"category": "linear"}),
+                        monitor=True, finalize=finalize, known=(current_order_snapshot, known_price),
+                    )
                 except FillEvidenceError:
+                    current_order_id = None
                     raise
-                except Exception as exc:
-                    if not finalize:
-                        raise
-                    dlog(task_id, log_message('exchanges_futures_bybit_execution.reconcile_current_order_01', f"{exc}"))
+                latest_status = fetched.get("status")
+                delta = filled_now - current_order_snapshot
+                if delta > 0:
+                    execution_fills.append(
+                        {
+                            "qty": delta,
+                            "avg_price": price_val,
+                            "execution_identity": extract_execution_identity(fetched) or "maker",
+                        }
+                    )
+                    total_filled += delta
+                    remaining_qty = adjust_quantity(max(remaining_qty - delta, 0.0), step_size)
+                    current_order_snapshot = filled_now
+                    dlog(task_id, log_message(
+                        'exchanges_futures_bybit_execution.apply_snapshot_01',
+                        f"{_fmt_qty(delta)}",
+                        f"{_fmt_qty(remaining_qty)}",
+                    ))
 
-                if finalize:
-                    try:
-                        await client.cancel_order(order_id, symbol, params={"category": "linear"})
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
-                    try:
-                        fetched_after = await client.fetch_order(order_id, symbol, params=fetch_params)
-                        await _apply_snapshot(fetched_after)
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
-                terminal_status = market_order_status(latest_snapshot)
-                if finalize or terminal_status in {"FILLED", "CANCELLED", "FAILED"}:
-                    if latest_snapshot is None:
-                        raise unknown_order(order_id)
-                    executed_now, price_val = _extract_bybit_fill_snapshot(latest_snapshot)
-                    fill_progress.confirm_terminal_order(order_id, terminal_status, current_order_snapshot, executed_now, price_val,
-                                          zero_confirmed=explicit_zero_fill(latest_snapshot))
+                fill_progress.update(total_filled, current_order_id, filled_now, price_val)
                 if finalize:
                     current_order_id = None
                     current_order_snapshot = 0.0
@@ -336,13 +277,12 @@ class BybitExecutionMixin:
                             if last_placed_price and abs(price_adj - last_placed_price) < 1e-10:
                                 should_place = False
                             else:
-                                try:
-                                    await _reconcile_current_order(finalize=True)
-                                except FillEvidenceError:
-                                    raise
-                                except Exception:
-                                    pass
+                                await _reconcile_current_order(finalize=True)
 
+                        if cancel_event and cancel_event.is_set():
+                            break
+                        if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                            break
                         if should_place:
                             qty_adj = adjust_quantity(remaining_qty, step_size)
                             if qty_adj > 0:

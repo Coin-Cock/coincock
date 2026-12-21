@@ -2,6 +2,8 @@
 from main_app.frontend_i18n import frontend_i18n as fi18n
 import asyncio
 import importlib
+from uuid import uuid4
+from exchanges.order_recovery import submit_with_lookup
 import json
 import re
 import warnings
@@ -1096,7 +1098,17 @@ class GateIONativeClient(GateIOMarginModeMixin, GateIOChaseClientMixin, GateIOAc
         side_lower = str(side or "").strip().lower()
         type_lower = str(type or "").strip().lower()
         gate_api = self._ensure_models()
-        client_text = self._normalize_client_text(params.get("text"))
+        client_id = None if params.get("text") else "t-" + uuid4().hex[:24]
+        client_text = client_id or self._normalize_client_text(params.get("text"))
+
+        async def lookup():
+            if self.market_type == "spot":
+                raw = await self._call(self._ensure_spot_api().get_order, client_id, native)
+            else:
+                raw = await self._call(self._ensure_futures_api().get_futures_order, self._settle(), client_id)
+            row = _obj_to_dict(raw)
+            if row.get("text") == client_id and row.get("id"):
+                return raw
 
         if self.market_type == "spot":
             order = gate_api.Order(
@@ -1109,7 +1121,10 @@ class GateIONativeClient(GateIOMarginModeMixin, GateIOChaseClientMixin, GateIOAc
                 time_in_force=self._resolve_spot_tif(type_lower, params),
                 text=client_text,
             )
-            response = await self._call(self._ensure_spot_api().create_order, order)
+            response = await submit_with_lookup(
+                lambda: self._call(self._ensure_spot_api().create_order, order),
+                lookup, client_id, missing=lambda row: not row or not _obj_to_dict(row).get("id"),
+            )
             info = _obj_to_dict(response)
             return self._map_spot_order(info, symbol=symbol)
 
@@ -1184,7 +1199,10 @@ class GateIONativeClient(GateIOMarginModeMixin, GateIOChaseClientMixin, GateIOAc
             pos_margin_mode=margin_mode,
             text=client_text,
         )
-        response = await self._call(self._ensure_futures_api().create_futures_order, self._settle(), order)
+        response = await submit_with_lookup(
+            lambda: self._call(self._ensure_futures_api().create_futures_order, self._settle(), order),
+            lookup, client_id, missing=lambda row: not row or not _obj_to_dict(row).get("id"),
+        )
         info = _obj_to_dict(response)
         return self._map_futures_order(info, symbol=symbol)
 
@@ -1291,11 +1309,11 @@ class GateIONativeClient(GateIOMarginModeMixin, GateIOChaseClientMixin, GateIOAc
                 self._native_symbol(symbol),
             )
             order = self._map_spot_order(row, symbol=symbol)
-            return await self._attach_order_execution_identity(order, symbol, order_id)
+            return await self._attach_order_execution_identity(order, symbol, order_id) if params.get("include_execution_identity", True) else order
         if params.get("trailing"):
             return await self._fetch_trailing_order(order_id, symbol)
         if params.get("trigger"):
             return await self._fetch_trigger_order(order_id, symbol)
         row = await self._call_read_with_retry(self._ensure_futures_api().get_futures_order, self._settle(), str(order_id))
         order = self._map_futures_order(row, symbol=symbol)
-        return await self._attach_order_execution_identity(order, symbol, order_id)
+        return await self._attach_order_execution_identity(order, symbol, order_id) if params.get("include_execution_identity", True) else order

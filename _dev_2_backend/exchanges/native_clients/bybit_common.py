@@ -1,6 +1,8 @@
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
 import importlib
+from uuid import uuid4
+from exchanges.order_recovery import submit_with_lookup
 
 from .bybit_account_assets import BybitAccountAssetsMixin
 from .base import BaseNativeClient, build_unified_symbol, clean_decimal_str, split_symbol, to_float
@@ -696,7 +698,21 @@ class BybitClientBase(BybitAccountAssetsMixin, BaseNativeClient):
                 payload[key] = value
 
         await self._prepare_order_payload(payload, symbol, side)
-        response = await self._call(session.place_order, **payload)
+        client_id = None
+        if not payload.get("orderLinkId"):
+            client_id = payload["orderLinkId"] = uuid4().hex
+
+        async def lookup():
+            for query in (session.get_open_orders, session.get_order_history):
+                data = await self._call(query, category=payload["category"], symbol=payload["symbol"], orderLinkId=client_id)
+                for row in (data.get("result") or {}).get("list") or []:
+                    if row.get("orderLinkId") == client_id and row.get("orderId"):
+                        return {"result": row}
+
+        response = await submit_with_lookup(
+            lambda: self._call(session.place_order, **payload), lookup, client_id,
+            missing=lambda row: not row or (not row.get("retCode") and not row.get("result")),
+        )
         result = response.get("result") or {}
         order_id = result.get("orderId") or result.get("stopOrderId")
         return {

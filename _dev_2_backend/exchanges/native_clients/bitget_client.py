@@ -2,6 +2,8 @@
 from main_app.frontend_i18n import frontend_i18n as fi18n
 import asyncio
 import importlib
+from uuid import uuid4
+from exchanges.order_recovery import submit_with_lookup
 import json
 import sys
 import types
@@ -938,6 +940,30 @@ class BitgetNativeClient(BitgetAccountAssetsMixin, BaseNativeClient):
         }
         return mapping.get(str(raw_value or "").strip().lower(), str(raw_value or "").strip() or "fill_price")
 
+    async def _submit_standard_order(self, api, payload):
+        client_id = None
+        if not payload.get("clientOid"):
+            client_id = payload["clientOid"] = uuid4().hex
+
+        async def lookup():
+            if self.market_type == "spot":
+                result = await self._call(
+                    self._ensure_raw_client()._request_with_params, "GET",
+                    "/api/v2/spot/trade/orderInfo", {"clientOid": client_id},
+                )
+            else:
+                result = await self._call(api.detail, {
+                    "symbol": payload["symbol"], "productType": self._product_type(), "clientOid": client_id,
+                })
+            row = self._extract_row(result)
+            if row and row.get("clientOid") == client_id and row.get("orderId"):
+                return {**result, "data": row}
+
+        return await submit_with_lookup(
+            lambda: self._call(api.placeOrder, payload), lookup, client_id,
+            missing=lambda row: not row or (row.get("code") == "00000" and not row.get("data")),
+        )
+
     async def create_order(self, symbol, type, side, amount, price=None, params=None):
         params = dict(params or {})
         order_api = self._ensure_order_api()
@@ -965,7 +991,7 @@ class BitgetNativeClient(BitgetAccountAssetsMixin, BaseNativeClient):
             for key, value in params.items():
                 if value is not None:
                     payload[key] = value
-            response = await self._call(order_api.placeOrder, payload)
+            response = await self._submit_standard_order(order_api, payload)
             row = response.get("data") or {}
             return {"id": str(row.get("orderId") or row.get("id") or ""), "info": response}
 
@@ -1055,7 +1081,7 @@ class BitgetNativeClient(BitgetAccountAssetsMixin, BaseNativeClient):
                 continue
             if value is not None:
                 payload[key] = value
-        response = await self._call(order_api.placeOrder, payload)
+        response = await self._submit_standard_order(order_api, payload)
         row = response.get("data") or {}
         return {"id": str(row.get("orderId") or row.get("id") or ""), "info": response}
 
@@ -1133,6 +1159,7 @@ class BitgetNativeClient(BitgetAccountAssetsMixin, BaseNativeClient):
         return order
 
     async def fetch_order(self, order_id, symbol, params=None):
+        include_execution_identity = (params or {}).get("include_execution_identity", True)
         native = self._native_symbol(symbol)
         if self.market_type == "spot":
             raw_client = self._ensure_raw_client()
@@ -1146,7 +1173,9 @@ class BitgetNativeClient(BitgetAccountAssetsMixin, BaseNativeClient):
                 row = self._extract_row(response)
                 if row:
                     order = self._map_spot_order(row, symbol=symbol)
-                    return await self._attach_order_execution_identity(order, symbol, order_id)
+                    if include_execution_identity:
+                        return await self._attach_order_execution_identity(order, symbol, order_id)
+                    return order
             except Exception:
                 pass
 
@@ -1167,7 +1196,9 @@ class BitgetNativeClient(BitgetAccountAssetsMixin, BaseNativeClient):
                 for row in rows:
                     if str((row or {}).get("orderId") or (row or {}).get("id") or "") == str(order_id):
                         order = self._map_spot_order(row, symbol=symbol)
-                        return await self._attach_order_execution_identity(order, symbol, order_id)
+                        if include_execution_identity:
+                            return await self._attach_order_execution_identity(order, symbol, order_id)
+                        return order
             except Exception:
                 pass
 
@@ -1177,7 +1208,9 @@ class BitgetNativeClient(BitgetAccountAssetsMixin, BaseNativeClient):
             {"symbol": native, "productType": self._product_type(), "orderId": str(order_id)},
         )
         order = self._map_swap_order(response.get("data") or {}, symbol=symbol)
-        return await self._attach_order_execution_identity(order, symbol, order_id)
+        if include_execution_identity:
+            return await self._attach_order_execution_identity(order, symbol, order_id)
+        return order
 
     async def fetch_open_orders(self, symbol=None, params=None):
         await self.load_markets()

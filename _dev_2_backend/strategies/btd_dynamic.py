@@ -2,11 +2,11 @@
 from main_app.log_text import log_message
 from exchanges.order_errors import is_post_only_rejection
 
-import asyncio
+from exchanges.order_recovery import confirm_order
 from decimal import Decimal
 
 from exchanges.fill_units import payload_filled_coin, payload_fill_avg_price
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, fill_is_missing, merge_fill_evidence, unknown_order
+from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, unknown_order
 from exchanges.order_outcome import submit_order_once
 from exchanges.utils import adjust_price, dlog
 from main_app.frontend_i18n import frontend_i18n as fi18n, frontend_i18n_keys, frontend_i18n_error_text
@@ -103,41 +103,32 @@ class BTDDynamicOrder:
             self.adapter, self.filled, self.stats.get("target_qty", 0), market_info=self.info,
         )
 
-    async def snapshot(self):
+    async def fetch_snapshot(self):
         row = await self.adapter.fetch_order(self.oid, self.symbol)
-        status = str(row.get('status', '')).lower()
-        reported_quantity = payload_filled_coin(row, market_info=self.info)
-        quantity = reported_quantity
-        average = payload_fill_avg_price(row)
+        return {
+            "status": str(row.get("status") or "").lower(),
+            "filled_coin": payload_filled_coin(row, market_info=self.info),
+            "average": payload_fill_avg_price(row),
+            "zero_confirmed": explicit_zero_fill(row),
+        }
+
+    async def snapshot(self, *, finalize=False):
         ledger = self.orders[str(self.oid)]
-        quantity, average = merge_fill_evidence(
-            ledger['filled'], ledger['value'] / ledger['filled'] if ledger['filled'] else 0,
-            quantity, average,
-        )
-        if status in TERMINAL and (
-            reported_quantity < quantity
-            or (fill_is_missing(quantity, average) and (status == "closed" or quantity > 0 or not explicit_zero_fill(row)))
-        ):
-            try:
-                checked = await self.adapter.fetch_order(self.oid, self.symbol)
-            except Exception:
-                checked = {}
-            checked = checked if isinstance(checked, dict) else {}
-            if str(checked.get("status") or "").lower() in TERMINAL:
-                reported_quantity = max(reported_quantity, payload_filled_coin(checked, market_info=self.info))
-            quantity, average = merge_fill_evidence(quantity, average,
-                payload_filled_coin(checked, market_info=self.info), payload_fill_avg_price(checked))
-            if reported_quantity < quantity or (fill_is_missing(quantity, average) and (
-                status == "closed" or quantity > 0 or not (
-                    str(checked.get("status") or "").lower() in TERMINAL - {"closed"} and explicit_zero_fill(checked)
-                )
-            )):
-                self.orders[str(self.oid)].update(filled=Decimal(str(quantity)), value=Decimal(str(quantity * average)))
-                self.sync()
-                self.fill_error = unknown_order(self.oid, quantity, average, quantity_in_coin=True)
-                self.oid = None
-                raise self.fill_error
-        return {**row, 'filled_coin': quantity, 'average': average}
+        filled = ledger["filled"]
+        try:
+            row, qty, average = await confirm_order(
+                self.oid, self.fetch_snapshot, lambda data: (float(data["filled_coin"]), data["average"]),
+                task_id=self.log_tag, cancel_event=self.cancel_event, monitor=True, finalize=finalize,
+                cancel=self.cancel_request, zero=lambda data: data["zero_confirmed"], quantity_in_coin=True,
+                known=(float(filled), float(ledger["value"] / filled) if filled else 0),
+            )
+        except FillEvidenceError as exc:
+            ledger.update(filled=Decimal(str(exc.quantity)), value=Decimal(str(exc.quantity * exc.average)))
+            self.sync()
+            self.fill_error = exc
+            self.oid = None
+            raise
+        return {**row, "filled_coin": qty, "average": average}
 
     def record(self, row, *, order_id=None):
         status = str(row.get("status", "unknown")).lower()
@@ -177,36 +168,9 @@ class BTDDynamicOrder:
             raise self.fill_error
         if not self.oid:
             return
-        # Cancellation can race with fills; release the original order identity only after confirmed terminal reconciliation.
-        last_error = None
-        for attempt in range(3):
-            status = "unknown"
-            try:
-                status = self.record(await self.snapshot())
-            except FillEvidenceError:
-                raise
-            except Exception as exc:
-                last_error = exc
-            try:
-                if status not in TERMINAL:
-                    try:
-                        await self.cancel_request()
-                    except Exception as exc:
-                        last_error = exc
-                    status = self.record(await self.snapshot())
-                if status in TERMINAL:
-                    self.oid = None
-                    self.sync()
-                    return
-            except FillEvidenceError:
-                raise
-            except Exception as exc:
-                last_error = exc
-            if attempt < 2:
-                await asyncio.sleep(1)
-        ledger = self.orders[str(self.oid)]
-        filled = ledger["filled"]
-        raise unknown_order(self.oid, filled, ledger["value"] / filled if filled else 0, quantity_in_coin=True) from last_error
+        self.record(await self.snapshot(finalize=True))
+        self.oid = None
+        self.sync()
 
     async def passive_price(self, price):
         book = await self.adapter.fetch_order_book(self.symbol, limit=5)

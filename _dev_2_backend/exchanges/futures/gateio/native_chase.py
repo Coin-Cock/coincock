@@ -4,6 +4,7 @@ from main_app.log_text import log_message
 import asyncio
 import time
 import uuid
+from exchanges.order_recovery import retry_read, complete
 from decimal import Decimal
 
 from exchanges.quantity import coin_to_driver_quantity, driver_to_coin_quantity
@@ -91,27 +92,54 @@ class GateIONativeChaseMixin:
         order = await self.client.fetch_native_chase(algo_id)
         return gate_chase_snapshot(order, market_info, self)
 
-    async def cancel_native_chase_order(self, symbol, algo_id, child_order_id=None, task_id="SYS"):
-        current = await self.get_native_chase_order_status(symbol, algo_id)
-        if current["status"] == "RUNNING":
-            await self.client.stop_native_chase(algo_id)
-        # 父订单停止后，继续核对交易所实际子订单，避免停止响应与撤单完成之间的间隙。
-        for _ in range(10):
+    async def _read_chase(self, symbol, algo_id, task_id, *, terminal_only=False,
+                          child_order_id=None, known=(0, 0), stop=None):
+        qty, price = known
+
+        async def read():
+            nonlocal qty, price, child_order_id
             current = await self.get_native_chase_order_status(symbol, algo_id)
-            child = current["child_order_id"] or child_order_id
-            child_done = True
-            if child:
-                order = await self.client.fetch_order(child, symbol)
-                child_status = market_order_status(order)
-                child_done = child_status in {"FILLED", "CANCELLED", "FAILED"} and (
-                    current["filled_qty"] > 0
-                    or (child_status != "FILLED" and explicit_zero_fill(order))
-                )
-            if current["status"] in {"FILLED", "CANCELLED", "FAILED"} and child_done:
-                dlog(task_id, log_message('exchanges_futures_gateio_native_chase.cancel_native_chase_order_01', f"{algo_id}"))
+            if str(current.get("order_id", algo_id)) != str(algo_id):
+                return None
+            child_order_id = current.get("child_order_id") or child_order_id
+            if current["filled_qty"] < qty:
+                return None
+            if current["filled_qty"] > qty or current["avg_price"]:
+                price = current["avg_price"]
+            qty = current["filled_qty"]
+            current["avg_price"] = price
+            if current["status"] == "RUNNING" and not terminal_only:
                 return current
-            await asyncio.sleep(0.3)
-        raise unknown_order(algo_id)
+            if not complete(current["status"], qty, price, True):
+                return None
+            if child_order_id and current["status"] != "FILLED":
+                child = await self.client.fetch_order(child_order_id, symbol)
+                if isinstance(child, dict) and child.get("id") and str(child["id"]) != str(child_order_id):
+                    return None
+                status = market_order_status(child)
+                if status not in {"FILLED", "CANCELLED", "FAILED"} or (
+                    not qty and (status == "FILLED" or not explicit_zero_fill(child))
+                ):
+                    return None
+            return current
+
+        result = await retry_read(read, bool, stop=stop, task_id=task_id, order_id=algo_id)
+        if result is None:
+            if terminal_only:
+                raise unknown_order(algo_id, qty, price, quantity_in_coin=True)
+            return {"status": "UNKNOWN", "filled_qty": qty, "avg_price": price, "child_order_id": child_order_id}
+        return result
+
+    async def cancel_native_chase_order(self, symbol, algo_id, child_order_id=None, task_id="SYS", known=(0, 0)):
+        try:
+            await asyncio.wait_for(self.client.stop_native_chase(algo_id), 5)
+        except FillEvidenceError:
+            raise
+        except Exception:
+            pass
+        return await self._read_chase(
+            symbol, algo_id, task_id, terminal_only=True, child_order_id=child_order_id, known=known,
+        )
 
     async def execute_native_chase_order(
         self, symbol, side, qty, action="OPEN", native_chase_type="distance",
@@ -138,10 +166,13 @@ class GateIONativeChaseMixin:
         known_qty = known_avg = 0.0
         try:
             while True:
-                try:
-                    snapshot = await self.get_native_chase_order_status(symbol, algo_id)
-                except Exception:
+                current = await self._read_chase(
+                    symbol, algo_id, task_id, known=(known_qty, known_avg), stop=cancel_event,
+                    child_order_id=(snapshot or {}).get("child_order_id"),
+                )
+                if not current:
                     break
+                snapshot = current
                 if snapshot["filled_qty"] >= known_qty:
                     if snapshot["filled_qty"] > known_qty or snapshot["avg_price"] > 0:
                         known_avg = snapshot["avg_price"]
@@ -150,14 +181,6 @@ class GateIONativeChaseMixin:
                     status_cb(snapshot["status"], snapshot)
                 terminal = snapshot["status"] in {"FILLED", "CANCELLED", "FAILED"}
                 if terminal:
-                    # 已完全成交的父单包含订单总量、累计成交量和成交均价。
-                    if snapshot["status"] != "FILLED" and snapshot["child_order_id"]:
-                        child = await self.client.fetch_order(snapshot["child_order_id"], symbol)
-                        child_status = market_order_status(child)
-                        if child_status not in {"FILLED", "CANCELLED", "FAILED"} or (
-                            snapshot["filled_qty"] <= 0 and (child_status == "FILLED" or not explicit_zero_fill(child))
-                        ):
-                            raise unknown_order(algo_id, snapshot["filled_qty"], snapshot["avg_price"])
                     break
                 if snapshot["status"] == "UNKNOWN" or (cancel_event and cancel_event.is_set()) or (
                     timeout > 0 and time.monotonic() - started >= timeout
@@ -169,6 +192,7 @@ class GateIONativeChaseMixin:
                 try:
                     snapshot = await asyncio.shield(self.cancel_native_chase_order(
                         symbol, algo_id, child_order_id=(snapshot or {}).get("child_order_id"), task_id=task_id,
+                        known=(known_qty, known_avg),
                     ))
                 except FillEvidenceError:
                     raise

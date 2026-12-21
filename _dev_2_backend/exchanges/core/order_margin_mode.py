@@ -7,9 +7,13 @@ from main_app.frontend_i18n import frontend_i18n as fi18n
 order_margin_mode = ContextVar("order_margin_mode", default=None)
 
 
+class InvalidOrderMarginMode(ValueError):
+    """The local order parameters cannot be dispatched without a valid margin mode."""
+
+
 def require_margin_mode(value):
     if value not in {"cross", "isolated"}:
-        raise ValueError(fi18n("ui.app.text.margin_mode_invalid"))
+        raise InvalidOrderMarginMode(fi18n("ui.app.text.margin_mode_invalid"))
     return value
 
 

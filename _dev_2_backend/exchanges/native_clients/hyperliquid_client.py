@@ -3,6 +3,8 @@ from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
 import asyncio
 import importlib
+from uuid import uuid4
+from exchanges.order_recovery import submit_with_lookup
 import threading
 import time
 from decimal import Decimal, ROUND_HALF_UP
@@ -1335,15 +1337,25 @@ class HyperliquidNativeClient(HyperliquidNativeTrailingMixin, HyperliquidAccount
         else:
             order_type = {"limit": {"tif": time_in_force}}
 
-        response = await self._call(
-            exchange.order,
-            self._native_symbol(symbol),
-            is_buy,
-            size,
-            limit_px,
-            order_type,
-            reduce_only,
+        client_id = "0x" + uuid4().hex
+        cloid = importlib.import_module("hyperliquid.utils.types").Cloid.from_str(client_id)
+
+        async def lookup():
+            info = await self._ensure_info_async()
+            user = self._derive_user_address()
+            result = await self._call(info.query_order_by_cloid, user, cloid)
+            if isinstance(result.get("order"), dict):
+                order = self._parse_order(result["order"], symbol=market["symbol"])
+                if order.get("clientOrderId") == client_id and order.get("id"):
+                    return order
+
+        response = await submit_with_lookup(
+            lambda: self._call(exchange.order, self._native_symbol(symbol), is_buy, size, limit_px,
+                               order_type, reduce_only, cloid),
+            lookup, client_id, missing=lambda row: not row,
         )
+        if response.get("clientOrderId") == client_id:
+            return response
         return self._parse_create_or_edit_response(
             response,
             market["symbol"],

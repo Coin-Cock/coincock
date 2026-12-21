@@ -1,5 +1,7 @@
 from exchanges.order_errors import is_post_only_rejection
 import importlib
+from uuid import uuid4
+from exchanges.order_recovery import submit_with_lookup
 import math
 import re
 import socket
@@ -766,7 +768,26 @@ class OKXNativeClient(OKXAccountAssetsMixin, BaseNativeClient):
         for key, value in params.items():
             if value is not None:
                 payload[key] = value
-        response = await self._call(trade_api.place_order, **payload)
+        client_id = None
+        if not payload.get("clOrdId"):
+            client_id = payload["clOrdId"] = uuid4().hex
+
+        async def lookup():
+            result = await self._call(trade_api.get_order, inst_id, "", client_id)
+            for row in result.get("data") or []:
+                if row.get("clOrdId") == client_id and row.get("ordId"):
+                    return {**result, "data": [row]}
+
+        response = await submit_with_lookup(
+            lambda: self._call(trade_api.place_order, **payload), lookup, client_id,
+            missing=lambda result: not result or (
+                str(result.get("code")) == "0"
+                and (not result.get("data") or (
+                    str(result["data"][0].get("sCode") or "0") == "0"
+                    and not result["data"][0].get("ordId")
+                ))
+            ),
+        )
         from strategies.order_submission import record_order_response
         record_order_response(response)
         if isinstance(response, dict):

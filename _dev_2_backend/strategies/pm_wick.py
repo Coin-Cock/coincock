@@ -12,6 +12,7 @@ from typing import Any, Dict, Optional
 from exchanges.utils import dlog
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from methods.method_cancel_confirmation import confirm_order_cancel
+from exchanges.order_recovery import retry_read
 from strategies.pm_fill_accounting import PMOrderFillLedger, confirm_pm_fill_price
 from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, unknown_order
 from exchanges.order_outcome import submit_order_once
@@ -590,7 +591,13 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
         if not state["oid"]:
             return ""
         terminal_statuses = PM_ORDER_DONE_STATUSES | PM_ORDER_CANCELLED_STATUSES | PM_ORDER_FAILED_STATUSES
-        detail = await _fetch_order_detail(task, ctx, state["oid"], log_tag)
+        async def read_detail():
+            return await _fetch_order_detail(task, ctx, state["oid"], log_tag)
+
+        detail = await retry_read(
+            read_detail, lambda row: _extract_order_status(row) not in {"", "UNKNOWN"},
+            stop=cancel_event, seconds=2 if finalize else None, task_id=log_tag, order_id=state["oid"],
+        ) or {}
         status = _extract_order_status(detail) if detail else ""
         if (finalize or not status) and status not in terminal_statuses:
             confirmed = await confirm_order_cancel(
@@ -602,7 +609,13 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
                 detail = confirmed
                 status = _extract_order_status(detail)
             else:
-                raise unknown_order(state["oid"], state["order_fill"].quantity)
+                detail = await retry_read(
+                    read_detail, lambda row: _extract_order_status(row) in terminal_statuses,
+                    stop=cancel_event, task_id=log_tag, order_id=state["oid"],
+                )
+                if not detail:
+                    raise unknown_order(state["oid"], state["order_fill"].quantity)
+                status = _extract_order_status(detail)
         if detail:
             await apply_order_detail(detail)
         if status in terminal_statuses:

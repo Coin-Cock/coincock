@@ -1,6 +1,7 @@
 """Reconcile cumulative fills for one prediction-market order; limit prices cannot replace actual average fill prices."""
 
 from decimal import Decimal
+from exchanges.order_recovery import retry_read
 from exchanges.fill_confirmation import FillEvidenceError, positive_fill_value
 
 
@@ -15,18 +16,19 @@ def merge_pm_fill(quantity, average, checked_quantity, checked_average):
 
 
 async def require_pm_fill(order_id, quantity, average, fetch, extract, *, expects_fill=True):
-    """Reconcile missing evidence once immediately; zero-fill cancellation does not require an average price."""
+    """Keep the cumulative quantity and its corresponding average together during recovery."""
     if quantity <= 0 and not expects_fill:
         return quantity, 0.0
     if quantity > 0 and positive_fill_value(average):
         return quantity, average
-    try:
-        detail = await fetch()
-    except Exception:
-        detail = None
-    if isinstance(detail, dict):
+
+    def ready(detail):
+        nonlocal quantity, average
         checked_qty, checked_avg = extract(detail)
         quantity, average = merge_pm_fill(quantity, average, checked_qty, checked_avg)
+        return quantity > 0 and average > 0
+
+    await retry_read(fetch, ready, order_id=order_id)
     if quantity <= 0 or not positive_fill_value(average):
         raise FillEvidenceError(order_id, quantity, average)
     return quantity, average
@@ -72,13 +74,13 @@ class PMOrderFillLedger:
 
 
 async def confirm_pm_fill_price(fetch, apply, ready):
-    """Reconcile missing terminal fill evidence once immediately, without waiting or repeated polling."""
     if ready():
         return True
-    try:
+
+    async def check():
         detail = await fetch()
-    except Exception:
-        detail = None
-    if detail:
-        await apply(detail)
-    return ready()
+        if detail:
+            await apply(detail)
+        return ready()
+
+    return bool(await retry_read(check, bool))

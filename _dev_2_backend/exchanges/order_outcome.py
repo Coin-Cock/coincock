@@ -5,6 +5,7 @@ from functools import wraps
 import re
 
 from exchanges.fill_confirmation import FillEvidenceError, OrderOutcomeUnknown, order_outcome_scope, unknown_order
+from exchanges.core.order_margin_mode import InvalidOrderMarginMode
 from main_app.frontend_i18n import frontend_i18n_error_text, frontend_i18n_keys
 
 IN_FLIGHT_ORDER_SUBMISSIONS = set()
@@ -88,6 +89,8 @@ def _has_server_error_status(error):
 
 
 def is_confirmed_rejection(error):
+    if isinstance(error, InvalidOrderMarginMode):
+        return True
     errors = []
     while error is not None and not any(error is previous for previous in errors):
         errors.append(error)
@@ -127,6 +130,8 @@ def check_order_outcome():
 
 
 async def submit_order_once(operation, *args, **kwargs):
+    from exchanges.order_recovery import wait_for_confirmations
+    await wait_for_confirmations()
     check_order_outcome()
     finished = asyncio.get_running_loop().create_future()
     IN_FLIGHT_ORDER_SUBMISSIONS.add(finished)
