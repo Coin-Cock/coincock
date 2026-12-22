@@ -1,4 +1,16 @@
 {
+  "trading_panel_select_defaults": {
+    "title": "Trading Panel Dropdown Defaults",
+    "empty": "This type has no dropdown defaults to configure.",
+    "timeframe": "Timeframe",
+    "price_reference": "Price Reference",
+    "okx": "OKX",
+    "gate": "Gate",
+    "execution_method": "Execution Method",
+    "plan_type": "Plan Type",
+    "prerequisite": "Prerequisite Condition",
+    "volatility_direction": "Volatility Direction"
+  },
   "notification_center": {
     "title": "Notification Center",
     "loading": "Loading official notifications...",
@@ -34,6 +46,10 @@
     "copy_failed": "Could not copy the email"
   },
   "software_update": {
+    "android": "Android",
+    "mobile_download": "Download {platform} v{version}",
+    "mobile_android_install": "Confirm the update in the Android installer after verification",
+    "mobile_android_permission": "Allow CoinCock to install apps, then return and try again.",
     "latest_version": "Latest Version",
     "pending_version": "Ready to Install",
     "download_button": "Download Update",
@@ -69,6 +85,8 @@
     "install_backend": "A backend update restarts your server and cancels all running processes, just like a standard restart. Install it when you have no remaining processes.",
     "install_frontend": "A frontend update installs the downloaded client and restarts it. Server processes keep running.",
     "install_combined": "A combined update restarts your server and cancels all running processes, just like a standard restart. Install it when you have no remaining processes.\nThe client also installs and restarts automatically while the server update continues independently.",
+    "install_apple_web_frontend": "Your VPS will install the new iPhone and iPad web frontend. This app will reload when it finishes. Server processes keep running.",
+    "install_apple_web_combined": "Your VPS will restart the trading backend and then install the new iPhone and iPad web frontend. The restart cancels active processes. Install this update when no processes remain. This app will reload when the update finishes.",
     "install_metadata": "This update only replaces the version information.",
     "install_confirm": "Install this update?"
   },
@@ -100,6 +118,7 @@
     "release_version": "Release version: {version}",
     "host": "Server address",
     "host_tip": "HTTPS address\nIPv4, IPv6, and domain names are supported",
+    "web_host_tip": "This web app connects to the HTTPS domain and port you opened in Safari.",
     "port": "HTTPS port",
     "port_tip": "Caddy terminates TLS and proxies requests by default. Enter the HTTPS port that Caddy listens on.",
     "code": "Auth Code",
@@ -136,7 +155,7 @@
     "issue_code": "Get Auth Code",
     "issue_endpoint_unavailable": "The server's HTTPS pairing details are unavailable. Check the server configuration.",
     "issue_hint": "Get an Auth Code valid for 10 minutes.\n\nEnter it when signing in on a Coincock client to grant access.\nYou can revoke access for any client from this list.",
-    "issue_confirm": "Use the Auth Code before it expires.\n\nThe client that uses it will gain access to the current server endpoint [ {endpoint} ].\n\nValid for 10 minutes.",
+    "issue_confirm": "The device that uses this Auth Code will gain access to the current CoinCock server.\n\nThe code is valid for 10 minutes.",
     "pairing_code": "Click the Auth Code to copy it",
     "copied": "Copied to clipboard!",
     "copy_failed": "Could not copy. Select the Auth Code to copy it manually.",
@@ -174,7 +193,7 @@
     "enabled": "On",
     "enable_action": "Click to Enable",
     "disable_action": "Click to Disable",
-    "enable_hint": "Turn on two-step verification to improve acct security.\n\nOnce enabled, these actions require two-step verification:\n1. Get an Auth Code\n2. Revoke an authorized device\n3. Shut down\n4. Backend / Combined Update (includes a restart)\n5. Restart (Standard Restart or Force Restart)\n6. Delete a live exchange acct\n\nAfter this client verifies, it can skip entering another code for 3 minutes.",
+    "enable_hint": "Turn on two-step verification to improve acct security.\n\nOnce enabled, these actions require two-step verification:\n1. Get an Auth Code\n2. Revoke an authorized device\n3. Shut down\n4. Backend or combined updates and updates to the iPhone and iPad web frontend on the VPS\n5. Restart (Standard Restart or Force Restart)\n6. Delete a live exchange acct\n\nAfter this client verifies, it can skip entering another code for 3 minutes.",
     "setup_title": "Set Up Two-Step Verification",
     "approve_title": "Two-Step Verification",
     "disable_title": "Disable Two-Step Verification",
@@ -2127,6 +2146,7 @@
       "api_accounts_empty_row_delete_confirm": "Delete this empty row?",
       "api_accounts_save_button": "Save",
       "api_accounts_cancel_button": "Cancel",
+      "api_accounts_exchange_label": "Exchange",
       "api_accounts_account_id_label": "Acct ID",
       "api_accounts_edit_nickname_tooltip": "Edit Acct Nickname",
       "api_accounts_network_live": "Live Trading",
@@ -3120,6 +3140,7 @@
       "waiting_log_generated": "Waiting for log entries..."
     },
     "dialog": {
+      "clear_preview_logs": "Clear the current preview logs?",
       "warning_clear_logs_backend_file_storage_frontend_local_cache_operation_irreversible_sure_want_perform": "⚠️ This permanently clears all logs from server storage and the browser cache.\n\nContinue?",
       "clear_failed": "Couldn't clear logs: "
     }
@@ -3457,6 +3478,27 @@
     "audio_failed": "Alert audio is temporarily unavailable. The system will keep it queued and retry. Check site audio permissions and your connection.",
     "notification_blocked": "Allow desktop notifications in the browser's site permissions. Pending alerts retry automatically when you return to the page.",
     "notification_failed": "Couldn't send desktop notifications. The system will queue and retry them. Use HTTPS or a local test address and allow site notifications.",
+    "mobile_notification_blocked": "Allow notifications for Coincock in system settings. Pending alerts will retry when you return to the app.",
+    "mobile_notification_failed": "Couldn't send a system notification. Pending alerts will be kept and retried.",
+    "web_push_enable": "Enable Alert Push",
+    "web_push_reenable": "Re-enable Alert Push",
+    "web_push_reenable_hint": "Re-enable alert push on this device. If notifications are blocked, allow them in system settings first.",
+    "web_push_disable": "Disable Alert Push",
+    "web_push_enabled": "Alert push is enabled for this device.",
+    "web_push_disabled": "Alert push is disabled for this device.",
+    "web_push_failed": "Couldn't update alert push. Check system notification permissions and the server connection.",
+    "web_push_install": "To receive alerts on the lock screen, choose Add to Home Screen from Safari's Share menu. Open Coincock from the Home Screen and enable alerts.",
+    "web_push_title": "Coincock Alert",
+    "web_push_body": "A new alert fired. Open Coincock for details.",
+    "android_monitor_title": "Background Alert Monitoring",
+    "android_monitor_start": "Start Background Alert Monitoring",
+    "android_monitor_stop": "Stop Background Alert Monitoring",
+    "android_monitor_running": "Coincock is monitoring alerts in the background.",
+    "android_monitor_connecting": "Connecting to the server to receive alerts.",
+    "android_monitor_notifications": "Notification Settings",
+    "android_monitor_app_settings": "Autostart and Background Settings",
+    "android_monitor_failed": "Couldn't change background alert monitoring. Check your sign-in, notification permission, and server connection.",
+    "android_monitor_hint": "If your phone has autostart and background activity settings, allow both for Coincock. Reopen Coincock to restart monitoring after the service is stopped.",
     "storage_failed": "The browser couldn't store or coordinate alert records. Allow site storage and use a browser with current web features."
   },
   "task_list": {

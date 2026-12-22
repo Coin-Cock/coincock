@@ -1,6 +1,9 @@
 <script setup>
 import { tGlobal } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { isMobile } from '@/services/api/clientPlatform'
+import { requestMobileAlertPermission } from '@/components/strategies/alert/notifications/alertMobileDelivery'
+import { updateApplePushTaskPreference } from '@/components/strategies/alert/notifications/alertApplePush'
 import {
   ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT,
   resolveAlertTaskNotificationPrefs,
@@ -14,6 +17,7 @@ const props = defineProps({
 const taskId = computed(() => String(props.task?.task_id || '').trim())
 const enableAudio = ref(true)
 const enableNotify = ref(false)
+const updatingNotify = ref(false)
 
 const syncAlertDrawerToggleState = () => {
   const prefs = resolveAlertTaskNotificationPrefs(props.task)
@@ -67,16 +71,23 @@ const handleToggleAudio = (event) => {
 
 const handleToggleNotify = async (event) => {
   event?.stopPropagation?.()
-  if (!taskId.value) return
-
-  if (!enableNotify.value) {
-    const granted = await requestDesktopNotificationPermission()
-    if (!granted) return
-  }
+  const id = taskId.value
+  if (!id || updatingNotify.value) return
 
   const nextValue = !enableNotify.value
-  enableNotify.value = nextValue
-  setAlertTaskNotificationOverride(taskId.value, 'enableNotify', nextValue)
+  updatingNotify.value = true
+  try {
+    if (nextValue) {
+      const granted = await (isMobile ? requestMobileAlertPermission() : requestDesktopNotificationPermission())
+      if (!granted) return
+    }
+    await updateApplePushTaskPreference(id, nextValue)
+    setAlertTaskNotificationOverride(id, 'enableNotify', nextValue)
+  } catch {
+    window.alert(tGlobal('ui.alert_notifications.web_push_failed'))
+  } finally {
+    updatingNotify.value = false
+  }
 }
 
 const handleAlertTaskNotificationPrefsUpdated = (event) => {
@@ -132,6 +143,7 @@ onUnmounted(() => {
       :class="{ active: enableNotify }"
       :title="$t('strategy.strategy_alert.tooltip.system_pop_up_window')"
       :aria-pressed="enableNotify ? 'true' : 'false'"
+      :disabled="updatingNotify"
       @click="handleToggleNotify"
     >
       <svg

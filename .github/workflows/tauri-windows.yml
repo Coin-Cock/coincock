@@ -1,8 +1,14 @@
-name: 构建并发布桌面客户端
+name: 构建并发布客户端
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 移动端验证版本，格式为 vX.Y.Z
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -303,8 +309,115 @@ jobs:
           path: release-assets/
           if-no-files-found: error
 
+  build-mobile:
+    if: >-
+      github.repository == 'Coin-Cock/coincock' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (!github.event.deleted && startsWith(github.event.head_commit.message, 'v')))
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, apple-web]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检出触发构建的源码
+        shell: bash
+        env:
+          WORKFLOW_TOKEN: ${{ github.token }}
+        run: |
+          credential=$(printf 'x-access-token:%s' "$WORKFLOW_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$credential"
+          export FETCH_AUTH_HEADER="Authorization: Basic $credential"
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git --config-env=http.extraHeader=FETCH_AUTH_HEADER fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      - name: 准备移动端构建版本
+        shell: bash
+        working-directory: _dev_1_frontend
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          REQUESTED_TAG: ${{ inputs.version }}
+        run: |
+          title=${COMMIT_MESSAGE%%$'\n'*}
+          tag=${REQUESTED_TAG:-${title%% *}}
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          echo "MOBILE_VERSION=${tag#v}" >> "$GITHUB_ENV"
+          node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({version: process.argv[2]}), "utf8")' \
+            "$RUNNER_TEMP/mobile-version.json" "${tag#v}"
+          npm ci
+          mkdir -p "$GITHUB_WORKSPACE/release-assets"
+      - name: 构建并校验 Android 签名 APK
+        if: matrix.platform == 'android'
+        shell: bash
+        working-directory: _dev_1_frontend
+        env:
+          KEYSTORE_BASE64: ${{ secrets.COINCOCK_ANDROID_KEYSTORE_BASE64 }}
+          COINCOCK_ANDROID_STORE_PASSWORD: ${{ secrets.COINCOCK_ANDROID_STORE_PASSWORD }}
+          COINCOCK_ANDROID_KEY_PASSWORD: ${{ secrets.COINCOCK_ANDROID_STORE_PASSWORD }}
+          COINCOCK_ANDROID_KEY_ALIAS: coincock-release
+        run: |
+          : "${KEYSTORE_BASE64:?Android release signing secret is required}"
+          : "${COINCOCK_ANDROID_STORE_PASSWORD:?Android release signing password is required}"
+          umask 077
+          export COINCOCK_ANDROID_KEYSTORE="$RUNNER_TEMP/coincock-android-release.p12"
+          trap 'rm -f "$COINCOCK_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$COINCOCK_ANDROID_KEYSTORE"
+          unset KEYSTORE_BASE64
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          sdk_manager=$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)
+          test -x "$sdk_manager"
+          "$sdk_manager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          chmod +x src-tauri/gen/android/gradlew
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          cat > "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/coincock-central.gradle" <<'GRADLE'
+          def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = uri(centralMirror) }
+                  gradlePluginPortal()
+              }
+          }
+          gradle.beforeProject { project ->
+              project.buildscript.repositories.maven { url = uri(centralMirror) }
+              project.repositories.maven { url = uri(centralMirror) }
+          }
+          GRADLE
+          npm run android:apk -- --ci --target aarch64 armv7 x86_64 --config "$RUNNER_TEMP/mobile-version.json"
+          apk=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
+          grep -F "name='app.coincock.mobile'" <<< "$badging"
+          grep -F "versionName='$MOBILE_VERSION'" <<< "$badging"
+          grep -F "minSdkVersion:'29'" <<< "$badging"
+          cp "$apk" "$GITHUB_WORKSPACE/release-assets/coincock-frontend-android.apk"
+      - name: 构建 iPhone 与 iPad 共用的网页客户端
+        if: matrix.platform == 'apple-web'
+        shell: bash
+        working-directory: _dev_1_frontend
+        run: |
+          npm run apple:web:build
+          test -s dist/index.html
+          test -s dist/app.webmanifest
+          cp 'version_frontend (Only For Release)' dist/frontend-version.txt
+          mkdir -p dist/licenses
+          cp ../LICENSE dist/licenses/CoinCock-LICENSE.txt
+          cp ../_misc/licenses/* dist/licenses/
+          tar -czf "$GITHUB_WORKSPACE/release-assets/coincock-frontend-apple-web.tar.gz" -C dist .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coincock-${{ matrix.platform }}-${{ github.sha }}
+          path: release-assets/
+          if-no-files-found: error
+
   publish-release:
-    needs: [build, build-unix]
+    needs: [build, build-unix, build-mobile]
     if: needs.build.outputs.release_tag != ''
     runs-on: ubuntu-24.04
     permissions:
@@ -318,7 +431,7 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: 校验三个平台的产物并发布
+      - name: 校验桌面与移动安装包并发布
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -329,6 +442,8 @@ jobs:
             coincock-frontend-windows-x64.exe
             coincock-frontend-macos-arm64.dmg
             coincock-frontend-linux-x64.AppImage
+            coincock-frontend-android.apk
+            coincock-frontend-apple-web.tar.gz
             coincock-backend-ubuntu.tar.gz
             coincock-version-release.txt
             coincock-install-zh.sh

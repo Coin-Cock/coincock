@@ -5,6 +5,12 @@ import { ref, computed, inject, onMounted, onUnmounted, watch } from 'vue'
 import { PAGE_CONFIG_INHERIT_RESTORING_KEY } from '@/composables/user/usePageConfigRestoreContext'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
 import {
+  CUSTOM_SELECT_DEFAULT_CHANGED,
+  customSelectDefaultFlag,
+  readCustomSelectDefault,
+  saveCustomSelectDefault,
+} from '@/utils/customSelectDefault'
+import {
   flushAllDeferredStorageWrites,
   scheduleDeferredStorageRemoval,
   scheduleDeferredStorageWrite,
@@ -24,14 +30,13 @@ const isOpen = ref(false)
 const containerRef = ref(null)
 const defaultValue = ref('')
 const inheritingPageConfig = inject(PAGE_CONFIG_INHERIT_RESTORING_KEY, ref(false))
-const DEFAULT_ENABLED_STORAGE_SUFFIX = '__default_enabled'
 const LAST_SELECTION_STORAGE_SUFFIX = '__last_selection'
 
 const valuesMatch = (left, right) => String(left ?? '') === String(right ?? '')
 const findOption = (value) =>
   props.options.find((option) => valuesMatch(option.value, value)) || null
 const defaultEnabledStorageKey = computed(() =>
-  props.storageKey ? `${props.storageKey}${DEFAULT_ENABLED_STORAGE_SUFFIX}` : '',
+  props.storageKey ? customSelectDefaultFlag(props.storageKey) : '',
 )
 const lastSelectionStorageKey = computed(() =>
   props.storageKey ? `${props.storageKey}${LAST_SELECTION_STORAGE_SUFFIX}` : '',
@@ -111,8 +116,7 @@ const toggleDefault = (val, e) => {
   }
 
   defaultValue.value = val
-  writeStorageValue(props.storageKey, val)
-  writeStorageValue(defaultEnabledStorageKey.value, '1')
+  saveCustomSelectDefault(props.storageKey, val)
   if (!props.disabled) {
     emit('select', val)
     emit('update:modelValue', val)
@@ -127,8 +131,17 @@ const handleClickOutside = (e) => {
 
 const loadDefault = () => {
   if (!props.storageKey || typeof localStorage === 'undefined') return
-  const isDefaultEnabled = localStorage.getItem(defaultEnabledStorageKey.value) === '1'
-  defaultValue.value = isDefaultEnabled ? (localStorage.getItem(props.storageKey) ?? '') : ''
+  defaultValue.value = readCustomSelectDefault(props.storageKey) ?? ''
+}
+
+function syncDefault(event) {
+  if (event.detail.key !== props.storageKey) return
+  loadDefault()
+  const option = findOption(defaultValue.value)
+  if (!props.disabled && option && !valuesMatch(props.modelValue, option.value)) {
+    emit('select', option.value)
+    emit('update:modelValue', option.value)
+  }
 }
 
 watch(
@@ -175,6 +188,7 @@ watch(
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
+  window.addEventListener(CUSTOM_SELECT_DEFAULT_CHANGED, syncDefault)
   const normalizedModelValue = String(props.modelValue ?? '').trim()
   if (props.storageKey && !props.disabled && !normalizedModelValue) {
     const lastSelection = readStoredOptionValue(lastSelectionStorageKey.value)
@@ -193,6 +207,7 @@ onMounted(() => {
 onUnmounted(() => {
   flushAllDeferredStorageWrites()
   document.removeEventListener('click', handleClickOutside)
+  window.removeEventListener(CUSTOM_SELECT_DEFAULT_CHANGED, syncDefault)
 })
 
 defineExpose({
@@ -204,7 +219,7 @@ defineExpose({
   <div
     class="custom-dropdown-container"
     ref="containerRef"
-    :class="{ 'is-disabled': disabled, 'is-open': isOpen }"
+    :class="{ 'is-disabled': disabled, 'is-open': isOpen, 'has-option-default': storageKey }"
     :title="disabled && !allowDefaultWhenDisabled ? currentLabel : undefined"
   >
     <div
@@ -269,6 +284,7 @@ defineExpose({
             title=""
             placement="left"
             align="center"
+            trigger-class="custom-select-star-trigger"
             tooltip-class="compact-floating-tooltip small-floating-tooltip custom-select-default-tooltip"
           >
             <div

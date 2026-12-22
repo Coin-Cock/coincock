@@ -1,6 +1,17 @@
 /* 只负责桌面通知的生命周期，不缓存网页或接管网络请求。 */
 self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()))
 
+self.addEventListener('push', (event) => {
+  if (!event.data) return
+  const { title, body, event: alertId } = event.data.json()
+  if (typeof title !== 'string' || typeof body !== 'string' || typeof alertId !== 'string') return
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    tag: `alert-${alertId}`,
+    data: { url: new URL('../', self.registration.scope).href },
+  }))
+})
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   event.waitUntil((async () => {

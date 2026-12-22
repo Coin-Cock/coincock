@@ -1,4 +1,5 @@
 <script setup>
+import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
@@ -16,6 +17,8 @@ import PositionDataSettingsView from '@/components/user/settings/PositionDataSet
 import SubscriptionDataSettingsView from '@/components/user/settings/SubscriptionDataSettingsView.vue'
 import MarketRuleDataSettingsView from '@/components/user/settings/MarketRuleDataSettingsView.vue'
 import TradingPanelPreferencesSettingsView from '@/components/user/settings/TradingPanelPreferencesSettingsView.vue'
+import TradingPanelSelectDefaultsView from '@/components/user/settings/TradingPanelSelectDefaultsView.vue'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
 import {
   DEFAULT_SETTINGS_SECTION_ID,
   SETTINGS_SECTION_ID_BINANCE_USDC_PAIRS,
@@ -33,7 +36,14 @@ import {
   SETTINGS_STORAGE_KEY,
 } from '@/constants/user/settingsSections'
 
+const { compact } = useMobileLayout()
+const defaultsSection = {
+  id: 'trading-panel-select-defaults',
+  titleKey: 'ui.trading_panel_select_defaults.title',
+}
+
 const sanitizeSectionId = (rawSectionId) => {
+  if (compact.value && rawSectionId === defaultsSection.id) return rawSectionId
   if (SETTINGS_SECTION_IDS.includes(rawSectionId)) return rawSectionId
   return DEFAULT_SETTINGS_SECTION_ID
 }
@@ -54,7 +64,10 @@ const activeSectionId = ref(readActiveSectionId())
 const sectionRevision = ref(0)
 const discardDrafts = () => { sectionRevision.value += 1 }
 
-const sectionEntries = computed(() => SETTINGS_SECTION_ITEMS)
+const sectionEntries = computed(() => compact.value
+  ? SETTINGS_SECTION_ITEMS.flatMap(item => item.id === SETTINGS_SECTION_ID_PANEL_PREFERENCES
+    ? [item, defaultsSection] : [item])
+  : SETTINGS_SECTION_ITEMS)
 
 const activeSection = computed(
   () => sectionEntries.value.find((item) => item.id === activeSectionId.value) || sectionEntries.value[0],
@@ -67,6 +80,7 @@ const activeSectionComponent = computed(() => {
   if (activeSectionId.value === SETTINGS_SECTION_ID_SUBSCRIPTION_DATA) return SubscriptionDataSettingsView
   if (activeSectionId.value === SETTINGS_SECTION_ID_MARKET_RULE_DATA) return MarketRuleDataSettingsView
   if (activeSectionId.value === SETTINGS_SECTION_ID_PANEL_PREFERENCES) return TradingPanelPreferencesSettingsView
+  if (activeSectionId.value === defaultsSection.id) return TradingPanelSelectDefaultsView
   if (activeSectionId.value === SETTINGS_SECTION_ID_FEE_RATE) return FeeRateSettingsView
   if (activeSectionId.value === SETTINGS_SECTION_ID_BINANCE_USDC_PAIRS) return BinanceUsdcPairsSettingsView
   if (activeSectionId.value === SETTINGS_SECTION_ID_HYPERLIQUID_HIP3) return HyperliquidHip3SettingsView
@@ -81,6 +95,7 @@ const activeSectionProps = computed(() => {
     activeSectionId.value === SETTINGS_SECTION_ID_SUBSCRIPTION_DATA ||
     activeSectionId.value === SETTINGS_SECTION_ID_MARKET_RULE_DATA ||
     activeSectionId.value === SETTINGS_SECTION_ID_PANEL_PREFERENCES ||
+    activeSectionId.value === defaultsSection.id ||
     activeSectionId.value === SETTINGS_SECTION_ID_FEE_RATE ||
     activeSectionId.value === SETTINGS_SECTION_ID_BINANCE_USDC_PAIRS ||
     activeSectionId.value === SETTINGS_SECTION_ID_HYPERLIQUID_HIP3
@@ -94,7 +109,13 @@ const activeSectionProps = computed(() => {
 })
 
 watch(activeSectionId, (sectionId) => {
-  persistActiveSectionId(sectionId)
+  if (sectionId !== defaultsSection.id) persistActiveSectionId(sectionId)
+})
+
+watch(compact, (enabled) => {
+  if (!enabled && activeSectionId.value === defaultsSection.id) {
+    activeSectionId.value = SETTINGS_SECTION_ID_PANEL_PREFERENCES
+  }
 })
 
 const selectSection = (sectionId) => {
@@ -123,7 +144,7 @@ useHotkeyPageTarget('settings', selectSection)
 <template>
   <div class="main-layout layout-docked-aside settings-view">
     <div class="layout-docked-aside__shell">
-      <section class="trade-panel layout-docked-aside__aside layout-docked-menu">
+      <DockedPageMenu page="settings">
         <button
           v-for="section in sectionEntries"
           :key="section.id"
@@ -134,7 +155,7 @@ useHotkeyPageTarget('settings', selectSection)
         >
           <div class="layout-docked-menu__item-title">{{ $t(section.titleKey) }}</div>
         </button>
-      </section>
+      </DockedPageMenu>
 
       <div class="layout-docked-aside__main">
         <KeepAlive :key="sectionRevision">

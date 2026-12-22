@@ -2,6 +2,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { tGlobal } from '@/i18n'
 import { usePageConfigMemory } from '@/composables/user/usePageConfigMemory'
 import { scheduleDeferredStorageWrite } from '@/utils/deferredStorage'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
+import { readCustomSelectDefault } from '@/utils/customSelectDefault'
 
 export const STRENGTH_I18N = 'strategy.strategy_alert.relative_strength.'
 export const STRENGTH_DELAY_UNITS = {
@@ -30,7 +32,11 @@ export function useRelativeStrengthForm(props, emit, form) {
   const formulaB = ref('')
   const confirmedA = ref(false)
   const confirmedB = ref(false)
-  const comparisonMode = ref('CONTINUOUS')
+  const mobileLayout = useMobileLayout()
+  const starredMode = mobileLayout?.compact.value
+    ? readCustomSelectDefault('alert_relative_strength_comparison_mode_default')
+    : null
+  const comparisonMode = ref(starredMode === 'CUMULATIVE' ? 'CUMULATIVE' : 'CONTINUOUS')
   const requiredCount = ref('1')
   const strengthDirection = ref('OUTPERFORM')
   const showDirectionHint = ref(true)

@@ -1,4 +1,8 @@
 {
+  "alert_web_push.record_failed": "无法写入警报通知事件（{cause}）",
+  "alert_web_push.queue_failed": "无法处理警报推送队列（{cause}）",
+  "alert_web_push.key_failed": "无法读取警报推送签名密钥（{cause}）",
+  "alert_web_push.provider_rejected": "警报推送服务拒绝了此次投递（HTTP {status}）",
   "software_update.downloaded": "更新 {version} 已下载",
   "software_update.stopping": "正在按关机流程结束服务器业务",
   "software_update.draining_background": "正在等待后台工作结束",

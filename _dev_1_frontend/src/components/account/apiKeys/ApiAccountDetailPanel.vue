@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { tGlobal } from '@/i18n'
 import {
+  API_ACCOUNT_EXCHANGE_OPTIONS,
   API_ACCOUNT_NETWORK,
   buildApiAccountParameterRows,
 } from '@/components/account/apiKeys/apiAccountDefinitions'
@@ -26,6 +27,9 @@ const displayNickname = computed(
   () => String(props.account?.nickname || props.account?.name || props.account?.accountId || props.account?.id || '').trim() || '--',
 )
 const isDemo = computed(() => props.account?.network === API_ACCOUNT_NETWORK.DEMO)
+const exchangeName = computed(
+  () => API_ACCOUNT_EXCHANGE_OPTIONS.find((option) => option.id === props.account.exchangeId)?.name,
+)
 const parameterRows = computed(() => buildApiAccountParameterRows(props.account))
 
 watch(
@@ -175,6 +179,9 @@ const handleDelete = async () => {
     </div>
 
     <div class="api-account-detail__body">
+      <span class="api-account-detail__label">{{ $t('ui.app.text.api_accounts_exchange_label') }}</span>
+      <span class="api-account-detail__value">{{ exchangeName }}</span>
+
       <span class="api-account-detail__label">{{ $t('ui.app.text.api_accounts_account_id_label') }}</span>
       <span class="api-account-detail__value">{{ account.accountId || account.id }}</span>
 

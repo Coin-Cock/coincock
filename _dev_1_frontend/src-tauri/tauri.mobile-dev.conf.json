@@ -1,0 +1,14 @@
+{
+  "app": {
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "mobile-dev",
+          "windows": ["main"],
+          "remote": { "urls": ["http://127.0.0.1:27741"] },
+          "permissions": ["core:default"]
+        }
+      ]
+    }
+  }
+}

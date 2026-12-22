@@ -1,4 +1,5 @@
 <script setup>
+import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, ref, watch } from 'vue'
 import FundTransferAndRedeemView from '@/components/account/FundTransferAndRedeemView.vue'
@@ -70,7 +71,7 @@ watch(activeSectionId, (sectionId) => {
 <template>
   <div class="main-layout layout-docked-aside assets-overview-view">
     <div class="layout-docked-aside__shell">
-      <section class="trade-panel layout-docked-aside__aside layout-docked-menu">
+      <DockedPageMenu page="assets-overview">
         <button
           v-for="section in sectionEntries"
           :key="section.id"
@@ -81,7 +82,7 @@ watch(activeSectionId, (sectionId) => {
         >
           <div class="layout-docked-menu__item-title">{{ $t(section.titleKey) }}</div>
         </button>
-      </section>
+      </DockedPageMenu>
 
       <div class="layout-docked-aside__main">
         <KeepAlive>

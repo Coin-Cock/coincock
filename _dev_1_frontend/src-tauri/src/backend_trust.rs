@@ -16,6 +16,8 @@ pub struct Bundle {
     pub origin: String,
     pub ca: Option<String>,
     pub code: String,
+    #[serde(rename = "web_origin")]
+    _web_origin: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -99,7 +101,7 @@ pub async fn confirm(
     let parent = window.clone();
     window
         .run_on_main_thread(move || {
-            parent
+            let dialog = parent
                 .dialog()
                 .message(format!("{}\n\n{}", text.message, address))
                 .title(text.title)
@@ -107,11 +109,12 @@ pub async fn confirm(
                 .buttons(MessageDialogButtons::OkCancelCustom(
                     text.confirm,
                     text.cancel,
-                ))
-                .parent(&parent)
-                .show(move |confirmed| {
-                    let _ = reply.send(confirmed);
-                });
+                ));
+            #[cfg(desktop)]
+            let dialog = dialog.parent(&parent);
+            dialog.show(move |confirmed| {
+                let _ = reply.send(confirmed);
+            });
         })
         .map_err(|_| "BACKEND_TRUST_CANCELLED")?;
     match result.await {

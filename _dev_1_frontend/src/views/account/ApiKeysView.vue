@@ -1,4 +1,5 @@
 <script setup>
+import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SocialMediaAccountsView from '@/components/account/accountManagement/SocialMediaAccountsView.vue'
@@ -102,7 +103,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="main-layout layout-docked-aside api-keys-view">
     <div class="layout-docked-aside__shell">
-      <section class="trade-panel layout-docked-aside__aside layout-docked-menu">
+      <DockedPageMenu page="api-keys">
         <button
           v-for="section in sectionEntries"
           :key="section.id"
@@ -115,7 +116,7 @@ onBeforeUnmount(() => {
             {{ $t(section.titleKey) }}
           </div>
         </button>
-      </section>
+      </DockedPageMenu>
 
       <div class="layout-docked-aside__main">
         <p v-if="isWebsiteDemo" class="trade-panel">{{ $t('ui.website_demo.accounts') }}</p>

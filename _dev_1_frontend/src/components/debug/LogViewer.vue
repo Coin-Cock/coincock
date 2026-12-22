@@ -2,16 +2,20 @@
   <div
     v-show="isWindowVisible"
     class="log-viewer-container"
-    :class="{ 'log-viewer-container--lightweight': isLightweightMode }"
+    :class="{ 'log-viewer-container--lightweight': isLightweightMode, 'log-viewer-container--inline': props.inline }"
   >
     <!-- Header -->
     <div class="log-header">
       <div class="header-title">
-        <div class="log-source-selector">
+        <div class="log-source-selector" :class="{ 'is-open': inlineSourceMenuOpen }"
+          @focusout="props.inline && !$event.currentTarget.contains($event.relatedTarget) && (inlineSourceMenuOpen = false)"
+          @keydown.esc="inlineSourceMenuOpen = false">
           <button
             type="button"
             class="log-source-selector__trigger"
             :aria-label="$t('ui.log_viewer.text.log_source_select')"
+            :aria-expanded="props.inline ? inlineSourceMenuOpen : undefined"
+            @click="props.inline && (inlineSourceMenuOpen = !inlineSourceMenuOpen)"
           >
             <span class="log-source-selector__triangle" aria-hidden="true"></span>
             <span>{{ currentLogSourceTitle }}</span>
@@ -24,15 +28,16 @@
               class="log-source-selector__option"
               v-option-title
               :class="{ 'is-active': source.id === currentLogSourceId }"
-              @click="selectLogSource(source.id)"
+              @click="inlineSourceMenuOpen = false; selectLogSource(source.id)"
             >
               {{ $t(source.titleKey) }}
             </button>
           </div>
         </div>
-        <div class="log-action-group log-action-group-left">
+        <div v-if="!props.inline || currentLogSourceConfig.supportsFilters" class="log-action-group log-action-group-left">
           <!-- Toggle Meta Button -->
           <button
+            v-if="!props.inline"
             @click="showMeta = !showMeta"
             class="meta-toggle-btn"
             :class="{ active: showMeta }"
@@ -57,7 +62,7 @@
             </svg>
           </button>
           <template v-if="currentLogSourceConfig.supportsFilters">
-            <span class="log-header-bus-divider" aria-hidden="true"></span>
+            <span v-if="!props.inline" class="log-header-bus-divider" aria-hidden="true"></span>
             <button
               type="button"
               @click="showAuthLogs = !showAuthLogs"
@@ -84,6 +89,7 @@
               </svg>
             </button>
             <button
+              v-if="!props.inline"
               @click="showSettingsLogs = !showSettingsLogs"
               class="meta-toggle-btn settings-filter-btn"
               :class="{ active: showSettingsLogs }"
@@ -178,6 +184,7 @@
             </svg>
           </button>
           <button
+            v-if="!props.inline"
             @click="showSlotConfigLogs = !showSlotConfigLogs"
             class="meta-toggle-btn slot-filter-btn"
             :class="{ active: showSlotConfigLogs }"
@@ -260,9 +267,10 @@
             </svg>
           </button>
           </template>
-          <span class="log-header-bus-divider" aria-hidden="true"></span>
+          <span v-if="!props.inline" class="log-header-bus-divider" aria-hidden="true"></span>
           <!-- Hide Logs Button -->
           <button
+            v-if="!props.inline"
             @click="toggleHideLogs"
             class="meta-toggle-btn hide-btn"
             :class="{ active: hiddenCheckpointKey !== null }"
@@ -331,10 +339,11 @@
           </button>
           <!-- Clear Logs Button -->
           <button
-            v-if="!isWebsiteDemo && currentLogSourceConfig.clearEndpoint"
+            v-if="canClearLogs"
             @click="handleClearLogs"
             class="meta-toggle-btn clear-btn"
-            :title="$t('ui.log_viewer.tooltip.physically_delete_log_caches_front_end_back_end')"
+            :title="$t(clearLogsLabel)"
+            :aria-label="$t(clearLogsLabel)"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -355,9 +364,21 @@
               <line x1="14" y1="11" x2="14" y2="17"></line>
             </svg>
           </button>
+          <button
+            v-if="props.inline"
+            type="button"
+            class="meta-toggle-btn"
+            :aria-label="$t('ui.entity_log_window.tooltip.close')"
+            @click="closeViewer"
+          >
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
       </div>
-      <button @click="closeViewer" class="close-btn">
+      <button v-if="!props.inline" @click="closeViewer" class="close-btn">
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="16"
@@ -384,7 +405,7 @@
         class="log-line"
         :class="{ 'is-restart': log.isRestart }"
       >
-        <template v-if="showMeta">
+        <template v-if="showLogDetails">
           <span class="log-time">[{{ formatTime(log) }}]</span>
           <button
             type="button"
@@ -473,7 +494,7 @@
 <script setup>
 import { tGlobal } from '@/i18n'
 import { isWebsiteDemo } from '@/websiteDemo/mode'
-import { demoLogs } from '@/websiteDemo/logData'
+import { clearDemoLogs, demoLogs, wereDemoLogsCleared } from '@/websiteDemo/logData'
 import { useDemoLogLanguage } from '@/websiteDemo/language'
 import { publishTradeLogs } from './entityLogs/entityLogData'
 import {
@@ -592,6 +613,8 @@ const persistStoredLogSourceId = (sourceId) => {
 }
 
 const props = defineProps({
+  inline: Boolean,
+  inlineOpen: Boolean,
   connectionStatus: {
     type: String,
     default: 'connecting',
@@ -644,8 +667,10 @@ const props = defineProps({
 
 const emit = defineEmits(['close'])
 const visible = ref(true)
+const inlineSourceMenuOpen = ref(false)
+watch(() => props.inlineOpen, (open) => { if (!open) inlineSourceMenuOpen.value = false })
 const closeViewer = () => {
-  visible.value = false
+  if (!props.inline) visible.value = false
   emit('close')
 }
 const initialLogSourceId = isWebsiteDemo ? LOG_SOURCE_TRADE : readStoredLogSourceId()
@@ -686,7 +711,9 @@ const activeTransportEnabled = computed(() =>
         ? props.discordTransportEnabled
         : props.transportEnabled),
 )
-const isWindowVisible = computed(() => activeWindowEnabled.value && visible.value && !isSmallScreen.value)
+const isWindowVisible = computed(() => activeWindowEnabled.value && (
+  props.inline ? props.inlineOpen : visible.value && !isSmallScreen.value
+))
 const isLogSourceWindowEnabled = (sourceId) =>
   sourceId === LOG_SOURCE_TELEGRAM
     ? props.telegramWindowEnabled
@@ -733,6 +760,13 @@ const isFetchingLogs = ref(false)
 const currentSessionKey = ref('SESSION_LEGACY')
 const selectedTagFilter = ref(null)
 const hiddenCheckpointKey = ref(null)
+const showLogDetails = computed(() => props.inline || showMeta.value)
+const canClearLogs = computed(() =>
+  Boolean(currentLogSourceConfig.value.clearEndpoint) && (!isWebsiteDemo || props.inline),
+)
+const clearLogsLabel = isWebsiteDemo
+  ? 'ui.log_viewer.dialog.clear_preview_logs'
+  : 'ui.log_viewer.tooltip.physically_delete_log_caches_front_end_back_end'
 let logUidCounter = 0
 let pollingTimer = null
 let cacheSaveTimer = null
@@ -1124,7 +1158,7 @@ const formatLogLineForClipboard = (log) => {
   const timeText = formatTime(log)
   const tagText = String(log?.tag || '').trim()
   const msgText = formatLogMessage(log)
-  if (showMeta.value) {
+  if (showLogDetails.value) {
     return `[${timeText}] [${tagText}] ${msgText}`.trim()
   }
   if (log?.isRestart) {
@@ -1196,7 +1230,7 @@ const loadCachedLogs = async (sourceId) => {
   if (isWebsiteDemo) {
     hiddenCheckpointKey.value = null
     logs.value = demoLogs(sourceId, useDemoLogLanguage().logLanguage.value).map(prepareLogEntry)
-    hasReceivedLogs.value = logs.value.length > 0
+    hasReceivedLogs.value = wereDemoLogsCleared(sourceId) || logs.value.length > 0
     runtimeReady = true
     return
   }
@@ -1237,6 +1271,14 @@ if (isWebsiteDemo) {
 
 const handleClearLogs = async () => {
   const { id: sourceId, clearEndpoint } = currentLogSourceConfig.value
+  if (!canClearLogs.value) return
+  if (isWebsiteDemo) {
+    if (confirm(tGlobal(clearLogsLabel))) {
+      clearDemoLogs(sourceId)
+      await loadCachedLogs(sourceId)
+    }
+    return
+  }
   if (clearingSources.has(sourceId)) return
   if (
     !confirm(
@@ -1639,26 +1681,29 @@ const displayedLogs = computed(() => {
   if (sourceLogs.length === 0) return []
 
   const selectedTagFilterKey = selectedTagFilter.value
+  const filterSlotConfigLogs = !props.inline && !showSlotConfigLogs.value
+  const filterSettingsLogs = !props.inline && !showSettingsLogs.value
   const hasAnyFilterDisabled = currentLogSourceConfig.value.supportsFilters
     ? !showFeedLogs.value ||
       !showPositionLogs.value ||
       !showOrdersLogs.value ||
-      !showSlotConfigLogs.value ||
+      filterSlotConfigLogs ||
       !showHistoryLogs.value ||
       !showWickLogs.value ||
       !showTwapLogs.value ||
       !showAuthLogs.value ||
-      !showSettingsLogs.value
+      filterSettingsLogs
     : false
 
-  if (hiddenCheckpointKey.value === null && !selectedTagFilterKey && !hasAnyFilterDisabled) {
+  const checkpoint = props.inline ? null : hiddenCheckpointKey.value
+  if (checkpoint === null && !selectedTagFilterKey && !hasAnyFilterDisabled) {
     return sourceLogs
   }
 
   let startIndex = 0
-  if (hiddenCheckpointKey.value !== null) {
+  if (checkpoint !== null) {
     for (let index = sourceLogs.length - 1; index >= 0; index -= 1) {
-      if (sourceLogs[index]._hiddenCheckpointKey === hiddenCheckpointKey.value) {
+      if (sourceLogs[index]._hiddenCheckpointKey === checkpoint) {
         startIndex = index + 1
         break
       }
@@ -1673,12 +1718,12 @@ const displayedLogs = computed(() => {
       if (!showFeedLogs.value && log._isFeedTag) continue
       if (!showPositionLogs.value && log._isPositionTag) continue
       if (!showOrdersLogs.value && log._isOrdersTag) continue
-      if (!showSlotConfigLogs.value && log._isSlotConfigLog) continue
+      if (filterSlotConfigLogs && log._isSlotConfigLog) continue
       if (!showHistoryLogs.value && log._isHistoryTag) continue
       if (!showWickLogs.value && log._isWickTag) continue
       if (!showTwapLogs.value && log._isTwapFamilyTag) continue
       if (!showAuthLogs.value && log._normalizedTag === 'AUTH') continue
-      if (!showSettingsLogs.value && log._isSettingsTag) continue
+      if (filterSettingsLogs && log._isSettingsTag) continue
     }
     if (selectedTagFilterKey && log._normalizedTag !== selectedTagFilterKey) continue
     result.push(log)
@@ -1745,7 +1790,7 @@ const toggleHideLogs = () => {
   contain: layout paint style;
 }
 
-.is-desktop-client .log-viewer-container {
+:is(.is-desktop-client, .is-tablet-desktop-layout) .log-viewer-container {
   position: absolute;
 }
 
@@ -1767,6 +1812,56 @@ const toggleHideLogs = () => {
   height: auto;
   min-height: 30px;
 }
+
+.log-viewer-container.log-viewer-container--inline {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  z-index: 1;
+  transition: none;
+  border-radius: 0;
+  border-inline: 0;
+  border-block-end: 0;
+  box-shadow: none;
+}
+
+.log-viewer-container--inline .log-header {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 32px;
+  gap: 2px;
+}
+
+.log-viewer-container--inline .header-title {
+  flex: 1 1 100%;
+  gap: 2px 6px;
+}
+
+.log-viewer-container--inline .log-action-group-left {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 2px;
+}
+
+.log-viewer-container--inline .log-action-group-right {
+  margin-inline: auto 0;
+  justify-content: flex-end;
+}
+
+.log-viewer-container--inline .log-action-group-right > .meta-toggle-btn {
+  width: 23px;
+  padding: 0;
+  background: transparent;
+  justify-content: center;
+  min-height: 32px;
+}
+.log-viewer-container--inline .logs-area { min-height: 0; overscroll-behavior: contain; }
+.log-viewer-container--inline .log-source-selector:not(.is-open) .log-source-selector__menu { display: none; }
+.log-viewer-container--inline .log-source-selector.is-open .log-source-selector__menu { display: flex; }
+.log-viewer-container--inline .log-source-selector__option { min-height: 38px; }
 
 .log-viewer-container--lightweight {
   background-color: rgba(8, 12, 18, 0.96);

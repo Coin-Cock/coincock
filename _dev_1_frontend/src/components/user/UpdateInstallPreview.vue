@@ -35,7 +35,8 @@ async function load() {
 
 async function confirmInstall() {
   if (!preview.value || busy.value || systemPowerLocked.value) return
-  if (!window.confirm(`${text(`install_${type.value}`)}\n\n${text('install_confirm')}`)) return
+  const installMessage = props.job.apple_web ? `install_apple_web_${type.value}` : `install_${type.value}`
+  if (!window.confirm(`${text(installMessage)}\n\n${text('install_confirm')}`)) return
   error.value = null
   try {
     await install(props.job.id)

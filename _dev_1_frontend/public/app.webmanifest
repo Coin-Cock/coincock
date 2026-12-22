@@ -1,0 +1,9 @@
+{
+  "id": "./",
+  "name": "Coincock",
+  "short_name": "Coincock",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "icons": [{ "src": "favicon.ico", "sizes": "any", "type": "image/x-icon" }]
+}

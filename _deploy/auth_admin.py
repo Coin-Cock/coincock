@@ -7,6 +7,7 @@ import sys
 import time
 
 from exchanges.utils import dlog
+from main_app.authorization_bundle import AuthorizationEndpoint, read_web_origin
 from main_app.authorization_store import get_authorization_store
 from main_app.log_text import log_message
 
@@ -39,7 +40,9 @@ def revoke_grants(store, grant_id):
 def main(command, *args):
     store = get_authorization_store()
     if command == "get":
-        result = store.issue(None)
+        origin, ca, web_site = args
+        endpoint = AuthorizationEndpoint(origin, ca, read_web_origin(web_site))
+        result = {**endpoint.pack(store.issue(None)), "web_origin": endpoint.web_origin}
     elif command == "list":
         result = [
             {key: grant[key] for key in ("id", "authorized_at", "alias")}

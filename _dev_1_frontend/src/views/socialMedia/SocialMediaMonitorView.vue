@@ -1,4 +1,5 @@
 <script setup>
+import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
@@ -671,7 +672,7 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
 <template>
   <div class="main-layout layout-docked-aside telegram-monitor-page">
     <div class="layout-docked-aside__shell">
-      <section class="trade-panel layout-docked-aside__aside layout-docked-menu">
+      <DockedPageMenu page="social-media-monitor">
         <button
           v-for="platform in SOCIAL_MEDIA_MONITOR_PLATFORM_TABS"
           :key="platform.id"
@@ -684,7 +685,7 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
             {{ $t(platform.labelKey) }}
           </div>
         </button>
-      </section>
+      </DockedPageMenu>
 
       <div
         v-show="isTelegramMonitorPlatform"

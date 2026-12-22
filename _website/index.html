@@ -96,6 +96,7 @@
       </div>
       <fieldset class="platform-selector" data-platform-selector hidden>
         <legend class="visually-hidden" data-text="selectPlatform"></legend>
+        <p class="platform-group-label" data-text="desktopPlatforms"></p>
         <label>
           <input class="visually-hidden" type="radio" name="platform" value="mac">
           <span class="platform-tile">
@@ -118,6 +119,23 @@
             <img src="./assets/platforms/linux.svg" width="48" height="48" alt="">
             <strong data-text="linux"></strong>
             <small data-text="x64"></small>
+          </span>
+        </label>
+        <p class="platform-group-label" data-text="mobilePlatforms"></p>
+        <label class="platform-android">
+          <input class="visually-hidden" type="radio" name="platform" value="android">
+          <span class="platform-tile">
+            <img src="./assets/platforms/android.svg" width="48" height="48" alt="">
+            <strong data-text="android"></strong>
+            <small data-text="androidRequirement"></small>
+          </span>
+        </label>
+        <label class="platform-ios">
+          <input class="visually-hidden" type="radio" name="platform" value="ios">
+          <span class="platform-tile">
+            <img src="./assets/platforms/ios.svg" width="48" height="48" alt="">
+            <strong data-text="ios"></strong>
+            <small data-text="iosRequirement"></small>
           </span>
         </label>
       </fieldset>
@@ -149,6 +167,10 @@
   <footer class="shell footer">
     <div><span data-text="contactEmail"></span> <a href="mailto:contact@coincock.app">contact@coincock.app</a></div>
     <a href="https://github.com/Coin-Cock/coincock/blob/main/LICENSE" data-text="license"></a>
+    <div class="android-attribution">
+      <span data-text="androidAttribution"></span>
+      <a href="https://creativecommons.org/licenses/by/3.0/" data-text="androidAttributionLicense"></a>
+    </div>
   </footer>
 </body>
 </html>

@@ -11,6 +11,7 @@ import { isWebsiteDemo } from '@/websiteDemo/mode'
 import GeneralSidebarDisplaySettingsSection from '@/components/user/settings/GeneralSidebarDisplaySettingsSection.vue'
 import SettingsSaveTemplatesPanel from '@/components/user/settings/SettingsSaveTemplatesPanel.vue'
 import HotkeySettingsPanel from '@/components/user/settings/HotkeySettingsPanel.vue'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
 import { useSidebarStartupSettings } from '@/composables/app/useSidebarStartupSettings'
 import { useSystemLogSettings } from '@/composables/app/useSystemLogSettings'
 import { useDiscordMonitorLogSettings } from '@/composables/app/useDiscordMonitorLogSettings'
@@ -35,6 +36,7 @@ import {
   DISCORD_PAGES_AVAILABLE,
 } from '@/constants/socialMediaFeatureAvailability'
 
+const { phone: isPhone } = useMobileLayout()
 const displayPreferencesRef = ref(null)
 const { sidebarVisibilityItems, setSidebarNavVisible } = useSidebarVisibilitySettings()
 const { sidebarStartupItems, sidebarStartupTarget, setSidebarStartupTarget } =
@@ -405,11 +407,12 @@ onBeforeUnmount(() => {
       </section>
     </section>
 
-    <HotkeySettingsPanel />
+    <HotkeySettingsPanel v-if="!isPhone" />
     <FrontendPollingSettingsPanel />
-    <NoticePopupSettingsPanel />
 
     <section class="trade-panel settings-panel-preferences__panel">
+      <NoticePopupSettingsPanel />
+
       <section class="settings-panel-preferences__setting">
         <div class="premium-setting-header">
           <h3 class="premium-setting-title">

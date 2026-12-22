@@ -1,6 +1,7 @@
 """Authenticated release update operations."""
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -15,6 +16,7 @@ router = APIRouter(prefix="/system/update")
 class Selection(BaseModel):
     tag: str
     frontend_version: str | None = None
+    apple_web: bool = False
 
 
 class JobRequest(BaseModel):
@@ -40,9 +42,14 @@ def rejected(exc):
 
 
 @router.get("/check")
-async def check(frontend_version: str | None = None):
+async def check(
+    frontend_version: str | None = None,
+    mobile_platform: Literal["android"] | None = None,
+    mobile_version: str | None = None,
+    apple_web: bool = False,
+):
     try:
-        _, plan = await asyncio.to_thread(update.plan, frontend_version)
+        _, plan = await asyncio.to_thread(update.plan, frontend_version, mobile_platform, mobile_version, apple_web=apple_web)
         return plan
     except Exception as exc:
         raise HTTPException(503, detail={"code": "UPDATE_CHECK_FAILED"}) from exc
@@ -69,12 +76,12 @@ async def preview(id: str, request: Request):
 async def download(payload: Selection, request: Request):
     owner = require_owner(request)
     try:
-        release, plan = await asyncio.to_thread(update.plan, payload.frontend_version)
+        release, plan = await asyncio.to_thread(update.plan, payload.frontend_version, apple_web=payload.apple_web)
     except Exception as exc:
         raise HTTPException(503, detail={"code": "UPDATE_CHECK_FAILED"}) from exc
     if release["tag"] != payload.tag:
         raise HTTPException(409, detail={"code": "UPDATE_RELEASE_CHANGED"})
-    if plan["backend"]:
+    if plan["backend"] or plan["apple_web"]:
         require_two_step(request)
     try:
         return update.start_download(owner, release, plan)
@@ -95,7 +102,7 @@ async def install(payload: JobRequest, request: Request):
     owner = require_owner(request)
     try:
         current = update.match_job(owner, payload.id)
-        if current["backend"]:
+        if current["backend"] or current.get("apple_web"):
             require_two_step(request)
         return update.start_install(owner, payload.id, getattr(request.app.state, "request_service_shutdown", None))
     except ValueError as exc:

@@ -1,4 +1,5 @@
 <script setup>
+import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, ref, watch } from 'vue'
 import {
@@ -59,7 +60,7 @@ watch(activeToolId, (toolId) => {
 <template>
   <div class="main-layout layout-docked-aside utility-tools-view">
     <div class="layout-docked-aside__shell">
-      <section class="trade-panel layout-docked-aside__aside layout-docked-menu">
+      <DockedPageMenu page="utility-tools">
         <button
           v-for="tool in toolEntries"
           :key="tool.id"
@@ -70,7 +71,7 @@ watch(activeToolId, (toolId) => {
         >
           <div class="layout-docked-menu__item-title">{{ $t(tool.titleKey) }}</div>
         </button>
-      </section>
+      </DockedPageMenu>
 
       <div v-if="activeTool" class="layout-docked-aside__main">
         <KeepAlive>

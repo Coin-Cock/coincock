@@ -26,6 +26,7 @@ ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
 ReadWritePaths=/var/lib/coincock/backend
+ReadWritePaths=/var/lib/coincock/apple-web-content
 ReadWritePaths=/var/log/coincock/coincock.service.jsonl
 
 [Install]

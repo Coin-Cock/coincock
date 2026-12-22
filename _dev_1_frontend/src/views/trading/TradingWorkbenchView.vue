@@ -391,7 +391,7 @@ onUnmounted(() => {
     <div
       v-order-entry-title
       v-fit-input-unit-text
-      class="trade-panel unified-panel"
+      class="trade-panel unified-panel trading-workbench-order-panel"
       :class="{ 'immersive-panel-glow': isConfiguringSlot }"
     >
       <div class="form-item account-header">

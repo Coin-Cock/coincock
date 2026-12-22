@@ -10,12 +10,15 @@ import DesktopPageZoom from '@/components/shared/DesktopPageZoom.vue'
 import { useBaseData } from '@/composables/app/useBaseData'
 import { hasPendingSoftwareUpdate } from '@/composables/app/useSoftwareUpdate'
 import { useUserCenterIdentity } from '@/composables/user/useUserCenterIdentity'
-import { authorizationState, isDesktop, serverAddress } from '@/services/api/connection'
+import { authorizationState, serverAddress } from '@/services/api/connection'
+import { isAppleMobile, isDesktop, isMobile } from '@/services/api/clientPlatform'
+import { provideMobileLayout } from '@/composables/app/useMobileLayout'
 import { verifyConnection } from '@/services/api/authorization'
 import { getAppScrollViewport } from '@/utils/appScrollViewport'
 import { isWebsiteDemo } from '@/websiteDemo/mode'
 
 const authorized = computed(() => authorizationState.value === 'authorized')
+provideMobileLayout()
 const screenOverride = ref(null)
 const reconnectingAfterUpdate = ref(false)
 provide('reconnectingAfterUpdate', reconnectingAfterUpdate)
@@ -93,6 +96,10 @@ watch(authorized, (value) => {
 if (isWebsiteDemo) document.documentElement.classList.add('is-website-demo')
 else useUserCenterIdentity()
 useBaseData().loadTheme()
+
+if (isMobile || (!isWebsiteDemo && isAppleMobile)) {
+  document.documentElement.classList.add('is-mobile-client')
+}
 
 if (isDesktop) {
   const desktopRoot = document.documentElement
@@ -236,5 +243,13 @@ html.is-website-demo .app-shell__bottom-bar {
 html.is-desktop-client [data-app-scroll-viewport] {
   min-height: 0;
   overflow: auto;
+}
+
+.is-mobile-client #app {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--bg-body);
 }
 </style>

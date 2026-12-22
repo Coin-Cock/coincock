@@ -8,9 +8,13 @@
   },
   "scripts": {
     "dev": "vite",
+    "tauri": "tauri",
     "desktop:build:ui": "vite build --mode desktop",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
+    "android:dev": "tauri android dev --host 127.0.0.1 --config src-tauri/tauri.mobile-dev.conf.json",
+    "android:apk": "tauri android build --apk",
+    "apple:web:build": "vite build --mode apple-web",
     "build": "vite build",
     "build:website": "node scripts/build-website.mjs",
     "preview": "vite preview",

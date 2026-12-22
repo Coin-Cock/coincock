@@ -361,7 +361,7 @@ const resolveItemActive = (item) => {
     opacity 0.2s ease;
 }
 
-.is-desktop-client .app-sidebar {
+:is(.is-desktop-client, .is-tablet-desktop-layout) .app-sidebar {
   position: absolute;
 }
 

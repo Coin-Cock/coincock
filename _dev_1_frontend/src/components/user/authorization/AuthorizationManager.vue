@@ -6,7 +6,7 @@ import InlineEditActions from '@/components/shared/InlineEditActions.vue'
 import { appTimeZone } from '@/composables/app/useLocaleTimeZoneSettings'
 import { authorizationClientJump } from '@/composables/user/authorizationClientJump'
 import { issueCode, listGrants, renameGrant, revokeGrant, revokeSharedGrant } from '@/services/api/authorization'
-import { authorizationState, clearConnectionCredential, serverAddress } from '@/services/api/connection'
+import { authorizationState, clearConnectionCredential } from '@/services/api/connection'
 import { activePairingCode } from './pairingCodeState'
 
 const { t, locale } = useI18n()
@@ -143,9 +143,7 @@ async function perform(action) {
 }
 
 function getCode() {
-  const address = new URL(serverAddress.value)
-  const endpoint = `${address.hostname.replace(/^\[|\]$/g, '')} | ${address.port || '443'}`
-  if (!window.confirm(t('ui.authorization.issue_confirm', { endpoint }))) return
+  if (!window.confirm(t('ui.authorization.issue_confirm'))) return
   return perform(async () => {
     const code = await issueCode()
     if (code && authorizationState.value === 'authorized') activePairingCode.value = code

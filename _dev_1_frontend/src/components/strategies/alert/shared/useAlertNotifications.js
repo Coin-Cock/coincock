@@ -1,11 +1,20 @@
 import { tGlobal } from '@/i18n'
 import { ALERT_AUDIO_FILES, DEFAULT_ALERT_AUDIO_FILE } from '@/constants/app/alertAudioFiles'
+import { isMobile } from '@/services/api/clientPlatform'
+import { requestMobileAlertPermission } from '../notifications/alertMobileDelivery'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
+import { readCustomSelectDefault } from '@/utils/customSelectDefault'
 
 export function useAlertNotificationPreferences(dependencies) {
+  const mobileLayout = useMobileLayout()
   const alertGetSelectedAudioDefaultStorageKey = (mode) =>
     dependencies.alertGetModeScopedStorageKey('default_audio', mode)
 
   const alertReadStoredSelectedAudio = (mode) => {
+    const starred = mobileLayout?.compact.value
+      ? readCustomSelectDefault(alertGetSelectedAudioDefaultStorageKey(mode))
+      : null
+    if (Object.values(ALERT_AUDIO_FILES).includes(starred)) return starred
     const cached = dependencies.alertReadModeScopedStorage('selected_audio', mode)
     if (cached && Object.values(ALERT_AUDIO_FILES).includes(cached)) return cached
     const savedDefault = dependencies.alertReadModeScopedStorage('default_audio', mode)
@@ -31,6 +40,10 @@ export function useAlertNotificationPreferences(dependencies) {
   }
 
   const alertReadStoredExpiry = (mode) => {
+    const starred = mobileLayout?.compact.value
+      ? readCustomSelectDefault(alertGetExpiryDefaultStorageKey(mode))
+      : null
+    if (starred) return alertNormalizeExpiryValue(starred, 'FOREVER')
     const cached = dependencies.alertReadModeScopedStorage('expiry', mode)
     if (cached) return alertNormalizeExpiryValue(cached, 'FOREVER')
     const savedDefault = dependencies.alertReadModeScopedStorage('default_expiry', mode)
@@ -127,6 +140,10 @@ export function useAlertNotificationToggle(dependencies) {
 
   const alertToggleNotify = async () => {
     if (dependencies.isLocked('enableNotify')) return
+    if (isMobile && !dependencies.enableNotify.value) {
+      dependencies.enableNotify.value = await requestMobileAlertPermission()
+      return
+    }
     if (!dependencies.enableNotify.value) {
       if (!('Notification' in window))
         return alert(

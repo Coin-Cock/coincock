@@ -33,6 +33,8 @@ Choose the operating system on your own computer, then follow the corresponding 
 
 **[I use Mac](_misc/guide/GUIDE.mac.en.md)** · **[I use Windows](_misc/guide/GUIDE.windows.en.md)** · **[I use Linux](_misc/guide/GUIDE.linux.en.md)**
 
+**Using an iPhone or iPad?** Once the desktop app connects, follow the [mobile setup guide](_misc/guide/GUIDE.iphone-ipad.en.md) to set up your domain and add CoinCock to your Home Screen.
+
 > Comfortable with Linux and VPS administration? Jump to **[Quick Deployment](#quick-deployment)** below.
 
 ## Quick Deployment

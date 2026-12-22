@@ -1,7 +1,7 @@
 """Coordinate release downloads, software activation, and version publication."""
 
 import asyncio
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 import os
 from pathlib import Path
 import shutil
@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from exchanges.utils import dlog
-from main_app import lifecycle_audit, power, release_assets as assets, state, update_state as storage
+from main_app import apple_web_release as web, lifecycle_audit, power, release_assets as assets, state, update_state as storage
 from main_app.log_text import log_message
 from main_app.version_release_notes import parse_release_blocks
 
@@ -38,24 +38,38 @@ def info():
     current = storage.job()
     return {
         **{field: current.get(field) for field in
-           ("id", "tag", "version", "status", "progress", "frontend", "backend", "error")},
+           ("id", "tag", "version", "status", "progress", "frontend", "backend", "apple_web", "error")},
         "backend_directory": str(storage.ROOT / "download") if current.get("backend") else None,
+        "frontend_directory": str(web.ROOT) if current.get("apple_web") else None,
     }
 
 
-def plan(frontend_version):
+def plan(frontend_version, mobile_platform=None, mobile_version=None, *, apple_web=False):
     release = assets.latest_release()
     metadata = storage.METADATA if storage.ROOT else BACKEND / "version_release"
     current = assets.parse_metadata(metadata.read_bytes())[0]
     needs_backend = assets.read_component(assets.read_backend_version()) < assets.read_component(release["backend_version"])
-    needs_frontend = frontend_version is not None and (
-        assets.read_component(frontend_version) < assets.read_component(release["frontend_version"])
-    )
+    target_frontend = assets.read_component(release["frontend_version"])
+    web_version = web.installed_version() if apple_web and storage.ROOT else None
+    needs_web = web_version is not None and web_version < target_frontend
+    if needs_web and web.ASSET not in release["assets"]:
+        raise ValueError("RELEASE_ASSET_MISSING")
+    needs_desktop = not apple_web and frontend_version is not None and assets.read_component(frontend_version) < target_frontend
+    needs_frontend = needs_web or needs_desktop
     current_release = assets.version_tuple(current)
     target_release = assets.version_tuple(release["version"])
+    mobile_asset = assets.MOBILE_ASSETS.get(mobile_platform)
+    mobile_update = None
+    if mobile_asset in release["assets"] and mobile_version is not None:
+        if assets.version_tuple(mobile_version) < target_release:
+            mobile_update = {
+                "platform": mobile_platform, "tag": release["tag"],
+                **{key: release["assets"][mobile_asset][key] for key in ("sha256", "size")},
+            }
     return release, {
         "current": current, "latest": release["version"], "tag": release["tag"],
-        "backend": needs_backend, "frontend": needs_frontend,
+        "backend": needs_backend, "frontend": needs_frontend, "apple_web": needs_web,
+        "mobile_update": mobile_update,
         "available": current_release <= target_release and (
             current_release < target_release or needs_backend or needs_frontend
         ),
@@ -99,16 +113,18 @@ def start_download(owner, release, plan):
     clear_download()
     storage.save_job({
         "id": uuid4().hex, "owner": owner, "tag": release["tag"], "version": release["version"],
-        "frontend": plan["frontend"], "backend": plan["backend"], "status": "downloading", "progress": 0,
+        "frontend": plan["frontend"], "backend": plan["backend"],
+        **({"apple_web": True} if plan["apple_web"] else {}),
+        "status": "downloading", "progress": 0,
         "frontend_version": release["frontend_version"], "backend_version": release["backend_version"],
     })
-    _worker = asyncio.create_task(download(release, plan["backend"]))
+    _worker = asyncio.create_task(download(release, plan["backend"], plan["apple_web"]))
     return info()
 
 
-async def download(release, backend):
+async def download(release, backend, apple_web):
     try:
-        await asyncio.to_thread(download_assets, release, backend)
+        await asyncio.to_thread(download_assets, release, backend, apple_web)
         storage.write_status("downloaded", 100)
         log("downloaded", version=release["version"])
     except Exception as exc:
@@ -117,13 +133,22 @@ async def download(release, backend):
         log("failed", reason=type(exc).__name__)
 
 
-def download_assets(release, backend):
+def download_assets(release, backend, apple_web):
     directory = storage.ROOT / "download"
     directory.mkdir()
     (directory / assets.METADATA_ASSET).write_bytes(release["metadata"])
     if backend:
         with (directory / assets.BACKEND_ASSET).open("wb") as output:
             assets.verified_asset(release["assets"][assets.BACKEND_ASSET], output, assets.BACKEND_LIMIT)
+    if apple_web:
+        package = directory / web.ASSET
+        with package.open("wb") as output:
+            assets.verified_asset(release["assets"][web.ASSET], output, web.MAX_PACKAGE_SIZE)
+        content = directory / "apple-web"
+        web.unpack(package, content)
+        if web.read_version(content) != assets.read_component(release["frontend_version"]):
+            raise ValueError("FRONTEND_VERSION_MISMATCH")
+        package.unlink()
 
 
 def discard(owner, job_id):
@@ -157,8 +182,21 @@ def finish_if_ready(*, cleanup_previous=True):
         storage.write_status("awaiting_frontend", 95)
         log("awaiting_frontend")
         return
-    publish_metadata()
-    storage.write_status("finished", 100)
+    with web.lock() if current.get("apple_web") else nullcontext():
+        if current.get("apple_web"):
+            directory = storage.ROOT / "download"
+            previous = web.active_tag()
+            if previous is None:
+                raise ValueError("FRONTEND_INSTALL_FAILED")
+            backup = directory / "previous-version-release"
+            if not backup.exists():
+                shutil.copyfile(storage.METADATA, backup)
+            storage.update_job(previous_apple_web=previous)
+            web.publish(current["tag"], directory / "apple-web")
+        publish_metadata()
+        storage.write_status("finished", 100)
+        if current.get("apple_web"):
+            web.prune_releases(previous)
     clear_download()
     previous = current.get("previous")
     if previous and cleanup_previous:
@@ -168,7 +206,8 @@ def finish_if_ready(*, cleanup_previous=True):
 
 def report_frontend(owner, job_id, version, installed, request_shutdown):
     current = match_job(owner, job_id)
-    if not current["frontend"] or current["status"] not in {"installing", "restarting", "awaiting_frontend"}:
+    if (not current["frontend"] or current.get("apple_web")
+            or current["status"] not in {"installing", "restarting", "awaiting_frontend"}):
         raise ValueError("UPDATE_NOT_INSTALLING")
     if current.get("frontend_done") or current.get("frontend_failed"):
         return
@@ -198,13 +237,29 @@ def start_install(owner, job_id, request_shutdown):
         raise ValueError("UPDATE_BUSY")
     if current["backend"] and request_shutdown is None:
         raise ValueError("UPDATE_SERVICE_REQUIRED")
-    storage.write_status("installing", 5, frontend_done=not current["frontend"], backend_done=not current["backend"])
+    storage.write_status(
+        "installing", 5, frontend_done=not current["frontend"] or bool(current.get("apple_web")),
+        backend_done=not current["backend"],
+    )
     if current["backend"]:
         power.power_state = "updating"
         _worker = asyncio.create_task(install_backend(current, request_shutdown))
+    elif current.get("apple_web"):
+        _worker = asyncio.create_task(install_apple_web())
     else:
         finish_if_ready()
     return info()
+
+
+async def install_apple_web():
+    try:
+        await asyncio.to_thread(finish_if_ready)
+    except Exception as exc:
+        if storage.job()["status"] != "finished":
+            storage.restore_apple_web(storage.job())
+            clear_download()
+            storage.write_status("failed", 0, error="FRONTEND_INSTALL_FAILED")
+        log("failed", reason=type(exc).__name__)
 
 
 def unpack_backend(target, current):

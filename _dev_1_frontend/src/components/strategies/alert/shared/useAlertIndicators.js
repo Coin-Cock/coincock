@@ -1,5 +1,7 @@
 import { tGlobal } from '@/i18n'
 import { ref, watch, computed } from 'vue'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
+import { readCustomSelectDefault } from '@/utils/customSelectDefault'
 import {
   BITGET_FUTURES_ALERT_VOLUME_TIMEFRAME_VALUES,
   BITGET_SPOT_ALERT_VOLUME_TIMEFRAME_VALUES,
@@ -9,6 +11,7 @@ export function useAlertIndicatorTimeframe(dependencies) {
   const rsiTimeframe = ref('15m')
   const rsiThreshold = ref('')
   const volumeTimeframe = ref('15m')
+  const mobileLayout = useMobileLayout()
 
   const alertGetVolumeDelayUnitMeta = (timeframe) => {
     const normalized = String(timeframe || '15m')
@@ -88,6 +91,15 @@ export function useAlertIndicatorTimeframe(dependencies) {
       rsiTimeframe.value = value
     },
   })
+
+  watch(dependencies.alertMode, (mode) => {
+    if (!mobileLayout?.compact.value || !dependencies.canApplyIndicatorDefault() ||
+      !['RSI', 'VOLUME', 'VOLUME_VOLATILITY_SINGLE'].includes(mode)) return
+    const saved = readCustomSelectDefault(alertIndicatorTimeframeStorageKey.value)
+    if (alertIndicatorTimeframeOptions.value.some(option => option.value === saved)) {
+      alertIndicatorTimeframeValue.value = saved
+    }
+  }, { immediate: true })
 
   watch(volumeTimeframe, (newVal, oldVal) => {
     if (dependencies.alertMode.value !== 'VOLUME_VOLATILITY_SINGLE' || !oldVal || newVal === oldVal)

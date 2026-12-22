@@ -268,6 +268,7 @@ if [[ -n "$operator_key" ]]; then
 fi
 install -d -m 0700 -o coincock-app -g coincock-app /var/lib/coincock/backend /var/lib/coincock/backend/data
 install -d -m 0700 -o coincock-app -g coincock-app /var/lib/coincock/backend/update
+install -d -m 0755 -o coincock-app -g coincock-app /var/lib/coincock/apple-web-content
 mv /opt/coincock/backend/version_release /var/lib/coincock/backend/version_release
 chown coincock-app:coincock-app /var/lib/coincock/backend/version_release
 chmod 0600 /var/lib/coincock/backend/version_release
@@ -281,7 +282,7 @@ install -m 0644 "$stage/deploy/coincock-lifecycle.conf" /etc/tmpfiles.d/coincock
 systemd-tmpfiles --create /etc/tmpfiles.d/coincock-lifecycle.conf
 authority=$address
 if [[ "$address" == *:* ]]; then authority="[$address]"; fi
-printf 'COINCOCK_AUTH_ORIGIN=https://%s:27841\nCOINCOCK_AUTH_CA_FILE=/var/lib/coincock/coincock-ca.crt\n' \
+printf 'COINCOCK_AUTH_ORIGIN=https://%s:27841\nCOINCOCK_AUTH_CA_FILE=/var/lib/coincock/coincock-ca.crt\nCOINCOCK_AUTH_WEB_SITE=/etc/coincock/caddy/AppleWeb.Caddyfile\n' \
   "$authority" > /etc/coincock/authorization-endpoint
 cat > /etc/coincock/caddy/Caddyfile <<CADDY
 {

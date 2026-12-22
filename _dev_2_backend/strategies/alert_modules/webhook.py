@@ -14,6 +14,7 @@ from strategies.alert_modules.trigger_count import (
     alert_terminal_status, alert_trigger_limit, alert_trigger_limit_reached,
 )
 from strategies.alert_modules.webhook_constants import TRADINGVIEW_IPS
+from strategies.alert_modules.web_push import record_alert_notification_event
 
 _RUNNING = {}
 
@@ -135,6 +136,7 @@ def accept_message(task_id, message, tasks_db):
     task["trigger_signal"] = True
     task["progress"] = fi18n("ui.backend.text.triggered_count", {"p0": count})
     task["error"] = fi18n("strategy.strategy_alert.webhook.notification_message", {"message": message})
+    record_alert_notification_event(task_id, task["params"].get("enableNotify"), count)
     if alert_trigger_limit_reached(runtime["limit"], count):
         task["status"] = "COMPLETED"
         runtime["finished"].set()

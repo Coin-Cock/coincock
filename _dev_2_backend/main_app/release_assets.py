@@ -8,12 +8,17 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from main_app.apple_web_release import ASSET as APPLE_WEB_ASSET
+
 REPOSITORY = "Coin-Cock/coincock"
 FRONTEND_ASSETS = (
     "coincock-frontend-windows-x64.exe",
     "coincock-frontend-macos-arm64.dmg",
     "coincock-frontend-linux-x64.AppImage",
 )
+MOBILE_ASSETS = {
+    "android": "coincock-frontend-android.apk",
+}
 BACKEND_ASSET = "coincock-backend-ubuntu.tar.gz"
 METADATA_ASSET = "coincock-version-release.txt"
 BACKEND_VERSION = "version_backend (Only For Release)"
@@ -95,10 +100,13 @@ def latest_release():
     if not tag.startswith("v") or document["draft"] or document["prerelease"]:
         raise ValueError("INVALID_RELEASE")
     assets = {}
-    for name in (*FRONTEND_ASSETS, BACKEND_ASSET, METADATA_ASSET):
+    required_assets = (*FRONTEND_ASSETS, BACKEND_ASSET, METADATA_ASSET)
+    for name in (*required_assets, *MOBILE_ASSETS.values(), APPLE_WEB_ASSET):
         asset = next((item for item in document["assets"] if item["name"] == name), None)
         if asset is None:
-            raise ValueError("RELEASE_ASSET_MISSING")
+            if name in required_assets:
+                raise ValueError("RELEASE_ASSET_MISSING")
+            continue
         url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
         digest = re.fullmatch(r"sha256:([0-9a-f]{64})", asset.get("digest") or "")
         if asset["browser_download_url"] != url or not digest or not 0 < asset["size"]:

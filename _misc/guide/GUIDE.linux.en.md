@@ -2,6 +2,8 @@
 
 [Back to the English README](../../README.en.md#getting-started)
 
+If you are new to CoinCock, use this guide to install and connect the desktop client first. Once it works, set up the client on your phone or tablet.
+
 > [!TIP]
 > If a step is unclear or you get an error, you can share the relevant passage with an AI assistant and ask it to explain what to do on your operating system. Leave out server passwords, private keys, and device auth codes.
 
@@ -165,6 +167,46 @@ On the CoinCock connection screen, enter the **server IP address** and **port** 
 
 If you still can't connect, check the IP address, port, and auth code. Make sure the VPS firewall allows inbound TCP on port `27841`.
 
+<details>
+<summary><strong>Show firewall setup and connection checks</strong> (usually no check needed)</summary>
+
+The CoinCock desktop app connects to **TCP 27841** by default. If step 3 shows a different port, use that port in the rules and commands below. Your provider's firewall and Ubuntu's firewall can both apply. Check each layer that is active.
+
+**Layer 1. Check inbound rules in your VPS provider's dashboard**
+
+1. Sign in to your VPS provider's dashboard and open the server's details. Look for **Firewall**, **Security groups**, or **Inbound rules** under **Networking**. If rules are on a separate page, make sure the firewall or security group is attached to this VPS.
+2. Look for a rule that allows **inbound TCP 27841** from your computer's current public IP. If there is no matching rule, add one. Set the **direction to Inbound**, **action to Allow**, **protocol to TCP**, and **destination port to 27841**. If the form asks for a port range, enter the same port at both ends.
+3. For **Source**, prefer your computer network's current public IP. Add `/32` for a single IPv4 address or `/128` for a single IPv6 address. Use the public IP of the device connecting to the VPS. If you need to connect from changing networks, you can allow any IPv4 source (`0.0.0.0/0`). Add a corresponding IPv6 rule only if you connect over IPv6. Save the rule and confirm it permits matching traffic. If the dashboard shows that no provider firewall is active for the VPS, proceed to the Ubuntu check.
+
+**Layer 2. Check UFW in the Ubuntu terminal**
+
+Return to the **VPS administrator terminal** from step 3 and run:
+
+```bash
+sudo ufw status verbose
+```
+
+If it shows `Status: active`, check for an applicable rule allowing `27841/tcp`. If it is missing, run the commands below and look for a matching `ALLOW IN` rule. To restrict the source, replace the first command with `sudo ufw allow from CLIENT_PUBLIC_IP to any port 27841 proto tcp` and substitute your actual public IP.
+
+```bash
+sudo ufw allow 27841/tcp
+sudo ufw status verbose
+```
+
+If you see `Status: inactive` or `ufw` is unavailable, UFW is not running and you can leave it that way. If you use another firewall tool, check the inbound rules in that tool. Keep your existing SSH rule. Port `27941` is for use inside the VPS.
+
+**Test the connection from your computer**
+
+Open a new terminal window on your computer, outside the SSH session. Replace the example IP with the VPS's public IP.
+
+```bash
+nc -vz -w 5 203.0.113.10 27841
+```
+
+`succeeded` or `open` means your computer can reach the port. If the test fails, run `sudo ss -ltn 'sport = :27841'` on the VPS. The service should show a `LISTEN` entry on a public-facing interface. A listener on `127.0.0.1` or `::1` alone accepts local connections only. If the listener is present, recheck the public address, both sets of inbound rules, and the source IP in those rules. If the TCP test succeeds, check the connection details and Auth Code in the desktop app.
+
+</details>
+
 ## 5. Set up passwordless login for day-to-day maintenance (optional)
 
 If you plan to use a password every time you sign in to the server as `coincock-ops`, follow the command at the end of step 3, **Install the CoinCock backend**. The initial password is the same as the `root` password used during setup.\
@@ -220,3 +262,7 @@ Search for **CoinCock Maintenance** in the application menu and open it. Once yo
 1. In the client, go to **Acct Management** and add a trading account. If the platform supports it, start with a demo or testnet account (remember to turn on the Demo toggle). Grant the API credentials only the permissions the task needs. Leave withdrawals disabled unless you need them.
 2. Create a simple task. Check the exchange, account, market type, trading pair, and direction before running it.
 3. After it runs, check the orders, fills, and positions on the trading platform. Get familiar with triggers, cancellations, and task results before deciding whether to use a live account.
+
+### Set up your phone or tablet
+
+Once the desktop app connects, follow [Set Up CoinCock on iPhone and iPad](GUIDE.iphone-ipad.en.md) to access the same server from your Apple device.

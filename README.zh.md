@@ -33,6 +33,8 @@ CoinCock 支持多个平台的现货、永续合约和预测市场的交易，�
 
 **[我是 Mac 用户](_misc/guide/GUIDE.mac.zh.md)**　·　**[我是 Windows 用户](_misc/guide/GUIDE.windows.zh.md)**　·　**[我是 Linux 用户](_misc/guide/GUIDE.linux.zh.md)**
 
+**打算在 iPhone 或 iPad 上使用？** 桌面客户端连通后，请继续阅读[移动端配置说明](_misc/guide/GUIDE.iphone-ipad.zh.md)，绑定域名并把 CoinCock 添加到主屏幕。
+
 > 熟悉 Linux / VPS 操作？可直接查看下方的 **[快速部署](#快速部署)**。
 
 ## 快速部署

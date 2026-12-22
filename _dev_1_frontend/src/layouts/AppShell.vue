@@ -12,6 +12,9 @@ import ToastManager from '@/components/shared/ToastManager.vue'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
 import LanguageGlobeIcon from '@/components/shared/LanguageGlobeIcon.vue'
 import AppSidebar from '@/components/sidebar/AppSidebar.vue'
+import MobileNavigation from '@/components/sidebar/MobileNavigation.vue'
+import MobileAppHeader from '@/components/sidebar/MobileAppHeader.vue'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
 import PageViewHost from '@/layouts/PageViewHost.vue'
 import { usePageRefresh } from '@/composables/app/usePageRefresh'
 import { confirmDiscardSettings } from '@/composables/settings/settingsUnsavedChanges'
@@ -71,6 +74,33 @@ const {
   reorderTopItems,
   reorderBottomItems,
 } = useSidebarNavigation()
+const { mobile, phone, compact: compactMobile, tabletDesktop } = useMobileLayout()
+const mobileItems = computed(() => [...topItems.value, ...bottomItems.value])
+const compactSectionTarget = ref(null)
+const tabletSectionTarget = ref(null)
+const mobileStatusTarget = ref(null)
+const mobileRestartTarget = ref(null)
+const mobileLogTarget = ref(null)
+const mobileLogOpen = ref(false)
+const showMobileLogs = computed(() => compactMobile.value && mobileLogOpen.value)
+const tabletSectionsOpen = ref(false)
+const tabletSidebar = ref(null)
+const tabletSidebarWidth = ref(48)
+if (mobile) {
+  provide('mobilePageMenu', {
+    target: computed(() => compactMobile.value ? compactSectionTarget.value : tabletSectionTarget.value),
+    activePage: activeNavId,
+  })
+}
+watch([tabletDesktop, tabletSidebar], ([enabled, sidebar], _, onCleanup) => {
+  if (!enabled || !sidebar?.$el) return
+  const element = sidebar.$el
+  const measure = () => { tabletSidebarWidth.value = element.getBoundingClientRect().width }
+  const observer = new ResizeObserver(measure)
+  measure()
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 const { addToast } = useToast()
 useOfficialNoticePolling((id) => {
   if (!selectNav('usage-guide') || activeNavId.value !== 'usage-guide') return false
@@ -184,7 +214,7 @@ watch(standardRestartWaiting, () => {
   lastRestartClickAt = 0
 }, { flush: 'sync' })
 
-const handleBottomBarRestart = (event) => {
+const handleRestartClick = (event) => {
   if (!standardRestartWaiting.value) return handleStandardRestartService()
 
   if (event.timeStamp - lastRestartClickAt > RESTART_CLICK_MAX_GAP_MS) restartClickCount = 0
@@ -246,8 +276,9 @@ const handlePageReady = (pageId, revision, error) => {
     addToast({ preference: 'page_refresh', type: 'error', message: tGlobal('ui.app.text.page_refresh_failed') })
   }
 }
-const demoLogsVisible = ref(true)
+const demoLogsVisible = ref(!mobile)
 const shouldMountUnifiedLogViewer = computed(() => {
+  if (showMobileLogs.value) return true
   if (isWebsiteDemo) return demoLogsVisible.value
   if (!systemLogSettingsReady.value) return false
   if (shouldMountLogViewer.value) return true
@@ -270,10 +301,15 @@ const shouldMountUnifiedLogViewer = computed(() => {
 const handleSidebarSelect = (itemId) => {
   if (itemId === 'theme-toggle') {
     toggleTheme()
-    return
+    return true
   }
-  selectNav(itemId)
+  if (!selectNav(itemId)) return false
+  if (tabletDesktop.value) {
+    tabletSectionsOpen.value = Boolean(mobileItems.value.find(item => item.id === itemId)?.hasSections)
+  }
+  return true
 }
+watch(activeNavId, () => { if (!tabletDesktop.value) tabletSectionsOpen.value = false })
 
 const reconnectingAfterUpdate = inject('reconnectingAfterUpdate')
 const displayedConnectionStatus = computed(() => {
@@ -840,14 +876,31 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="app-shell"
+    :style="tabletDesktop ? { '--tablet-sidebar-width': `${tabletSidebarWidth}px` } : undefined"
     :class="[
       { 'is-power-locked': systemPowerLocked, 'is-hotkey-modal-open': hotkeyModalOpen || activePairingCode },
       `is-sidebar-position-${displayPosition}`,
       `is-sidebar-style-${displayStyle}`,
     ]"
   >
+    <MobileAppHeader v-if="compactMobile" :items="mobileItems" :active-page="activeNavId"
+      :select-page="handleSidebarSelect" :logs-open="mobileLogOpen"
+      :refreshing="activePageRefreshing"
+      :inert="Boolean(activePairingCode || hotkeyModalOpen || configuringHotkeyTask)"
+      @toggle-logs="mobileLogOpen = !mobileLogOpen"
+      @refresh="refreshActivePage">
+      <div ref="compactSectionTarget" class="mobile-page-menu-target" />
+      <template #status><div ref="mobileStatusTarget" class="mobile-app-status" /></template>
+      <template #restart><div ref="mobileRestartTarget" class="mobile-app-restart" /></template>
+    </MobileAppHeader>
+    <div v-if="compactMobile" v-show="showMobileLogs" id="mobile-app-logs"
+      ref="mobileLogTarget" class="mobile-app-logs" />
+    <MobileNavigation v-if="!mobile && !configuringHotkeyTask"
+      :top-items="topItems" :bottom-items="bottomItems" :active-nav-id="activeNavId"
+      :inert="Boolean(activePairingCode || hotkeyModalOpen)" @select="handleSidebarSelect" />
     <AppSidebar
-      v-if="!configuringHotkeyTask"
+      v-if="!compactMobile && !configuringHotkeyTask"
+      ref="tabletSidebar"
       :layout-mode="layoutMode"
       :display-position="displayPosition"
       :display-style="displayStyle"
@@ -859,12 +912,16 @@ onBeforeUnmount(() => {
       @reorder-bottom="reorderBottomItems"
       @toggle="cycleLayoutMode"
     />
+    <div v-if="tabletDesktop" v-show="tabletSectionsOpen" ref="tabletSectionTarget"
+      class="mobile-page-menu-target mobile-tablet-section-menu"
+      @click="$event.target.closest('button') && (tabletSectionsOpen = false)" />
 
     <main
+      v-show="!showMobileLogs"
       class="app-shell__content"
       data-app-scroll-viewport
       :inert="Boolean(activePairingCode)"
-      @click.capture="guardPoweredOffAction"
+      @click.capture="tabletSectionsOpen = false; guardPoweredOffAction($event)"
       @submit.capture="guardPoweredOffAction"
     >
       <template v-for="(view, pageId) in viewRegistry" :key="pageId">
@@ -881,9 +938,11 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </main>
-    <EntityLogWindows v-if="!systemPowerLocked" :visible="activeNavId === 'trading-panel'" />
+    <EntityLogWindows v-if="!systemPowerLocked"
+      :visible="activeNavId === 'trading-panel' && !showMobileLogs" />
 
     <FloatingTooltip
+      v-if="!compactMobile"
       :placement="displayPosition === 'right' ? 'right' : 'left'"
       align="center"
       :trigger-class="['app-shell__page-refresh', { 'is-refreshing': activePageRefreshing }]"
@@ -907,6 +966,7 @@ onBeforeUnmount(() => {
     </FloatingTooltip>
 
     <FloatingTooltip
+      v-if="!compactMobile"
       :placement="displayPosition === 'right' ? 'right' : 'left'"
       align="center"
       trigger-class="app-shell__scroll-top"
@@ -931,7 +991,8 @@ onBeforeUnmount(() => {
       </template>
     </FloatingTooltip>
 
-    <div class="app-shell__bottom-bar" :inert="Boolean(activePairingCode)">
+    <div v-show="!compactMobile" class="app-shell__bottom-bar" :inert="Boolean(activePairingCode)">
+      <Teleport :to="mobileStatusTarget || 'body'" :disabled="!compactMobile || !mobileStatusTarget">
       <FloatingTooltip
         :trigger-tag="canOpenAuthorizationLogin ? 'button' : 'div'"
         :trigger-class="['app-shell__status-light-wrapper', displayedConnectionStatus]"
@@ -1003,9 +1064,10 @@ onBeforeUnmount(() => {
           </template>
         </template>
       </FloatingTooltip>
+      </Teleport>
 
       <FloatingTooltip
-        v-if="bottomBarVersionText"
+        v-if="!compactMobile && bottomBarVersionText"
         trigger-tag="div"
         trigger-class="app-shell__version-wrapper"
         placement="top"
@@ -1030,7 +1092,7 @@ onBeforeUnmount(() => {
 
       <div class="app-shell__restart-actions">
         <button
-          v-if="isWebsiteDemo"
+          v-if="!compactMobile && isWebsiteDemo"
           class="app-shell__quick-settings-btn"
           type="button"
           :aria-pressed="demoLogsVisible"
@@ -1038,7 +1100,7 @@ onBeforeUnmount(() => {
         >
           {{ $t('ui.website_demo.logs') }}
         </button>
-        <FloatingTooltip placement="top" align="end" tooltip-class="app-shell-bottom-floating-tooltip">
+        <FloatingTooltip v-if="!compactMobile" placement="top" align="end" tooltip-class="app-shell-bottom-floating-tooltip">
           <button
             class="app-shell__quick-settings-btn app-shell__quick-settings-btn--time"
             type="button"
@@ -1057,7 +1119,7 @@ onBeforeUnmount(() => {
           </template>
         </FloatingTooltip>
 
-        <FloatingTooltip placement="top" align="end" tooltip-class="app-shell-bottom-floating-tooltip">
+        <FloatingTooltip v-if="!compactMobile" placement="top" align="end" tooltip-class="app-shell-bottom-floating-tooltip">
           <button
             class="app-shell__quick-settings-btn app-shell__quick-settings-btn--language"
             type="button"
@@ -1071,13 +1133,16 @@ onBeforeUnmount(() => {
           </template>
         </FloatingTooltip>
 
-        <FloatingTooltip v-if="!isWebsiteDemo" placement="top" align="end" tooltip-class="app-shell-bottom-floating-tooltip app-shell-restart-floating-tooltip">
+        <Teleport :to="mobileRestartTarget || 'body'" :disabled="!compactMobile || !mobileRestartTarget">
+        <FloatingTooltip v-if="!isWebsiteDemo || compactMobile" :placement="compactMobile ? 'bottom' : 'top'"
+          align="end" tooltip-class="app-shell-bottom-floating-tooltip app-shell-restart-floating-tooltip">
           <button
             class="app-shell__restart-btn app-shell__restart-btn--standard"
+            :class="{ 'is-waiting': compactMobile && standardRestartWaiting }"
             type="button"
             :aria-label="$t('ui.app.text.restart_service_standard')"
-            :disabled="serverUpdating || restartRequestPending || (systemPowerLocked && systemPowerState !== 'off')"
-            @click="handleBottomBarRestart"
+            :disabled="isWebsiteDemo || serverUpdating || restartRequestPending || (systemPowerLocked && systemPowerState !== 'off')"
+            @click="handleRestartClick"
           >
             <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
               <g transform="translate(16 0) scale(-1 1)">
@@ -1118,7 +1183,8 @@ onBeforeUnmount(() => {
             </template>
           </template>
         </FloatingTooltip>
-        <FloatingTooltip v-if="!isWebsiteDemo" placement="top" align="end" tooltip-class="app-shell-bottom-floating-tooltip app-shell-restart-floating-tooltip">
+        </Teleport>
+        <FloatingTooltip v-if="!compactMobile && !isWebsiteDemo" placement="top" align="end" tooltip-class="app-shell-bottom-floating-tooltip app-shell-restart-floating-tooltip">
           <button
             class="app-shell__restart-btn app-shell__power-btn"
             :class="{ 'is-off': systemPowerState === 'off' }"
@@ -1151,7 +1217,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <HotkeyRail :navigate="navigateHotkeyPage" @configure-task="configureHotkeyTask" />
+    <HotkeyRail v-if="!phone" :navigate="navigateHotkeyPage" @configure-task="configureHotkeyTask" />
     <PairingCodeModal />
     <TwoStepVerificationModal
       v-if="twoStepPrompt"
@@ -1162,10 +1228,13 @@ onBeforeUnmount(() => {
       @close="finishTwoStepPrompt()"
     />
     <ToastManager />
+    <Teleport :to="mobileLogTarget || 'body'" :disabled="!compactMobile || !mobileLogTarget">
     <LogViewer
       v-if="shouldMountUnifiedLogViewer"
+      :inline="compactMobile"
+      :inline-open="mobileLogOpen"
       :connectionStatus="displayedConnectionStatus"
-      :window-enabled="isWebsiteDemo || systemLogWindowEnabled"
+      :window-enabled="compactMobile || isWebsiteDemo || systemLogWindowEnabled"
       :transport-enabled="!isWebsiteDemo && systemLogTransportEnabled"
       :telegram-enabled="isWebsiteDemo || telegramMonitorEnabled"
       :telegram-window-enabled="isWebsiteDemo || telegramMonitorLogWindowEnabled"
@@ -1176,8 +1245,9 @@ onBeforeUnmount(() => {
       :discord-enabled="discordMonitorEnabled"
       :discord-window-enabled="discordMonitorLogWindowEnabled"
       :discord-transport-enabled="discordMonitorLogTransportEnabled"
-      @close="demoLogsVisible = false"
+      @close="compactMobile ? mobileLogOpen = false : demoLogsVisible = false"
     />
+    </Teleport>
   </div>
 </template>
 
@@ -1230,7 +1300,7 @@ onBeforeUnmount(() => {
   padding: 0 var(--app-shell-content-inline-padding) calc(var(--app-shell-bottom-bar-height) + 20px);
 }
 
-.is-desktop-client .app-shell {
+:is(.is-desktop-client, .is-tablet-desktop-layout) .app-shell {
   position: relative;
   display: grid;
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
@@ -1238,7 +1308,7 @@ onBeforeUnmount(() => {
   margin-right: var(--tauri-global-scrollbar-width);
 }
 
-.is-desktop-client .app-shell__content {
+:is(.is-desktop-client, .is-tablet-desktop-layout) .app-shell__content {
   grid-row: 1;
   padding-bottom: 20px;
   /* 全局滚动槽伸到页面右侧，滚动区的可用宽度与页面外框一致。 */
@@ -1302,8 +1372,8 @@ onBeforeUnmount(() => {
   margin: 0 !important;
 }
 
-.is-desktop-client .app-shell__scroll-top,
-.is-desktop-client .app-shell__page-refresh {
+:is(.is-desktop-client, .is-tablet-desktop-layout) .app-shell__scroll-top,
+:is(.is-desktop-client, .is-tablet-desktop-layout) .app-shell__page-refresh {
   position: absolute;
 }
 
@@ -1338,9 +1408,16 @@ onBeforeUnmount(() => {
   background: var(--bg-body);
 }
 
-.is-desktop-client .app-shell__bottom-bar {
+:is(.is-desktop-client, .is-tablet-desktop-layout) .app-shell__bottom-bar {
   position: relative;
   grid-row: 2;
+}
+
+.is-mobile-client .app-shell__bottom-bar {
+  box-sizing: border-box;
+  height: calc(var(--app-shell-bottom-bar-height) + env(safe-area-inset-bottom));
+  padding: 0 max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(12px, env(safe-area-inset-left));
 }
 
 .app-shell__bottom-bar::before {
@@ -1626,6 +1703,28 @@ button.app-shell__status-light-wrapper {
   width: 12px;
   height: 12px;
   display: block;
+}
+
+.mobile-app-restart {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.mobile-app-restart .app-shell__restart-btn {
+  width: 32px;
+  height: 33px;
+  touch-action: manipulation;
+  color: var(--text-tertiary);
+}
+
+.mobile-app-restart .app-shell__restart-btn:not(:disabled):is(.is-waiting, :active) {
+  color: var(--accent-gold);
+}
+
+.mobile-app-restart .app-shell__restart-btn svg {
+  width: 17px;
+  height: 17px;
 }
 
 .app-shell__restart-tooltip-title {

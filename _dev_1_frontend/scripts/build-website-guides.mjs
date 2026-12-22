@@ -9,6 +9,7 @@ const platforms = [
   { id: 'mac', name: 'macOS', icon: 'macos.svg', architecture: 'arm64' },
   { id: 'linux', name: 'Linux', icon: 'linux.svg', architecture: 'x64' },
 ]
+const appleGuide = { id: 'iphone-ipad', icon: 'ios.svg' }
 const arrow = '<span class="guide-arrow" aria-hidden="true">↗</span>'
 
 // The guides are checked-in project content and use HTML for native details/summary.
@@ -16,7 +17,14 @@ const markdown = new MarkdownIt({ html: true })
 const escape = markdown.utils.escapeHtml
 markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   const link = tokens[index]
-  if (link.attrGet('href')?.startsWith('https://github.com/Coin-Cock/coincock/releases/latest/download/coincock-frontend-')) {
+  const href = link.attrGet('href')
+  const route = /^GUIDE\.(iphone-ipad|windows|mac|linux)\.(en|zh)\.md$/.exec(href)
+  if (route) {
+    link.attrSet('href', `../${route[1]}/?lang=${route[2]}`)
+    link.attrSet('data-guide-route', '')
+  } else if (href === '../SPONSOR.md') {
+    link.attrSet('href', 'https://github.com/Coin-Cock/coincock/blob/main/_misc/SPONSOR.md')
+  } else if (href?.startsWith('https://github.com/Coin-Cock/coincock/releases/latest/download/coincock-frontend-')) {
     link.attrJoin('class', 'button guide-download')
   }
   return renderer.renderToken(tokens, index, options)
@@ -33,7 +41,7 @@ markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {
   </div>`
 }
 
-function renderGuide(source, locale) {
+function renderGuide(source, locale, addressKind) {
   const tokens = markdown.parse(source, {})
   const title = tokens[1].content
   // The website supplies a localized back link in the header.
@@ -60,14 +68,15 @@ function renderGuide(source, locale) {
   const render = (part) => markdown.renderer.render(part, markdown.options, {})
   const intro = render(tokens.slice(start, steps[0]?.index))
   const anchor = (index) => `${locale === 'zh' ? 'zh-' : ''}step-${index + 1}`
+  const domain = addressKind === 'domain'
   const body = steps.map((step, index) => {
     const number = index + 1
     const content = render(tokens.slice(step.index + 3, steps[number]?.index))
     const addressInput = index === 0 ? `<div class="guide-server-address" data-guide-address-panel hidden>
-      <label for="guide-address-${locale}" data-text="guideServerAddress"></label>
-      <input id="guide-address-${locale}" type="text" placeholder="203.0.113.10" maxlength="45" dir="ltr"
+      <label for="guide-address-${locale}" data-text="${domain ? 'guideDomain' : 'guideServerAddress'}"></label>
+      <input id="guide-address-${locale}" type="text" placeholder="${domain ? 'trade.example.com' : '203.0.113.10'}" maxlength="${domain ? 253 : 45}" dir="ltr"
         spellcheck="false" autocapitalize="off" autocomplete="off" inputmode="url"
-        aria-describedby="guide-address-note-${locale}" data-guide-address>
+        aria-describedby="guide-address-note-${locale}" data-guide-address="${addressKind}">
       <p id="guide-address-note-${locale}" data-guide-address-note aria-live="polite"></p>
     </div>` : ''
     return `<section class="guide-step" id="${anchor(index)}" aria-labelledby="${anchor(index)}-title"${index > 0 ? ' data-guide-address-examples' : ''}>
@@ -125,17 +134,26 @@ export async function buildWebsiteGuides(output, assets) {
       content: `<main class="shell guide-picker">
         <header class="guide-picker-heading">
           <h1 data-text="navGuide">Setup guide</h1>
-          <p data-text="guideChooseSystem">Choose the operating system on the computer where you’ll use CoinCock.</p>
+          <p data-text="guideChooseSystem">Choose your computer's operating system. Install and connect the desktop app before setting up the app on your phone or tablet.</p>
         </header>
         <div class="guide-platforms">${platforms.map(platformCard).join('\n')}</div>
+        <a class="guide-mobile-link" href="./${appleGuide.id}/?lang=en" data-guide-route>
+          <img src="../assets/platforms/${appleGuide.icon}" width="40" height="40" alt="">
+          <span><strong data-text="appleGuideTitle">Set up iPhone or iPad</strong>
+            <small data-text="appleGuideDescription">Set up your domain and add CoinCock to your Home Screen.</small></span>
+          ${arrow}
+        </a>
       </main>`,
     }),
-    ...platforms.map(async (platform) => {
+    ...[...platforms, appleGuide].map(async (platform) => {
+      const isAppleGuide = platform === appleGuide
       const [en, zh] = await Promise.all(['en', 'zh'].map(async (locale) => renderGuide(
-        await readFile(new URL(`GUIDE.${platform.id}.${locale}.md`, guidesUrl), 'utf8'), locale,
+        await readFile(new URL(`GUIDE.${platform.id}.${locale}.md`, guidesUrl), 'utf8'), locale, isAppleGuide ? 'domain' : 'ip',
       )))
       await writePage(`guide/${platform.id}`, {
-        root: '../../', title: escape(en.title), back: '../?lang=en', backKey: 'guideBack', backText: 'Choose another system',
+        root: '../../', title: escape(en.title), back: '../?lang=en',
+        backKey: isAppleGuide ? 'guideAll' : 'guideBack',
+        backText: isAppleGuide ? 'Back to the setup guide' : 'Choose another system',
         content: guideArticle(en, 'en', platform) + guideArticle(zh, 'zh', platform),
       })
     }),

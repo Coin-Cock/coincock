@@ -24,6 +24,7 @@ const platformFiles = {
   mac: "coincock-frontend-macos-arm64.dmg",
   windows: "coincock-frontend-windows-x64.exe",
   linux: "coincock-frontend-linux-x64.AppImage",
+  android: "coincock-frontend-android.apk",
 };
 const browserLanguage = navigator.languages?.[0] || navigator.language || "";
 const requestedLanguage = new URLSearchParams(location.search).get("lang");
@@ -93,10 +94,10 @@ heroPlayback.addEventListener("click", () => {
 
 function detectPlatform({ userAgentData, platform = "", userAgent = "", maxTouchPoints = 0 }) {
   const system = userAgentData?.platform || platform;
-  if (/android|iphone|ipad|ipod|windows phone/i.test(`${system} ${userAgent}`) ||
-      (/^mac/i.test(system) && maxTouchPoints > 1)) {
-    return "mobile";
-  }
+  if (/ipad|iphone|ipod/i.test(userAgent) || /^ios$/i.test(system) ||
+      (/^mac/i.test(system) && maxTouchPoints > 1)) return "ios";
+  if (/android/i.test(`${system} ${userAgent}`)) return "android";
+  if (/windows phone/i.test(userAgent)) return "";
   if (/chrome ?os|cros/i.test(`${system} ${userAgent}`)) return "";
   if (/^win/i.test(system) || /windows nt/i.test(userAgent)) return "windows";
   if (/^mac/i.test(system) || /macintosh/i.test(userAgent)) return "mac";
@@ -105,7 +106,21 @@ function detectPlatform({ userAgentData, platform = "", userAgent = "", maxTouch
 }
 
 const detectedPlatform = detectPlatform(navigator);
-let selectedPlatform = detectedPlatform === "mobile" ? "" : detectedPlatform;
+let selectedPlatform = detectedPlatform;
+let mobileAssets;
+let mobileAssetsRequest;
+
+function loadMobileAssets() {
+  if (mobileAssetsRequest) return;
+  mobileAssetsRequest = fetch("https://api.github.com/repos/Coin-Cock/coincock/releases/latest")
+    .then((response) => {
+      if (!response.ok) throw new Error("Release lookup failed");
+      return response.json();
+    })
+    .then((data) => { mobileAssets = new Set(data.assets.map((asset) => asset.name)); })
+    .catch(() => { mobileAssets = null; })
+    .finally(renderPlatform);
+}
 
 function renderPlatform() {
   for (const option of platformSelector.elements) {
@@ -113,13 +128,30 @@ function renderPlatform() {
   }
   const platformFile = platformFiles[selectedPlatform];
   const copy = messages[language];
-  downloadButton.hidden = !platformFile;
-  if (platformFile) {
-    downloadButton.href = `${release}/${platformFile}`;
+  const android = selectedPlatform === "android";
+  const apple = selectedPlatform === "ios";
+  const downloadable = platformFile && (!android || mobileAssets?.has(platformFile));
+  const locale = language === "zh-MY" ? "zh" : "en";
+  const destination = apple ? `./guide/iphone-ipad/?lang=${locale}`
+    : downloadable ? `${release}/${platformFile}` : "";
+  downloadButton.hidden = !apple && !platformFile;
+  if (!downloadButton.hidden) {
+    if (destination) {
+      downloadButton.href = destination;
+      downloadButton.removeAttribute("aria-disabled");
+    } else {
+      downloadButton.removeAttribute("href");
+      downloadButton.setAttribute("aria-disabled", "true");
+    }
     downloadLabel.textContent = copy.downloadFor.replace("{platform}", copy[selectedPlatform]);
   }
-  platformHint.hidden = detectedPlatform !== "mobile" || Boolean(selectedPlatform);
+  const hint = !android ? "" : mobileAssets === undefined ? copy.mobileChecking
+    : mobileAssets === null ? copy.mobileLookupFailed : !downloadable ? copy.mobileNotPublished
+    : copy.androidDownloadNote;
+  platformHint.textContent = hint;
+  platformHint.hidden = !hint;
   platformSelector.hidden = false;
+  if (android) loadMobileAssets();
 }
 
 function renderLanguage() {
@@ -149,7 +181,6 @@ function renderLanguage() {
   });
   renderHeroPlayback();
   alignHeroActions();
-  platformHint.textContent = copy.mobileNotice;
   command.textContent = `( set -e; if ! command -v curl >/dev/null; then apt-get update; apt-get install -y curl; fi; work=$(mktemp -d); cd "$work"; trap 'rm -f -- ${installer} ${installer}.sha256; cd /; rmdir -- "$work"' EXIT; url=${release}; curl -fsSL -O "$url/${installer}" -O "$url/${installer}.sha256"; sha256sum -c ${installer}.sha256; bash ${installer} )`;
   copyStatus.textContent = "";
   renderPlatform();

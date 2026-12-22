@@ -8,6 +8,7 @@ accountLayout.js
 ecosystem.config.cjs
 data/
 two_step_keys/
+/_dev_2_backend/data/security/alert_web_push/
 logs/
 *.log
 *.jsonl
@@ -18,8 +19,18 @@ logs/
 *.pem
 *.key
 *.p12
+*.dpapi
+*.p8
 *.pfx
 *.ppk
+*.jks
+*.keystore
+*.mobileprovision
+*.provisionprofile
+*.xcuserstate
+google-services.json
+key.properties
+keystore.properties
 id_rsa*
 id_ed25519*
 
@@ -39,6 +50,8 @@ build/
 target/
 coverage/
 .cache/
+.gradle/
+xcuserdata/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

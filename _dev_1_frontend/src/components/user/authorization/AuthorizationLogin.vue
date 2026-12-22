@@ -9,11 +9,12 @@ import OutboundArrowIcon from '@/components/shared/OutboundArrowIcon.vue'
 import AuthorizationLanguageMenu from './AuthorizationLanguageMenu.vue'
 import { addressFromFields, authorizationState, pairConnection, serverAddress } from '@/services/api/connection'
 import { verifyConnection } from '@/services/api/authorization'
+import { isAppleWebBuild } from '@/services/api/clientPlatform'
 
 const { t } = useI18n()
 const emit = defineEmits(['open-home'])
-const host = ref('')
-const port = ref('27841')
+const host = ref(isAppleWebBuild ? window.location.hostname : '')
+const port = ref(isAppleWebBuild ? window.location.port || '62443' : '27841')
 const code = ref('')
 const error = ref('')
 const busy = ref(false)
@@ -140,18 +141,18 @@ async function login() {
             <div class="authorization-screen__field">
               <div class="authorization-screen__label">
                 <label for="authorization-host">{{ t('ui.authorization.host') }}</label>
-                <InfoIcon :title="t('ui.authorization.host_tip')" />
+                <InfoIcon :title="t(isAppleWebBuild ? 'ui.authorization.web_host_tip' : 'ui.authorization.host_tip')" />
               </div>
-              <input id="authorization-host" :value="host" required spellcheck="false" autocapitalize="off"
-                @input="host = cleanInput($event)" @paste="host = cleanPaste($event)" />
+              <input id="authorization-host" :value="host" :readonly="isAppleWebBuild" required spellcheck="false" autocapitalize="off"
+                @input="host = cleanInput($event)" @paste="!isAppleWebBuild && (host = cleanPaste($event))" />
             </div>
             <div class="authorization-screen__field">
               <div class="authorization-screen__label">
                 <label for="authorization-port">{{ t('ui.authorization.port') }}</label>
-                <InfoIcon :title="t('ui.authorization.port_tip')" align="right" />
+                <InfoIcon :title="t(isAppleWebBuild ? 'ui.authorization.web_host_tip' : 'ui.authorization.port_tip')" align="right" />
               </div>
-              <input id="authorization-port" :value="port" required inputmode="numeric" maxlength="5"
-                @input="port = cleanInput($event)" @paste="port = cleanPaste($event)" />
+              <input id="authorization-port" :value="port" :readonly="isAppleWebBuild" required inputmode="numeric" maxlength="5"
+                @input="port = cleanInput($event)" @paste="!isAppleWebBuild && (port = cleanPaste($event))" />
             </div>
           </div>
           <div class="authorization-screen__field">
@@ -330,6 +331,15 @@ async function login() {
 .authorization-screen__notice--revoked { margin-block-end: 18px; }
 .authorization-screen__notice--revoked, .authorization-screen__error { color: #ff9b94; }
 .authorization-screen__error { margin: 0; font-size: 13px; line-height: 1.6; }
+
+:global(.is-mobile-client) .authorization-screen {
+  --authorization-logo-gap: 28px;
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+:global(.is-mobile-client) .authorization-screen :is(input, textarea) {
+  font-size: 16px;
+}
 .authorization-screen__text-button {
   padding: 0;
   border: 0;

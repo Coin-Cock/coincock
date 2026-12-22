@@ -1,17 +1,19 @@
 <script setup>
 import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useSoftwareUpdate } from '@/composables/app/useSoftwareUpdate'
+import { isDesktopFrontendUpdate, useSoftwareUpdate } from '@/composables/app/useSoftwareUpdate'
 import { systemPowerLocked } from '@/composables/app/systemPowerState'
 import { authorizationState } from '@/services/api/connection'
+import { isAppleWebBuild } from '@/services/api/clientPlatform'
 
 const { t } = useI18n()
 const emit = defineEmits(['preview'])
-const { job, plan, desktop, checking, busy, check, download, discard } = useSoftwareUpdate()
+const { job, plan, desktop, checking, busy, check, download, discard, openMobileDownload } = useSoftwareUpdate()
 const dots = ref('.')
 const error = ref(null)
 const downloaded = computed(() => job.value?.status === 'downloaded' &&
-  (!job.value.frontend || desktop.value?.downloaded))
+  (!job.value.apple_web || isAppleWebBuild) &&
+  (!isDesktopFrontendUpdate(job.value) || desktop.value?.downloaded))
 const installing = computed(() => ['installing', 'restarting', 'awaiting_frontend', 'rolling_back'].includes(job.value?.status))
 const available = computed(() => plan.value?.available && plan.value?.enabled)
 const different = computed(() => plan.value?.latest && plan.value.latest !== plan.value.current)
@@ -21,9 +23,11 @@ const type = (source) => source.frontend && source.backend ? 'combined'
   : source.backend ? 'backend' : source.frontend ? 'frontend' : 'metadata'
 const params = computed(() => ({
   version: plan.value?.latest,
-  type: type(plan.value ?? {}) === 'metadata'
-    ? message('metadata')
-    : message('restart_type', { type: message(type(plan.value)) }),
+  type: plan.value?.apple_web && !plan.value.backend
+    ? message('frontend')
+    : type(plan.value ?? {}) === 'metadata'
+      ? message('metadata')
+      : message('restart_type', { type: message(type(plan.value)) }),
 }))
 
 async function act(action) {
@@ -31,7 +35,8 @@ async function act(action) {
   try {
     await action()
   } catch (cause) {
-    error.value = cause === 'UPDATE_INSTALL_LOCATION' ? 'install_location' : 'failed'
+    error.value = cause === 'UPDATE_INSTALL_LOCATION' ? 'install_location'
+      : cause === 'UPDATE_ANDROID_INSTALL_PERMISSION' ? 'mobile_android_permission' : 'failed'
   }
 }
 
@@ -44,7 +49,9 @@ function confirmDiscard() {
   const current = job.value
   const components = [current.frontend && message('frontend_component'), current.backend && message('backend_component')].filter(Boolean)
   const lines = [message('discard_confirm'), message('discard_components', { components: components.join(' ') })]
-  if (current.frontend) lines.push(message('frontend_directory', { directory: desktop.value?.directory ?? '' }))
+  if (current.frontend) lines.push(message('frontend_directory', {
+    directory: current.apple_web ? current.frontend_directory : desktop.value?.directory ?? '',
+  }))
   if (current.backend) lines.push(message('backend_directory', { directory: current.backend_directory }))
   if (!window.confirm(lines.join('\n'))) return
   void act(discard)
@@ -104,6 +111,14 @@ watch([authorizationState, systemPowerLocked], refresh)
         @click="act(download)"
       >{{ message('download_button') }}</button>
     </template>
+    <button
+      v-if="plan?.mobile_update && !checking"
+      type="button"
+      class="update-text-action"
+      :disabled="busy"
+      :title="message('mobile_android_install')"
+      @click="act(openMobileDownload)"
+    >{{ message('mobile_download', { platform: message(plan.mobile_update.platform), version: plan.latest }) }}</button>
     <span v-if="error || job?.status === 'failed'" class="user-center-update__error" role="status">{{ message(error ?? 'failed') }}</span>
   </div>
 </template>

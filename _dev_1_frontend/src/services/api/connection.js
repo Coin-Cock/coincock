@@ -1,10 +1,10 @@
-import { invoke, isTauri } from '@tauri-apps/api/core'
+import { invoke } from '@tauri-apps/api/core'
 import { shallowRef } from 'vue'
 import { browserCredential, browserDevice } from './browserCredential'
 import { authorizationClientId } from './authorizationClient'
 import { isWebsiteDemo } from '@/websiteDemo/mode'
+import { isAppleWebBuild, isNative } from './clientPlatform'
 
-export const isDesktop = !isWebsiteDemo && isTauri()
 export const serverAddress = shallowRef('')
 export const authorizationState = shallowRef(isWebsiteDemo ? 'unauthenticated' : 'checking')
 export let credentialVersion = 0
@@ -23,18 +23,26 @@ export function normalizeAddress(value) {
   return url.origin
 }
 
+async function readBrowserConnection() {
+  const stored = await browserCredential('get')
+  if (!stored) return null
+  const address = normalizeAddress(stored.address)
+  if (isAppleWebBuild && address !== window.location.origin) return null
+  return { ...stored, address }
+}
+
 export async function loadSavedConnection() {
   if (isWebsiteDemo) return false
   try {
-    if (isDesktop) {
+    if (isNative) {
       const stored = await invoke('backend_address')
       if (!stored) return false
       serverAddress.value = normalizeAddress(stored)
       return await invoke('backend_has_credential')
     }
-    const stored = await browserCredential('get')
+    const stored = await readBrowserConnection()
     if (!stored) return false
-    serverAddress.value = normalizeAddress(stored.address)
+    serverAddress.value = stored.address
     browserToken = stored.token
     return Boolean(browserToken)
   } catch {
@@ -51,7 +59,7 @@ export function clearConnectionCredential(state = 'unauthenticated') {
   credentialVersion++
   const token = browserToken
   browserToken = ''
-  credentialRemoval = isDesktop
+  credentialRemoval = isNative
     ? invoke('forget_backend_credential')
     : navigator.locks.request('coincock.authorization', async () => {
         const stored = await browserCredential('get')
@@ -88,9 +96,10 @@ async function retireBrowserToken(address, token) {
 
 export async function pairConnection(address, code, confirmReplacement, trustDialog) {
   if (isWebsiteDemo) return false
+  if (isAppleWebBuild && address !== window.location.origin) throw new Error('BACKEND_AUTH_ORIGIN_MISMATCH')
   const revoked = authorizationState.value === 'revoked'
   await credentialRemoval.catch(() => {})
-  if (isDesktop) {
+  if (isNative) {
     const replace = await invoke('backend_has_credential')
     if (replace && !revoked && !confirmReplacement()) return false
     const clientId = await authorizationClientId()
@@ -105,7 +114,7 @@ export async function pairConnection(address, code, confirmReplacement, trustDia
     return true
   }
   return navigator.locks.request('coincock.authorization', async () => {
-    const previous = await browserCredential('get')
+    const previous = await readBrowserConnection()
     if (previous?.token && !confirmReplacement()) return false
     await pairBrowserConnection(address, code, previous)
     return true
@@ -124,10 +133,12 @@ async function pairBrowserConnection(address, code, previous) {
       throw new Error('PAIR_CODE_INVALID')
     }
     bundle.origin = normalizeAddress(bundle.origin)
+    if (bundle.web_origin !== undefined) bundle.web_origin = normalizeAddress(bundle.web_origin)
   } catch {
     throw new Error('PAIR_CODE_INVALID')
   }
-  if (bundle.origin !== address) throw new Error('BACKEND_AUTH_ORIGIN_MISMATCH')
+  const issuedAddress = isAppleWebBuild ? bundle.web_origin : bundle.origin
+  if (issuedAddress !== address) throw new Error('BACKEND_AUTH_ORIGIN_MISMATCH')
   const clientId = await authorizationClientId()
   const previousToken = previous?.token
   const sameServer = previous?.address === address

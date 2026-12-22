@@ -9,6 +9,7 @@ from strategies.alert_modules.lifetime import set_alert_expiry_deadline, alert_t
 from strategies.alert_modules.threshold import alert_threshold_matches
 from strategies.alert_modules.runtime_helpers import alert_await_cancelable, alert_wait_cancelable, alert_log
 from strategies.alert_modules.position_quantity_data import fetch_position_quantity, validate_position_quantity, PREFIX
+from strategies.alert_modules.web_push import record_alert_notification_event
 
 
 def quantity_matches(previous, current, condition, threshold):
@@ -73,6 +74,7 @@ async def run_position_quantity(task_id, tasks_db, cancel_event, **params):
                         stats["last_trigger_ts"] = now
                         task["trigger_signal"] = True
                         task["error"] = frontend_i18n(PREFIX + "triggered", {"quantity": value})
+                        record_alert_notification_event(task_id, params.get("enableNotify"), stats["trigger_count"])
                         alert_log(task_id, f"Quantity alert #{stats['trigger_count']}: {value}")
                         if alert_trigger_limit_reached(trigger_limit, stats["trigger_count"]):
                             task["status"] = "COMPLETED"

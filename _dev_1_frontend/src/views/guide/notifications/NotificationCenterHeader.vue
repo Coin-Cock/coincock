@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import TelegramLogoIcon from '@/components/account/socialAccounts/TelegramLogoIcon.vue'
 import DiscordCommunityIcon from '@/components/account/socialAccounts/DiscordCommunityIcon.vue'
+import AlertApplePushSettings from '@/components/strategies/alert/notifications/AlertApplePushSettings.vue'
+import AlertAndroidMonitorSettings from '@/components/strategies/alert/notifications/AlertAndroidMonitorSettings.vue'
 
 defineProps({ markAllDisabled: Boolean })
 const emit = defineEmits(['mark-all'])
@@ -42,6 +44,8 @@ async function copyEmail() {
         {{ $t('ui.notification_center.mark_all_read') }}
       </button>
     </div>
+    <AlertApplePushSettings />
+    <AlertAndroidMonitorSettings />
     <div class="notice-header__bottom">
       <div class="notice-header__contact">
         <span>{{ $t('ui.notification_center.contact') }}</span>

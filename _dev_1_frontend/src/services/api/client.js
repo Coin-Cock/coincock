@@ -4,7 +4,8 @@ import axios from 'axios'
 import { resolveBackendI18nPayloadDeep } from '@/i18n/backendI18nPayload'
 import { addQuoteSymbolToHistory, addSymbolToHistory } from '@/utils/symbolHistory'
 import { isPowerRequestAllowed, systemPowerState } from '@/composables/app/systemPowerState'
-import { authorizationState, clearConnectionCredential, credentialVersion, getBrowserToken, isDesktop, serverAddress } from './connection'
+import { authorizationState, clearConnectionCredential, credentialVersion, getBrowserToken, serverAddress } from './connection'
+import { isNative } from './clientPlatform'
 import { desktopAdapter } from './desktopAdapter'
 import { isWebsiteDemo } from '@/websiteDemo/mode'
 import { getDemoResponse } from '@/websiteDemo/responses'
@@ -86,7 +87,7 @@ const readTradeHistoryFields = (data) => {
 
 // 创建一个 axios 实例
 const api = axios.create({
-  adapter: isDesktop ? desktopAdapter : undefined,
+  adapter: isNative ? desktopAdapter : undefined,
   timeout: 10000, // 10秒超时
 })
 
@@ -111,7 +112,7 @@ api.interceptors.request.use(
     if (!serverAddress.value) throw new axios.CanceledError('BACKEND_ADDRESS_MISSING')
     config.baseURL = serverAddress.value
     config.credentialVersion = credentialVersion
-    if (isDesktop) return config
+    if (isNative) return config
     const token = getBrowserToken()
     if (token) {
       config.headers['x-trade-token'] = token
@@ -167,7 +168,7 @@ api.interceptors.response.use(
 
 export function releaseWebhookReservation(key, keepalive) {
   if (isWebsiteDemo || authorizationState.value !== 'authorized') return Promise.resolve()
-  if (!keepalive || isDesktop || !serverAddress.value) {
+  if (!keepalive || isNative || !serverAddress.value) {
     return api.post('/alerts/webhook/release', { key })
   }
   return fetch(`${serverAddress.value}/alerts/webhook/release`, {

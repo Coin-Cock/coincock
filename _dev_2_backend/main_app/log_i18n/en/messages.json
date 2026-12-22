@@ -1,4 +1,8 @@
 {
+  "alert_web_push.record_failed": "Could not record an Alert notification event ({cause})",
+  "alert_web_push.queue_failed": "Could not process the Alert push queue ({cause})",
+  "alert_web_push.key_failed": "Could not read the Alert push signing key ({cause})",
+  "alert_web_push.provider_rejected": "The Alert push provider rejected delivery (HTTP {status})",
   "software_update.downloaded": "Update {version} downloaded",
   "software_update.stopping": "Draining server activity before updating",
   "software_update.draining_background": "Waiting for background work to finish",

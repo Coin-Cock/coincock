@@ -1,6 +1,7 @@
 import { onMounted, onBeforeUnmount, watch } from 'vue'
 import { tGlobal } from '@/i18n'
 import api from '@/services/api/client'
+import { isMobile } from '@/services/api/clientPlatform'
 import { useToast } from '@/composables/shared/useToast'
 import { requestGlobalTasksFullSnapshot, useGlobalTasks } from '@/composables/tasks/useGlobalTasks'
 import { systemPowerLocked } from '@/composables/app/systemPowerState'
@@ -15,6 +16,8 @@ import {
 } from '@/components/strategies/shared/alertTaskNotificationPrefs'
 import { alertTriggerCount, createAlertNotificationQueue } from './alertNotificationQueue'
 import { createAlertBrowserDelivery } from './alertBrowserDelivery'
+import { refreshApplePush } from './alertApplePush'
+import { refreshAndroidAlertMonitor, updateAndroidAlertMonitorPreferences } from './alertAndroidMonitor'
 
 // 挂在应用外壳，任务列表、计划视图及页面缓存的生命周期均不影响提醒。
 export function useAlertNotificationRuntime() {
@@ -32,10 +35,11 @@ export function useAlertNotificationRuntime() {
 
   const warn = (code) => {
     if (!mounted || warnings.has(code)) return
+    const message = isMobile && code.startsWith('notification_') ? `mobile_${code}` : code
     const toastId = addToast({
       preference: `alert_${code}`,
       title: tGlobal('ui.alert_notifications.attention'),
-      message: tGlobal(`ui.alert_notifications.${code}`),
+      message: tGlobal(`ui.alert_notifications.${message}`),
       type: 'warning',
       duration: 0,
     })
@@ -48,7 +52,9 @@ export function useAlertNotificationRuntime() {
   const delivery = createAlertBrowserDelivery({ warn, recovered, retry: () => pump() })
   const queue = createAlertNotificationQueue({
     storage: localStorage,
-    lock: (name, task) => navigator.locks.request(name, { ifAvailable: true }, (held) => held ? task() : undefined),
+    lock: (name, task) => isMobile
+      ? task()
+      : navigator.locks.request(name, { ifAvailable: true }, (held) => held ? task() : undefined),
     prefs: resolveAlertTaskNotificationPrefs,
     audio: delivery.audio,
     notify: delivery.notify,
@@ -84,6 +90,7 @@ export function useAlertNotificationRuntime() {
     polling = true
     clearTimeout(timer)
     try {
+      await refreshAndroidAlertMonitor()?.catch(() => {})
       // 页面长时间未执行时主动完整查询，覆盖暂停期间已进入终态的任务。
       if (Date.now() - lastPollAt > 30000) requestGlobalTasksFullSnapshot()
       lastPollAt = Date.now()
@@ -101,6 +108,7 @@ export function useAlertNotificationRuntime() {
     pump()
     if (Date.now() - lastWakeAt < 1000 || systemPowerLocked.value) return
     lastWakeAt = Date.now()
+    void refreshApplePush()?.catch(() => {})
     requestGlobalTasksFullSnapshot()
     void poll()
   }
@@ -121,6 +129,10 @@ export function useAlertNotificationRuntime() {
   const settingsUpdated = (event) => {
     const keys = event.detail?.changedKeys || []
     if (!keys.length || keys.includes(FRONTEND_POLLING_KEYS.GLOBAL_TASKS)) void poll()
+  }
+  const notificationPrefsUpdated = () => {
+    void updateAndroidAlertMonitorPreferences()?.catch(() => {})
+    pump()
   }
 
   watch(globalTasks, (tasks) => {
@@ -149,11 +161,13 @@ export function useAlertNotificationRuntime() {
     window.addEventListener('online', wake)
     window.addEventListener('pageshow', wake)
     window.addEventListener('storage', storageUpdated)
-    window.addEventListener(ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT, pump)
+    window.addEventListener(ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT, notificationPrefsUpdated)
     window.addEventListener(FRONTEND_POLLING_SETTINGS_UPDATED_EVENT, settingsUpdated)
     document.addEventListener('visibilitychange', visible)
     document.addEventListener('resume', wake)
-    wake()
+    const pushState = refreshApplePush()
+    if (pushState) void pushState.catch(() => {}).finally(wake)
+    else wake()
   })
 
   onBeforeUnmount(() => {
@@ -166,7 +180,7 @@ export function useAlertNotificationRuntime() {
     window.removeEventListener('online', wake)
     window.removeEventListener('pageshow', wake)
     window.removeEventListener('storage', storageUpdated)
-    window.removeEventListener(ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT, pump)
+    window.removeEventListener(ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT, notificationPrefsUpdated)
     window.removeEventListener(FRONTEND_POLLING_SETTINGS_UPDATED_EVENT, settingsUpdated)
     document.removeEventListener('visibilitychange', visible)
     document.removeEventListener('resume', wake)

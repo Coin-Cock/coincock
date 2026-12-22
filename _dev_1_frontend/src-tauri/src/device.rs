@@ -31,6 +31,11 @@ pub fn model() -> String {
     format_model(model.trim(), "Linux")
 }
 
+#[cfg(target_os = "android")]
+pub fn model() -> String {
+    "Android".to_owned()
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 fn describe(output: std::io::Result<std::process::Output>, system: &str) -> String {
     let model = output
@@ -41,6 +46,7 @@ fn describe(output: std::io::Result<std::process::Output>, system: &str) -> Stri
     format_model(&model, system)
 }
 
+#[cfg(desktop)]
 fn format_model(model: &str, system: &str) -> String {
     if model.is_empty() {
         return system.to_owned();

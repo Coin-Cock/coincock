@@ -22,6 +22,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lifecycle_log
+import apple_web
 
 
 APP = Path("/opt/coincock")
@@ -104,20 +105,17 @@ def auth_operation(service, command, *args):
 def issue(service, messages):
     endpoint = urlsplit(service.public_url)
     certificate = service.certificate.read_text(encoding="utf-8").strip()
-    ca = ssl.PEM_cert_to_DER_cert(certificate)
-    auth = auth_operation(service, "get")
-    payload = json.dumps({
-        "origin": service.public_url,
-        "ca": urlsafe_b64encode(ca).decode("ascii").rstrip("="),
-        "code": auth["code"],
-    }, separators=(",", ":")).encode("utf-8")
-    bundle = "cc1." + urlsafe_b64encode(payload).decode("ascii").rstrip("=")
-    code_lines = wrap(bundle, width=64, break_on_hyphens=False)
-    fields = (
+    ca = urlsafe_b64encode(ssl.PEM_cert_to_DER_cert(certificate)).decode("ascii").rstrip("=")
+    web_site = apple_web.SITE if service.uninstall_command else ""
+    auth = auth_operation(service, "get", service.public_url, ca, web_site)
+    code_lines = wrap(auth["code"], width=64, break_on_hyphens=False)
+    fields = [
         f'{messages["auth_server"]}: {endpoint.hostname}',
         f'{messages["auth_port"]}: {endpoint.port or 443}',
-        f'{messages["auth_code"]}:',
-    )
+    ]
+    if auth["web_origin"]:
+        fields.append(f'{messages["auth_web_address"]}: {auth["web_origin"]}/app/')
+    fields.append(f'{messages["auth_code"]}:')
     notice = messages["auth_notice"]
     width = max(64, display_width(notice), *(display_width(field) for field in fields))
     separator = "-" * width
@@ -237,7 +235,10 @@ class CommandParser(argparse.ArgumentParser):
         self.messages = messages
         self.help_rows = HELP_ROWS
         if can_uninstall:
-            self.help_rows += (("coincock uninstall", "uninstall"),)
+            self.help_rows += (
+                ("coincock ios install [DOMAIN]", "ios_install"),
+                ("coincock uninstall", "uninstall"),
+            )
 
     def print_help(self, file=None):
         width = max(len(command) for command, _ in self.help_rows) + 2
@@ -263,6 +264,9 @@ def parser(messages, can_uninstall):
         commands.add_parser(name)
     if can_uninstall:
         commands.add_parser("uninstall")
+        ios = commands.add_parser("ios")
+        ios.add_argument("action", choices=["install"])
+        ios.add_argument("domain", nargs="?")
     commands.add_parser("check").add_argument("--wait", action="store_true")
     for name in ("get", "list", "wipe"):
         commands.add_parser(name).add_argument("kind", choices=["auth"])
@@ -300,6 +304,8 @@ def main(argv=None, service=None):
         uninstall(service, messages)
     elif command == "get":
         issue(service, messages)
+    elif command == "ios":
+        apple_web.setup(args.domain, urlsplit(service.public_url).hostname, messages)
     elif command == "list":
         list_auth(service, messages)
     elif command == "revoke":

@@ -13,18 +13,7 @@ use tauri::{ipc::Channel, State, WebviewWindow};
 use tokio::sync::oneshot;
 
 use crate::backend_trust::{self, TrustDialog, TrustedCertificate};
-
-const SERVICE: &str = "app.coincock.desktop";
-
-#[cfg(windows)]
-fn credential_entry(origin: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new_with_target(&format!("{SERVICE}:{origin}"), SERVICE, origin)
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn credential_entry(origin: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, origin)
-}
+use crate::token_store::CredentialStore;
 
 #[derive(Deserialize, Serialize)]
 struct Connection {
@@ -42,6 +31,7 @@ struct ActiveConnection {
 pub struct Backend {
     active: RwLock<Option<Arc<ActiveConnection>>>,
     connection_path: PathBuf,
+    credentials: CredentialStore,
     system_client: Client,
     requests: Mutex<HashMap<String, oneshot::Sender<()>>>,
     credential_lock: tokio::sync::Mutex<()>,
@@ -64,7 +54,7 @@ fn parse_address(address: &str) -> Option<Url> {
 }
 
 impl Backend {
-    pub fn new(path: PathBuf) -> Result<Self, reqwest::Error> {
+    pub fn new(path: PathBuf, credentials: CredentialStore) -> Result<Self, reqwest::Error> {
         let system_client = backend_trust::client_builder().build()?;
         let active = fs::read_to_string(&path)
             .ok()
@@ -87,6 +77,7 @@ impl Backend {
         Ok(Self {
             active: RwLock::new(active),
             connection_path: path,
+            credentials,
             system_client,
             requests: Mutex::default(),
             credential_lock: tokio::sync::Mutex::default(),
@@ -99,6 +90,21 @@ impl Backend {
             .ok()?
             .as_ref()
             .map(|active| active.address.clone())
+    }
+
+    #[cfg(target_os = "android")]
+    pub async fn alert_monitor_target(
+        &self,
+    ) -> Option<(tokio::sync::MutexGuard<'_, ()>, String, Option<String>)> {
+        let guard = self.credential_lock.lock().await;
+        let active = self.active.read().ok()?;
+        let active = active.as_ref()?;
+        if active.address.scheme() != "https" {
+            return None;
+        }
+        let origin = active.address.origin().ascii_serialization();
+        let ca = active.trusted_ca.get(&origin).map(|trust| trust.ca.clone());
+        Some((guard, origin, ca))
     }
 
     async fn send(
@@ -127,7 +133,7 @@ impl Backend {
             return Err("INVALID_BACKEND_PATH");
         }
 
-        let credential = read_credential(base)
+        let credential = read_credential(&self.credentials, base)
             .await?
             .ok_or("BACKEND_CREDENTIAL_UNAVAILABLE")?;
         drop(guard);
@@ -234,21 +240,21 @@ pub fn backend_address(state: State<'_, Backend>) -> Option<String> {
 #[tauri::command]
 pub async fn backend_has_credential(state: State<'_, Backend>) -> Result<bool, &'static str> {
     match state.address() {
-        Some(url) => Ok(read_credential(&url).await?.is_some()),
+        Some(url) => Ok(read_credential(&state.credentials, &url).await?.is_some()),
         None => Ok(false),
     }
 }
 
-async fn read_credential(url: &Url) -> Result<Option<String>, &'static str> {
+async fn read_credential(
+    credentials: &CredentialStore,
+    url: &Url,
+) -> Result<Option<String>, &'static str> {
+    let credentials = credentials.clone();
     let origin = url.origin().ascii_serialization();
-    match tauri::async_runtime::spawn_blocking(move || credential_entry(&origin)?.get_password())
+    tauri::async_runtime::spawn_blocking(move || credentials.read(&origin))
         .await
         .map_err(|_| "BACKEND_CREDENTIAL_UNAVAILABLE")?
-    {
-        Ok(token) => Ok(Some(token)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(_) => Err("BACKEND_CREDENTIAL_UNAVAILABLE"),
-    }
+        .map_err(|_| "BACKEND_CREDENTIAL_UNAVAILABLE")
 }
 
 #[tauri::command]
@@ -256,19 +262,13 @@ pub async fn forget_backend_credential(state: State<'_, Backend>) -> Result<(), 
     let _guard = state.credential_lock.lock().await;
     if let Some(url) = state.address() {
         let origin = url.origin().ascii_serialization();
-        tauri::async_runtime::spawn_blocking(move || delete_credential(&origin))
+        let credentials = state.credentials.clone();
+        tauri::async_runtime::spawn_blocking(move || credentials.delete(&origin))
             .await
             .map_err(|_| "BACKEND_CREDENTIAL_UNAVAILABLE")?
             .map_err(|_| "BACKEND_CREDENTIAL_UNAVAILABLE")?;
     }
     Ok(())
-}
-
-fn delete_credential(origin: &str) -> keyring::Result<()> {
-    match credential_entry(origin)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(error),
-    }
 }
 
 async fn retire_credential(client: &Client, url: &Url, token: &str) -> Result<(), &'static str> {
@@ -328,7 +328,7 @@ pub async fn pair_backend(
         .map(|active| active.trusted_ca.clone())
         .unwrap_or_default();
     let previous_token = match &previous {
-        Some(previous) => read_credential(&previous.address).await?,
+        Some(previous) => read_credential(&state.credentials, &previous.address).await?,
         None => None,
     };
     if previous_token.is_some() && !replace {
@@ -404,10 +404,11 @@ pub async fn pair_backend(
     let path = state.connection_path.clone();
     let new_token = reply.token.clone();
     let pending = reply.pending;
+    let credentials = state.credentials.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
         if same_server && !ca_changed {
-            return credential_entry(&saved_origin)
-                .and_then(|entry| entry.set_password(&reply.token))
+            return credentials
+                .save(&saved_origin, &reply.token)
                 .map_err(|_| "BACKEND_CONNECTION_SAVE_FAILED");
         }
         let folder = path.parent().ok_or("BACKEND_CONNECTION_SAVE_FAILED")?;
@@ -419,21 +420,19 @@ pub async fn pair_backend(
         })
         .map_err(|_| "BACKEND_CONNECTION_SAVE_FAILED")?;
         fs::write(&staging, contents).map_err(|_| "BACKEND_CONNECTION_SAVE_FAILED")?;
-        let saved =
-            credential_entry(&saved_origin).and_then(|entry| entry.set_password(&reply.token));
-        if saved.is_err() {
+        if credentials.save(&saved_origin, &reply.token).is_err() {
             let _ = fs::remove_file(&staging);
             return Err("BACKEND_CONNECTION_SAVE_FAILED");
         }
         if let Some(previous) = previous_origin {
-            if delete_credential(&previous).is_err() {
-                let _ = delete_credential(&saved_origin);
+            if credentials.delete(&previous).is_err() {
+                let _ = credentials.delete(&saved_origin);
                 let _ = fs::remove_file(&staging);
                 return Err("BACKEND_CONNECTION_SAVE_FAILED");
             }
         }
         if fs::rename(&staging, path).is_err() {
-            let _ = delete_credential(&saved_origin);
+            let _ = credentials.delete(&saved_origin);
             let _ = fs::remove_file(&staging);
             return Err("BACKEND_CONNECTION_SAVE_FAILED");
         }

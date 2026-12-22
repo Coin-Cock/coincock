@@ -1,4 +1,5 @@
 <script setup>
+import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, ref } from 'vue'
 import BayesStatisticsView from '@/components/order/BayesStatisticsView.vue'
@@ -37,7 +38,7 @@ useHotkeyPageTarget('order-center', handleSectionClick)
 <template>
   <div class="main-layout layout-docked-aside order-center-view">
     <div class="layout-docked-aside__shell">
-      <section class="trade-panel layout-docked-aside__aside layout-docked-menu">
+      <DockedPageMenu page="order-center">
         <button
           v-for="section in sectionEntries"
           :key="section.id"
@@ -48,7 +49,7 @@ useHotkeyPageTarget('order-center', handleSectionClick)
         >
           <div class="layout-docked-menu__item-title">{{ $t(section.titleKey) }}</div>
         </button>
-      </section>
+      </DockedPageMenu>
 
       <div class="layout-docked-aside__main">
         <KeepAlive>

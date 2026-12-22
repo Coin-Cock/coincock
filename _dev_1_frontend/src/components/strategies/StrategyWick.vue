@@ -1,5 +1,7 @@
 <!-- src/components/strategies/StrategyWick.vue -->
 <script setup>
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
+import { readCustomSelectDefault } from '@/utils/customSelectDefault'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
 import { usePageConfigMemory } from '@/composables/user/usePageConfigMemory'
 import { tGlobal } from '@/i18n'
@@ -266,6 +268,7 @@ watch(
 /* 修改结束 */
 
 // RSI 级别选项
+const mobileLayout = useMobileLayout()
 const rsiTfOptions = [
   { value: 'NONE', label: tGlobal('strategy.strategy_wick.label.no_rsi') },
   { value: '1m', label: '1min' },
@@ -841,6 +844,14 @@ onMounted(() => {
   wickRestoreBoolean('s2_rb_en', s2_rb_enable)
   wickRestoreValue('s2_rb_ratio', s2_rb_ratio)
   // wickRestoreValue('s2_rb_amount', s2_rb_amount) // Removed caching
+
+  if (mobileLayout?.compact.value) {
+    const timeframe = readCustomSelectDefault('wick_rsi_tf')
+    if (rsiTfOptions.some(option => option.value === timeframe)) {
+      s1_rsi_tf.value = timeframe
+      s2_rsi_tf.value = timeframe
+    }
+  }
 
   const savedOrderMode = localStorage.getItem('wick_order_mode')
   if (savedOrderMode !== null && !isLocked('orderMode')) {

@@ -131,6 +131,12 @@ export const resolveAlertTaskNotificationPrefs = (task) => {
   }
 }
 
+export function readAlertNotificationOverrides() {
+  return Object.fromEntries(Object.entries(readAlertTaskNotificationOverrideMap())
+    .filter(([, prefs]) => Object.prototype.hasOwnProperty.call(prefs, 'enableNotify'))
+    .map(([taskId, prefs]) => [taskId, prefs.enableNotify]))
+}
+
 export const setAlertTaskNotificationOverride = (taskId, key, value) => {
   const normalizedTaskId = normalizeTaskId(taskId)
   if (!normalizedTaskId || !ALERT_TASK_NOTIFICATION_KEYS.includes(key)) return

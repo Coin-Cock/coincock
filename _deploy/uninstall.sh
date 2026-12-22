@@ -25,6 +25,9 @@ fi
 if [[ -f /etc/systemd/system/coincock-webhook.service ]]; then
   systemctl disable --now coincock-webhook.service
 fi
+if [[ -f /etc/systemd/system/coincock-apple-web.service ]]; then
+  systemctl disable --now coincock-apple-web.service
+fi
 log uninstall_service_accounts
 if [[ -f /var/lib/coincock/operator-rule ]]; then
   rm -f -- /etc/sudoers.d/coincock-operator
@@ -39,7 +42,7 @@ log uninstall_config
 rm -f -- /etc/profile.d/coincock-cc.sh /etc/tmpfiles.d/coincock-lifecycle.conf \
   /var/log/coincock/coincock.service.jsonl \
   /etc/systemd/system/coincock.service /etc/systemd/system/coincock-proxy.service \
-  /etc/systemd/system/coincock-webhook.service
+  /etc/systemd/system/coincock-webhook.service /etc/systemd/system/coincock-apple-web.service
 rmdir --ignore-fail-on-non-empty -- /var/log/coincock 2>/dev/null || :
 systemctl daemon-reload
 log uninstall_operator

@@ -6,7 +6,7 @@ const storageKey = 'trade_official_notice_popup_priorities'
 export function normalizeNoticePopupPriorities(value) {
   return Array.isArray(value)
     ? OFFICIAL_NOTICE_PRIORITIES.filter((priority) => value.includes(priority))
-    : ['urgent']
+    : ['important', 'urgent']
 }
 
 function readPriorities() {

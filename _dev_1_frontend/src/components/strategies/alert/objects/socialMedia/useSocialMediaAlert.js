@@ -1,5 +1,7 @@
 import { tGlobal } from '@/i18n'
 import { ref, watch, computed } from 'vue'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
+import { readCustomSelectDefault } from '@/utils/customSelectDefault'
 import { fetchDiscordMonitorTasks } from '@/components/discordMonitor/discordMonitorTaskService'
 import { fetchTelegramMonitorTasks } from '@/components/telegramMonitor/telegramMonitorTaskService'
 import { fetchTwitterMonitorTasks } from '@/components/twitterMonitor/twitterMonitorTaskService'
@@ -274,12 +276,17 @@ export function useSocialMediaAlert(dependencies) {
 }
 
 export function watchSocialMediaAlert(dependencies) {
+  const mobileLayout = useMobileLayout()
   watch(
     dependencies.alertIsSocialMediaMode,
     (enabled) => {
       if (!enabled) return
       if (!dependencies.alertSelectedSocialMediaPlatform.value) {
-        dependencies.socialMediaPlatform.value = dependencies.SOCIAL_MEDIA_PLATFORM_TWITTER
+        const starred = mobileLayout?.compact.value
+          ? readCustomSelectDefault(dependencies.platformStorageKey)
+          : null
+        dependencies.socialMediaPlatform.value = dependencies.socialMediaPlatformOptions.value
+          .some(option => option.value === starred) ? starred : dependencies.SOCIAL_MEDIA_PLATFORM_TWITTER
       }
       void dependencies.ensureSocialMediaAlertResources()
     },

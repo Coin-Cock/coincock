@@ -1421,6 +1421,16 @@ label {
   align-items: center;
   justify-content: center;
 }
+.smart-tooltip-trigger > .smart-split-mode-btn {
+  min-inline-size: 0;
+  text-align: center;
+  padding-inline: 4px;
+  white-space: normal;
+  line-height: 1.15;
+}
+.smart-btn-wrapper:has(.smart-split-mode-btn.active) ~ .split-input input {
+  text-align: center;
+}
 .smart-btn-unified:hover,
 .smart-btn-unified:focus-visible {
   border-color: var(--text-tertiary) !important;

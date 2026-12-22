@@ -1,9 +1,13 @@
 import { tGlobal } from '@/i18n'
 import { DEFAULT_ALERT_AUDIO_FILE } from '@/constants/app/alertAudioFiles'
+import { isMobile } from '@/services/api/clientPlatform'
+import { showMobileAlertNotification } from './alertMobileDelivery'
+import { applePushEnabled } from './alertApplePush'
+import { androidAlertMonitor } from './alertAndroidMonitor'
+import { ensureAlertWorker } from './alertWorker'
 
 export function createAlertBrowserDelivery({ warn, recovered, retry }) {
   let context = null
-  let registration = null
   let closed = false
   const buffers = new Map()
   const sources = new Map()
@@ -93,67 +97,44 @@ export function createAlertBrowserDelivery({ warn, recovered, retry }) {
     }
   }
 
-  const ensureRegistration = () => {
-    if (!registration) {
-      registration = (async () => {
-        const reg = await navigator.serviceWorker.register(new URL('alert-notification-worker.js', baseUrl), {
-          scope: new URL('alert-notifications/', baseUrl).href,
-          updateViaCache: 'none',
-        })
-        if (reg.active) return reg
-        await new Promise((resolve, reject) => {
-          const worker = reg.installing || reg.waiting
-          const finish = (error) => {
-            clearTimeout(timer)
-            worker?.removeEventListener('statechange', changed)
-            if (error) reject(error)
-            else resolve()
-          }
-          const changed = () => {
-            if (worker.state === 'activated') finish()
-            else if (worker.state === 'redundant') finish(new Error('Alert worker redundant'))
-          }
-          const timer = setTimeout(() => finish(new Error('Alert worker activation timeout')), 5000)
-          worker?.addEventListener('statechange', changed)
-          if (worker) changed()
-        })
-        return reg
-      })().catch((error) => {
-        registration = null
-        throw error
-      })
-    }
-    return registration
-  }
-
   const notify = async (entry) => {
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-      warn('notification_blocked')
-      throw new Error('Alert notification permission required')
-    }
+    if (applePushEnabled.value || androidAlertMonitor.value.ready) return
+    const symbol = String(entry.task.params?.symbol || '').trim()
+    const title = tGlobal('ui.alert_notifications.title', { symbol })
+    const detail = entry.task.error || tGlobal('ui.task_list.text.alert_triggered')
+    const body = entry.added > 1
+      ? `${detail}\n${tGlobal('ui.alert_notifications.multiple_triggers', { count: entry.added })}`
+      : detail
+    let allowed
     try {
-      const reg = await ensureRegistration()
-      if (closed) throw new Error('Alert delivery stopped')
-      const symbol = String(entry.task.params?.symbol || '').trim()
-      const title = tGlobal('ui.alert_notifications.title', { symbol })
-      const detail = entry.task.error || tGlobal('ui.task_list.text.alert_triggered')
-      const body = entry.added > 1
-        ? `${detail}\n${tGlobal('ui.alert_notifications.multiple_triggers', { count: entry.added })}`
-        : detail
-      await reg.showNotification(title, {
-        body,
-        tag: `alert-${entry.id}`,
-        renotify: true,
-        requireInteraction: true,
-        silent: false,
-        data: { url: baseUrl.href },
-      })
-      recovered('notification_blocked')
-      recovered('notification_failed')
+      if (isMobile) {
+        if (closed) throw new Error('ALERT_DELIVERY_STOPPED')
+        allowed = await showMobileAlertNotification(title, body)
+      } else {
+        allowed = typeof Notification !== 'undefined' && Notification.permission === 'granted'
+        if (allowed) {
+          const reg = await ensureAlertWorker()
+          if (closed) throw new Error('Alert delivery stopped')
+          await reg.showNotification(title, {
+            body,
+            tag: `alert-${entry.id}`,
+            renotify: true,
+            requireInteraction: true,
+            silent: false,
+            data: { url: baseUrl.href },
+          })
+        }
+      }
     } catch (error) {
       warn('notification_failed')
       throw error
     }
+    if (!allowed) {
+      warn('notification_blocked')
+      throw new Error('Alert notification permission required')
+    }
+    recovered('notification_blocked')
+    recovered('notification_failed')
   }
 
   return {

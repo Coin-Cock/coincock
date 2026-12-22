@@ -10,7 +10,7 @@ const licensePath = fileURLToPath(new URL('../LICENSE', import.meta.url))
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
-  base: mode === 'website-demo' ? '/demo/' : '/',
+  base: { 'website-demo': '/demo/', 'apple-web': '/app/' }[mode] ?? '/',
   envDir: false,
   envPrefix: 'COINCOCK_PUBLIC_',
   define: {

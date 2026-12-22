@@ -1,0 +1,15 @@
+{
+  "identifier": "app.coincock.mobile",
+  "app": {
+    "windows": [{ "label": "main", "title": "Coincock" }],
+    "security": {
+      "capabilities": [
+        { "identifier": "mobile", "windows": ["main"], "permissions": ["core:default"] }
+      ]
+    }
+  },
+  "bundle": {
+    "android": { "minSdkVersion": 29 },
+    "resources": []
+  }
+}

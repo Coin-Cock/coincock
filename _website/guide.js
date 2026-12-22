@@ -6,11 +6,14 @@ const guideUrl = new URL(location.href);
 const browserLocale = navigator.languages?.[0] || navigator.language || "";
 const guideLocaleParam = guideUrl.searchParams.get("lang");
 let guideLocale = /^zh(?:-|$)/i.test(guideLocaleParam || browserLocale) ? "zh" : "en";
-const exampleAddress = "203.0.113.10";
 const guideAddressInputs = document.querySelectorAll("[data-guide-address]");
 const guideAddressNotes = document.querySelectorAll("[data-guide-address-note]");
+const addressInput = guideAddressInputs[0];
+const exampleAddress = addressInput?.placeholder;
+const domainInput = addressInput?.dataset.guideAddress === "domain";
+const addressKey = domainInput ? "guideDomain" : "guideAddress";
 const addressExamples = [];
-let addressStatus = "guideAddressHint";
+let addressStatus = "Hint";
 
 for (const section of document.querySelectorAll("[data-guide-address-examples]")) {
   const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
@@ -33,14 +36,16 @@ function validGuideAddress(value) {
 }
 
 function showGuideAddressStatus(copy) {
-  for (const note of guideAddressNotes) note.textContent = copy[addressStatus];
+  for (const note of guideAddressNotes) note.textContent = copy[addressKey + addressStatus];
 }
 
+const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 for (const input of guideAddressInputs) {
   input.closest("[data-guide-address-panel]").hidden = false;
   input.addEventListener("input", () => {
-    const value = input.value.trim();
-    const valid = validGuideAddress(value);
+    const trimmed = input.value.trim();
+    const value = domainInput ? trimmed.toLowerCase() : trimmed;
+    const valid = domainInput ? domainPattern.test(value) : validGuideAddress(value);
     const invalid = Boolean(value && !valid);
     for (const field of guideAddressInputs) {
       if (field !== input) field.value = input.value;
@@ -49,7 +54,7 @@ for (const input of guideAddressInputs) {
     for (const [node, original] of addressExamples) {
       node.data = valid ? original.replaceAll(exampleAddress, value) : original;
     }
-    addressStatus = valid ? "guideAddressApplied" : invalid ? "guideAddressInvalid" : "guideAddressHint";
+    addressStatus = valid ? "Applied" : invalid ? "Invalid" : "Hint";
     showGuideAddressStatus(messages[guideLocale === "zh" ? "zh-MY" : "en"]);
   });
 }

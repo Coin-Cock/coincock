@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
+import { getVersion } from '@tauri-apps/api/app'
 import { ref } from 'vue'
 import api from '@/services/api/client'
-import { authorizationState, isDesktop, serverAddress } from '@/services/api/connection'
+import { authorizationState, serverAddress } from '@/services/api/connection'
+import { isAndroidNative, isAppleWebBuild, isDesktop } from '@/services/api/clientPlatform'
 import { runWithTwoStep } from '@/services/api/twoStepVerification'
 import { useVersionInfo } from '@/composables/app/useVersionInfo'
 import { serverUpdateProgress, systemPowerState } from '@/composables/app/systemPowerState'
@@ -16,6 +18,7 @@ let pollRequest
 let checkRequest
 
 export const softwareUpdateJob = job
+export const isDesktopFrontendUpdate = (current) => Boolean(current?.frontend && !current.apple_web)
 export const isServerUpdateActive = (current) => current?.backend &&
   ['installing', 'restarting', 'awaiting_frontend', 'rolling_back'].includes(current.status)
 
@@ -70,6 +73,10 @@ export async function pollSoftwareUpdate(loadVersionInfo, { discover = false } =
       }
     }
     if (job.value?.status === 'finished' && previous?.status !== 'finished') {
+      if (isAppleWebBuild && job.value.apple_web && previous?.id === job.value.id) {
+        window.location.reload()
+        return
+      }
       await loadVersionInfo({ force: true })
       if (plan.value) plan.value = { ...plan.value, current: job.value.version, available: false }
     }
@@ -98,8 +105,15 @@ export function useSoftwareUpdate() {
     const address = serverAddress.value
     checkRequest = (async () => {
       const local = await desktopInfo()
+      const mobile = isAndroidNative
+        ? { mobile_platform: 'android', mobile_version: await getVersion() }
+        : {}
       const { data } = await api.get(`${endpoint}/check`, {
-        params: { frontend_version: local?.supported ? local.version : undefined },
+        params: {
+          frontend_version: local?.supported ? local.version : undefined,
+          apple_web: isAppleWebBuild,
+          ...mobile,
+        },
         timeout: 55000,
       })
       if (address !== serverAddress.value) return
@@ -138,20 +152,21 @@ export function useSoftwareUpdate() {
       const target = plan.value
       const payload = {
         tag: target.tag, frontend_version: desktop.value?.supported ? desktop.value.version : null,
+        apple_web: isAppleWebBuild,
       }
       const response = await runWithTwoStep('system_upgrade_download', () =>
         api.post(`${endpoint}/download`, payload, { timeout: 55000 }),
-        { checkFirst: target.backend },
+        { checkFirst: target.backend || target.apple_web },
       )
       if (!response) return
       const { data } = response
       job.value = data
       const result = await Promise.allSettled([
         readDownload(),
-        data.frontend ? invoke('desktop_update_download', { tag: data.tag }) : Promise.resolve(),
+        isDesktopFrontendUpdate(data) ? invoke('desktop_update_download', { tag: data.tag }) : Promise.resolve(),
       ])
       if (result.some((item) => item.status === 'rejected')) {
-        if (data.frontend) await invoke('desktop_update_discard', { tag: data.tag })
+        if (isDesktopFrontendUpdate(data)) await invoke('desktop_update_discard', { tag: data.tag })
         if (['downloaded', 'failed'].includes(job.value?.status)) {
           await api.post(`${endpoint}/discard`, { id: data.id })
           job.value = null
@@ -164,11 +179,20 @@ export function useSoftwareUpdate() {
 
   function discard() {
     return withBusy(async () => {
-      const { id, tag, frontend } = job.value
-      if (frontend) await invoke('desktop_update_discard', { tag })
+      const { id, tag } = job.value
+      if (isDesktopFrontendUpdate(job.value)) await invoke('desktop_update_discard', { tag })
       await api.post(`${endpoint}/discard`, { id })
       job.value = null
       await check()
+    })
+  }
+
+  function openMobileDownload() {
+    return withBusy(async () => {
+      if (isAndroidNative && plan.value?.mobile_update) {
+        const { tag, sha256, size } = plan.value.mobile_update
+        await invoke('open_mobile_update', { tag, sha256, size })
+      }
     })
   }
 
@@ -181,10 +205,11 @@ export function useSoftwareUpdate() {
     return withBusy(async () => {
       const current = job.value
       if (current?.id !== id || current.status !== 'downloaded') return
-      if (current.frontend) await invoke('desktop_update_preflight')
+      const desktopFrontend = isDesktopFrontendUpdate(current)
+      if (desktopFrontend) await invoke('desktop_update_preflight')
       const response = await runWithTwoStep('system_upgrade', () =>
         api.post(`${endpoint}/install`, { id: current.id }),
-        { checkFirst: current.backend },
+        { checkFirst: current.backend || current.apple_web },
       )
       if (!response) return
       job.value = response.data
@@ -192,8 +217,12 @@ export function useSoftwareUpdate() {
         serverUpdateProgress.value = response.data.progress
         systemPowerState.value = 'updating'
       }
-      if (!current.frontend) {
+      if (!desktopFrontend) {
         if (response.data.status === 'finished') {
+          if (isAppleWebBuild && current.apple_web) {
+            window.location.reload()
+            return
+          }
           await loadVersionInfo({ force: true })
           await check()
         }
@@ -212,5 +241,5 @@ export function useSoftwareUpdate() {
     })
   }
 
-  return { job, plan, desktop, checking, busy, check, download, discard, loadPreview, install }
+  return { job, plan, desktop, checking, busy, check, download, discard, loadPreview, install, openMobileDownload }
 }

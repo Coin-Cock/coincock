@@ -54,31 +54,37 @@ export const SIDEBAR_TOP_NAV_ITEMS = Object.freeze([
   },
   {
     id: 'assets-overview',
+    hasSections: true,
     labelKey: 'ui.app.text.sidebar_assets_overview',
     icon: AssetsOverviewIcon,
   },
   {
     id: 'order-center',
+    hasSections: true,
     labelKey: 'ui.app.text.sidebar_order_center',
     icon: OrderCenterIcon,
   },
   {
     id: 'api-keys',
+    hasSections: true,
     labelKey: 'ui.app.text.sidebar_api_keys',
     icon: ApiKeyIcon,
   },
   {
     id: 'social-media-monitor',
+    hasSections: true,
     labelKey: 'ui.app.text.sidebar_social_media_monitor',
     icon: SocialMediaMonitorIcon,
   },
   {
     id: 'utility-tools',
+    hasSections: true,
     labelKey: 'ui.app.text.sidebar_utility_tools',
     icon: UtilityToolsIcon,
   },
   {
     id: 'usage-guide',
+    hasSections: true,
     labelKey: 'ui.app.text.sidebar_usage_guide',
     icon: UsageGuideIcon,
   },
@@ -96,6 +102,7 @@ export const SIDEBAR_BOTTOM_ACTION_ITEMS = Object.freeze([
 export const SIDEBAR_BOTTOM_PAGE_NAV_ITEMS = Object.freeze([
   {
     id: 'settings',
+    hasSections: true,
     labelKey: 'ui.app.text.sidebar_settings',
     icon: SettingsIcon,
     visibilityLocked: true,

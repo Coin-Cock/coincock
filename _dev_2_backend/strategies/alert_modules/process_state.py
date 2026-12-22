@@ -13,6 +13,7 @@ from strategies.alert_modules.lifetime import (
 )
 from strategies.alert_modules.runtime_helpers import alert_log, alert_wait_cancelable
 from strategies.alert_modules.process_state_catalog import possible_process_states
+from strategies.alert_modules.web_push import record_alert_notification_event
 
 PREFIX = "strategy.strategy_alert.process_state."
 
@@ -149,6 +150,7 @@ async def run_process_state(task_id, tasks_db, cancel_event, **params):
                     task["error"] = frontend_i18n(PREFIX + "triggered", {"before": previous, "after": current})
                     stats.update(trigger_count=count, last_trigger_ts=now,
                                  process_trigger_before=previous, process_trigger_after=current)
+                    record_alert_notification_event(task_id, params.get("enableNotify"), count)
                     alert_log(task_id, log_message(
                         'strategies_alert_modules_process_state.run_process_state_01',
                         f"{count}",

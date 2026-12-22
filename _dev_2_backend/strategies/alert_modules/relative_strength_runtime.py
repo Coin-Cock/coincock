@@ -15,6 +15,7 @@ from strategies.alert_modules.lifetime import set_alert_expiry_deadline
 from strategies.alert_modules.market_config import alert_resolve_market_type, alert_resolve_price_type
 from strategies.alert_modules.relative_strength import PREFIX, RelativeStrength, failure
 from strategies.alert_modules.runtime_helpers import alert_cleanup_with_timeout, alert_log
+from strategies.alert_modules.web_push import record_alert_notification_event
 
 
 class MonitoringEnded(Exception):
@@ -176,6 +177,7 @@ async def run_relative_strength(task_id, tasks_db, cancel_event, **params):
                     task["trigger_signal"] = True
                     task["error"] = frontend_i18n(PREFIX + "triggered_" + state.mode.lower(), {"difference": snapshot["current"], "count": state.required})
                     stats.update(trigger_count=trigger_count, last_trigger_ts=last_trigger)
+                    record_alert_notification_event(task_id, params["enableNotify"], trigger_count)
                     alert_log(task_id, log_message(
                         'strategies_alert_modules_relative_strength_runtime.run_relative_strength_02',
                         f"{trigger_count}",

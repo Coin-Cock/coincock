@@ -1,4 +1,5 @@
 <script setup>
+import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import ReleaseNotes from '@/components/shared/ReleaseNotes.vue'
@@ -183,7 +184,7 @@ useHotkeyPageTarget('usage-guide', (id) => { activeSectionId.value = id })
 <template>
   <div class="main-layout layout-docked-aside usage-guide-view">
     <div class="layout-docked-aside__shell">
-      <section class="trade-panel layout-docked-aside__aside layout-docked-menu">
+      <DockedPageMenu page="usage-guide">
         <button
           v-for="section in sectionEntries"
           :key="section.id"
@@ -194,7 +195,7 @@ useHotkeyPageTarget('usage-guide', (id) => { activeSectionId.value = id })
         >
           <div class="layout-docked-menu__item-title">{{ $t(section.titleKey) }}</div>
         </button>
-      </section>
+      </DockedPageMenu>
 
       <div class="layout-docked-aside__main">
         <NotificationCenterView v-if="activeSectionId === USAGE_GUIDE_SECTION_ID_NOTIFICATIONS" />

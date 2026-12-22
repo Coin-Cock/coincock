@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import shutil
 
+from main_app import apple_web_release as web
+
 ROOT = Path(os.environ["COINCOCK_UPDATE_ROOT"]) if "COINCOCK_UPDATE_ROOT" in os.environ else None
 METADATA = Path(os.environ["COINCOCK_VERSION_RELEASE_FILE"]) if ROOT else None
 
@@ -67,6 +69,19 @@ def is_trial():
     return ROOT is not None and read_json(ROOT / "active.json").get("trial") == "started"
 
 
+def restore_apple_web(current):
+    previous = current.get("previous_apple_web")
+    if not previous:
+        return
+    with web.lock():
+        if web.active_tag() == current["tag"]:
+            web.switch(previous)
+        web.discard_release(current["tag"])
+        backup = ROOT / "download" / "previous-version-release"
+        if backup.exists():
+            os.replace(backup, METADATA)
+
+
 def select_backend(base):
     """Select the validated release, or go back if its first startup failed."""
     if ROOT is None:
@@ -86,6 +101,10 @@ def select_backend(base):
             shutil.rmtree(downloads)
         write_status("failed", 0, error="BACKEND_ROLLED_BACK")
     if active.get("trial") == "started":
+        if current.get("apple_web") and current.get("status") == "finished" and current["tag"] == active["tag"]:
+            write_json(pointer, {"tag": active["tag"]})
+            return release_directory(active["tag"]), None
+        restore_apple_web(current)
         remove_release(active["tag"])
         previous = active["previous"]
         write_json(pointer, {"tag": previous} if previous else {})
@@ -107,6 +126,12 @@ def select_backend(base):
         if downloads.exists():
             shutil.rmtree(downloads)
         write_status("failed", 0, error="BACKEND_ROLLED_BACK")
+    elif current.get("status") == "installing" and current.get("apple_web"):
+        restore_apple_web(current)
+        downloads = ROOT / "download"
+        if downloads.exists():
+            shutil.rmtree(downloads)
+        write_status("failed", 0, error="FRONTEND_INSTALL_FAILED")
     backend = release_directory(active["tag"]) if active else base
     return backend, boot_context(current, event) if event else None
 

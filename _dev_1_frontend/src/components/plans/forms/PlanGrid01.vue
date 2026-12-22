@@ -14,6 +14,8 @@ import TradePairSymbolInput from '@/components/shared/TradePairSymbolInput.vue'
 import RefreshBtn from '@/components/shared/RefreshBtn.vue'
 import { useToast } from '@/composables/shared/useToast'
 import { useBaseData } from '@/composables/app/useBaseData'
+import { useMobileLayout } from '@/composables/app/useMobileLayout'
+import { readCustomSelectDefault } from '@/utils/customSelectDefault'
 import { POSITION_SCENE_KEYS } from '@/composables/market/runtimeSceneLabels'
 import {
   alertSubmitBlockReason,
@@ -86,6 +88,12 @@ const PLAN_GRID01_POSITIVE_DECIMAL_STEP_ATTR01 = '0.00000001'
 const PLAN_GRID01_DEFAULT_MAKER_FEE_RATE01 = '0.02'
 const PLAN_GRID01_DEFAULT_TAKER_FEE_RATE01 = '0.05'
 
+const mobileLayout = useMobileLayout()
+const grid01ReadExecutionDefault01 = (key, initial) => {
+  const saved = mobileLayout?.compact.value ? readCustomSelectDefault(key) : null
+  return saved === 'CHASE' || saved === 'MARKET' ? saved : initial
+}
+
 const grid01TriggerCondition01 = ref('>=')
 const grid01TriggerPrice01 = ref('')
 const grid01RsiTriggerEnabled01 = ref(false)
@@ -101,7 +109,7 @@ const grid01PriceUpper01 = ref(localStorage.getItem(PLAN_GRID01_PRICE_UPPER_STOR
 const grid01TakeProfitMode01 = ref(
   localStorage.getItem(PLAN_GRID01_TAKE_PROFIT_MODE_STORAGE_KEY01) || 'PRICE',
 )
-const grid01TakeProfitExecution01 = ref('CHASE')
+const grid01TakeProfitExecution01 = ref(grid01ReadExecutionDefault01(PLAN_GRID01_TAKE_PROFIT_EXECUTION_STORAGE_KEY01, 'CHASE'))
 const grid01TakeProfitValue01 = ref('')
 const grid01GridCount01 = ref(localStorage.getItem(PLAN_GRID01_GRID_COUNT_STORAGE_KEY01) || '6')
 const grid01Distribution01 = ref(
@@ -110,7 +118,7 @@ const grid01Distribution01 = ref(
 const grid01StopLossMode01 = ref(
   localStorage.getItem(PLAN_GRID01_STOP_LOSS_MODE_STORAGE_KEY01) || 'PRICE',
 )
-const grid01StopLossExecution01 = ref('MARKET')
+const grid01StopLossExecution01 = ref(grid01ReadExecutionDefault01(PLAN_GRID01_STOP_LOSS_EXECUTION_STORAGE_KEY01, 'MARKET'))
 const grid01StopLossValue01 = ref('')
 const grid01CreateBehavior01 = ref(localStorage.getItem(PLAN_GRID01_CREATE_BEHAVIOR_STORAGE_KEY01) || 'MARKET')
 const grid01TerminateBehavior01 = ref(

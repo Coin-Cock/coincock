@@ -13,6 +13,7 @@ from strategies.alert_modules.position_quantity import run_position_quantity
 from strategies.alert_modules.price_volatility import price_volatility_amplitude, validate_price_volatility_unit
 from strategies.alert_modules.threshold import alert_threshold_matches
 from strategies.alert_modules.webhook import run_webhook
+from strategies.alert_modules.web_push import record_alert_notification_event
 from datetime import datetime
 from exchanges.core.symbol_input import build_exchange_symbol_input
 from market_feed import feed
@@ -498,6 +499,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         stats = tasks_db[task_id].setdefault('realtime_stats', {})
         stats['trigger_count'] = trigger_count
         stats['last_trigger_ts'] = last_trigger_time
+        record_alert_notification_event(task_id, enable_notify, trigger_count)
     
     try:
         while not cancel_event.is_set():

@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import './assets/styles/main.css'
+import './assets/styles/mobileAppLayout.css'
 import i18n, { initializeI18n } from './i18n'
 import { numberInput } from './directives/numberInput'
 import { optionTitle } from './directives/optionTitle'

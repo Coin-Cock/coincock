@@ -1,4 +1,16 @@
 {
+  "trading_panel_select_defaults": {
+    "title": "交易面板列表默认选项",
+    "empty": "此类型没有可设默认值的下拉列表。",
+    "timeframe": "周期",
+    "price_reference": "参考价格",
+    "okx": "OKX",
+    "gate": "Gate",
+    "execution_method": "执行方式",
+    "plan_type": "计划类型",
+    "prerequisite": "前置触发条件",
+    "volatility_direction": "波动方向"
+  },
   "notification_center": {
     "title": "通知中心",
     "loading": "正在加载官方通知…",
@@ -34,6 +46,10 @@
     "copy_failed": "邮箱复制失败"
   },
   "software_update": {
+    "android": "Android",
+    "mobile_download": "下载 {platform} v{version}",
+    "mobile_android_install": "下载并校验更新后，按 Android 系统提示确认覆盖安装",
+    "mobile_android_permission": "请允许 CoinCock 安装应用，返回后再次点击下载。",
     "latest_version": "最新版本",
     "pending_version": "待安装版本",
     "download_button": "下载更新",
@@ -69,6 +85,8 @@
     "install_backend": "“后端更新”需要重启您的服务器端服务，这个过程将会取消您的所有进程（相当于“标准重启”）。请在您没有剩余进程的时候再执行更新。",
     "install_frontend": "“前端更新”会自动安装已下载的客户端并重启，不会影响服务器上正在运行的各类进程。",
     "install_combined": "“组合更新”需要重启您的服务器端服务，这个过程将会取消您的所有进程（相当于“标准重启”）。请在您没有剩余进程的时候再执行更新。\n客户端也会自动安装并重启，服务器更新会独立继续。",
+    "install_apple_web_frontend": "VPS 会安装新版 iPhone 和 iPad 网页前端，完成后自动重新加载页面。服务器上的进程继续运行。",
+    "install_apple_web_combined": "VPS 会重启交易后端，再安装新版 iPhone 和 iPad 网页前端。重启会取消正在运行的进程，请在没有剩余进程时安装。更新完成后会自动重新加载页面。",
     "install_metadata": "本次仅更新版本信息。",
     "install_confirm": "确认安装更新吗 ?"
   },
@@ -100,6 +118,7 @@
     "release_version": "总版本：{version}",
     "host": "服务器地址",
     "host_tip": "HTTPS 地址\n支持 IPv4、IPv6 及域名",
+    "web_host_tip": "网页应用使用您在 Safari 中打开的 HTTPS 域名和端口。",
     "port": "监听端口",
     "port_tip": "本项目默认由 Caddy 终结 TLS 并反向代理，请填写 Caddy 的 HTTPS 监听端口。",
     "code": "授权码",
@@ -136,7 +155,7 @@
     "issue_code": "获取授权码",
     "issue_endpoint_unavailable": "服务器的 HTTPS 配对信息不可用，请检查服务器配置。",
     "issue_hint": "获取一个临时的配对码（有效期 10 分钟）\n\n有效期内，在任意还未鉴权的 Coincock 客户端中登录时，输入该授权码，即可为那个客户端授权。\n您随时可以在「管理授权」的列表中注销对任意客户端的授权。",
-    "issue_confirm": "请于有效期内使用您即将获取到的授权码\n\n使用的客户端将会被授权，取得对当前服务器端口 [ {endpoint} ] 的访问权限\n\n有效期 10 分钟",
+    "issue_confirm": "使用授权码的设备将获得当前 CoinCock 服务器的访问权限。\n\n授权码有效期为 10 分钟。",
     "pairing_code": "点击授权码复制",
     "copied": "已复制到剪贴板 !",
     "copy_failed": "复制失败，可手动选中授权码复制。",
@@ -174,7 +193,7 @@
     "enabled": "已开启",
     "enable_action": "点击开启",
     "disable_action": "点击关闭",
-    "enable_hint": "开启双重验证可以提升账号安全性，建议开启\n\n开启后，这些操作必须通过双重验证才能执行:\n① 获取授权码\n② 注销一个已验证设备\n③ 关机\n④ 后端更新或组合更新 (伴随后端重启)\n⑤ 重启 (包括标准重启和熔断重启)\n⑥ 删除交易所实盘账号\n\n当前客户端验证成功后，3 分钟内，所有需要验证的操作可以免去输入动态验证码。",
+    "enable_hint": "开启双重验证可以提升账号安全性，建议开启\n\n开启后，这些操作必须通过双重验证才能执行:\n① 获取授权码\n② 注销一个已验证设备\n③ 关机\n④ 后端更新、组合更新及 VPS 上的 iPhone 和 iPad 网页前端更新\n⑤ 重启 (包括标准重启和熔断重启)\n⑥ 删除交易所实盘账号\n\n当前客户端验证成功后，3 分钟内，所有需要验证的操作可以免去输入动态验证码。",
     "setup_title": "配置双重验证",
     "approve_title": "双重验证",
     "disable_title": "关闭双重验证",
@@ -2076,6 +2095,7 @@
       "api_accounts_empty_row_delete_confirm": "确认删除这一空行吗？",
       "api_accounts_save_button": "保存",
       "api_accounts_cancel_button": "取消",
+      "api_accounts_exchange_label": "交易所",
       "api_accounts_account_id_label": "账号 ID",
       "api_accounts_edit_nickname_tooltip": "编辑账号昵称",
       "api_accounts_network_live": "实盘",
@@ -3069,6 +3089,7 @@
       "waiting_log_generated": "等待日志生成..."
     },
     "dialog": {
+      "clear_preview_logs": "清空当前预览日志？",
       "warning_clear_logs_backend_file_storage_frontend_local_cache_operation_irreversible_sure_want_perform": "⚠️ 警告：这将同时清除 [后端文件储存] 和 [前端本地缓存] 中的所有日志！\n\n此操作不可恢复，确定要执行吗？",
       "clear_failed": "清除失败: "
     }
@@ -3406,6 +3427,27 @@
     "audio_failed": "警报声音暂时无法播放，系统会保留并重试。请检查网站声音权限和网络连接。",
     "notification_blocked": "浏览器尚未允许桌面通知。请在网站权限中允许通知，返回页面后会自动重试待发送的提醒。",
     "notification_failed": "桌面通知暂时无法提交，系统会保留并重试。请确认使用 HTTPS 或本机测试地址，并允许网站通知。",
+    "mobile_notification_blocked": "请在系统设置中允许 Coincock 发送通知。返回应用后会重新尝试发送待处理的预警。",
+    "mobile_notification_failed": "暂时无法发送系统通知。应用会保留待发送的预警并重试。",
+    "web_push_enable": "开启警报推送",
+    "web_push_reenable": "重新开启警报推送",
+    "web_push_reenable_hint": "请重新开启这台设备的警报推送。如系统已关闭通知，请先在系统设置中允许通知。",
+    "web_push_disable": "关闭警报推送",
+    "web_push_enabled": "已为这台设备开启警报推送。",
+    "web_push_disabled": "已关闭这台设备的警报推送。",
+    "web_push_failed": "暂时无法设置警报推送。请检查系统通知权限和服务器连接。",
+    "web_push_install": "要在锁屏时接收警报，请从 Safari 分享菜单选择「添加到主屏幕」，再从主屏幕打开 Coincock 并启用警报推送。",
+    "web_push_title": "Coincock 警报",
+    "web_push_body": "有新的警报触发。打开 Coincock 查看详情。",
+    "android_monitor_title": "后台警报监听",
+    "android_monitor_start": "开启后台警报监听",
+    "android_monitor_stop": "停用后台警报监听",
+    "android_monitor_running": "Coincock 正在后台监听警报。",
+    "android_monitor_connecting": "正在连接服务器以接收警报。",
+    "android_monitor_notifications": "通知设置",
+    "android_monitor_app_settings": "自启动与后台设置",
+    "android_monitor_failed": "暂时无法更改后台警报监听。请确认已登录、已允许通知并检查服务器连接。",
+    "android_monitor_hint": "如系统提供自启动和后台运行开关，请为 Coincock 开启。系统或用户停止监听服务后，请回到 Coincock 重新开启。",
     "storage_failed": "浏览器无法保存或协调警报提醒记录。请允许网站存储数据，并使用支持现代浏览器功能的最新版浏览器。"
   },
   "task_list": {

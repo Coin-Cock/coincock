@@ -43,6 +43,8 @@ from main_routers.telegram_monitor import router as telegram_monitor_router
 from main_routers.trading import router as trading_router
 from main_routers.twitter_monitor import router as twitter_monitor_router
 from strategies.alert_modules.webhook_api import router as webhook_router, public_app as webhook_app
+from strategies.alert_modules.web_push import alert_web_push_loop
+from strategies.alert_modules.web_push_api import router as alert_web_push_router
 
 # Inject global dependencies.
 app = FastAPI(dependencies=[Depends(verify_trade_token)])
@@ -66,6 +68,7 @@ async def startup_event():
         await lifecycle.startup_event()
     finish_software_update(getattr(app.state, "request_service_shutdown", None))
     app.state.auth_expiry_task = asyncio.create_task(expire_auth_codes_loop())
+    lifecycle.spawn_startup_background_task(alert_web_push_loop())
 
 @app.on_event("shutdown")
 async def shutdown_event(): 
@@ -120,6 +123,7 @@ app.include_router(position_stats_router)
 app.include_router(settings_router)
 app.include_router(trading_router)
 app.include_router(webhook_router)
+app.include_router(alert_web_push_router)
 app.mount("/webhooks", webhook_app)
 
 bind_main_module_runtime(update_account_cache_cb=update_account_cache)

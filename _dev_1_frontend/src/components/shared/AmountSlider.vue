@@ -15,6 +15,7 @@ const sliderRef = ref(null)
 const isDragging = ref(false)
 const isTooltipVisible = ref(false)
 let tooltipTimer = null
+let activePointer = null
 
 const sliderTooltipStyle = computed(() => {
   if (!sliderRef.value) return {}
@@ -39,45 +40,59 @@ const updateValue = (pct) => {
   emit('change', pct)
 }
 
-const handleTrackClick = (e) => {
-  if (isDragging.value) return
+const readPointerValue = (clientX) => {
   const rect = sliderRef.value.getBoundingClientRect()
-  const clickX = e.clientX - rect.left
-  let pct = (clickX / rect.width) * 100
-  pct = Math.max(0, Math.min(100, pct))
+  return rect.width
+    ? Math.max(0, Math.min(100, (clientX - rect.left) / rect.width * 100))
+    : props.modelValue
+}
 
-  // 吸附逻辑
+const selectTrack = (clientX) => {
+  const pct = readPointerValue(clientX)
   const closest = props.snapNodes.reduce((prev, curr) => {
     return Math.abs(curr - pct) < Math.abs(prev - pct) ? curr : prev
-  })
+  }, props.snapNodes[0] ?? pct)
   updateValue(closest)
   flashTooltip()
 }
 
-const startDrag = (e) => {
-  e.preventDefault()
+const beginDrag = () => {
   isDragging.value = true
   isTooltipVisible.value = true
   if (tooltipTimer) clearTimeout(tooltipTimer)
+}
 
-  const onMouseMove = (moveEvent) => {
-    if (!sliderRef.value) return
-    const rect = sliderRef.value.getBoundingClientRect()
-    const moveX = moveEvent.clientX - rect.left
-    let pct = (moveX / rect.width) * 100
-    pct = Math.max(0, Math.min(100, pct))
-    updateValue(pct)
+const handlePointerDown = (event) => {
+  if (!event.isPrimary || event.button !== 0 || activePointer) return
+  const onThumb = Boolean(event.target.closest('.slider-thumb'))
+  const isMobileTouch = event.pointerType !== 'mouse' &&
+    document.documentElement.classList.contains('is-app-mobile')
+  if (!isMobileTouch && !onThumb) {
+    selectTrack(event.clientX)
+    return
   }
+  if (event.pointerType === 'mouse') event.preventDefault()
+  sliderRef.value.setPointerCapture(event.pointerId)
+  activePointer = { id: event.pointerId, x: event.clientX, onThumb }
+  if (onThumb) beginDrag()
+}
 
-  const onMouseUp = () => {
-    isDragging.value = false
-    isTooltipVisible.value = false
-    document.removeEventListener('mousemove', onMouseMove)
-    document.removeEventListener('mouseup', onMouseUp)
+const handlePointerMove = (event) => {
+  if (activePointer?.id !== event.pointerId) return
+  if (!isDragging.value) {
+    if (Math.abs(event.clientX - activePointer.x) < 4) return
+    beginDrag()
   }
+  updateValue(readPointerValue(event.clientX))
+}
 
-  document.addEventListener('mousemove', onMouseMove)
-  document.addEventListener('mouseup', onMouseUp)
+const finishPointer = (event) => {
+  if (activePointer?.id !== event.pointerId) return
+  const selectOnRelease = event.type === 'pointerup' && !activePointer.onThumb && !isDragging.value
+  activePointer = null
+  isDragging.value = false
+  isTooltipVisible.value = false
+  if (selectOnRelease) selectTrack(event.clientX)
 }
 
 onUnmounted(() => {
@@ -87,7 +102,15 @@ onUnmounted(() => {
 
 <template>
   <div class="binance-slider-wrapper">
-    <div class="slider-track-container" ref="sliderRef" @mousedown="handleTrackClick">
+    <div
+      ref="sliderRef"
+      class="slider-track-container"
+      @pointerdown="handlePointerDown"
+      @pointermove="handlePointerMove"
+      @pointerup="finishPointer"
+      @pointercancel="finishPointer"
+      @lostpointercapture="finishPointer"
+    >
       <div class="track-bg"></div>
       <div class="track-fill" :style="{ width: modelValue + '%' }"></div>
       <div
@@ -97,7 +120,7 @@ onUnmounted(() => {
         :class="{ active: modelValue >= node }"
         :style="{ left: node + '%' }"
       ></div>
-      <div class="slider-thumb" :style="{ left: modelValue + '%' }" @mousedown.stop="startDrag">
+      <div class="slider-thumb" :style="{ left: modelValue + '%' }">
         <div class="thumb-diamond"></div>
       </div>
     </div>
@@ -128,5 +151,6 @@ onUnmounted(() => {
   align-items: center;
   cursor: pointer;
 }
+
 /* 其他样式依赖全局 main.css */
 </style>

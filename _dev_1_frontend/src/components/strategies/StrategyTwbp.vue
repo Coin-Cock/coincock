@@ -1349,7 +1349,7 @@ defineExpose({
                 tooltip-class="smart-floating-tooltip"
               >
                 <button
-                  class="smart-btn smart-btn-unified"
+                  class="smart-btn smart-btn-unified smart-split-mode-btn"
                   :class="[
                     {
                       active: twbpEffectiveSmartSplit,
@@ -1466,7 +1466,7 @@ defineExpose({
                 tooltip-class="smart-floating-tooltip"
               >
                 <button
-                  class="smart-btn smart-btn-unified"
+                  class="smart-btn smart-btn-unified smart-split-mode-btn"
                   :class="[
                     {
                       active: twbpEffectiveSmartSplit,
@@ -1620,7 +1620,7 @@ defineExpose({
 }
 .twbp-spot-row-one-left {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 10px;
   width: 100%;
 }

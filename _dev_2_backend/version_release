@@ -1,3 +1,50 @@
+[0.1.3]
+# Changelog (English)
+
+0.1.3 - Release Date : 2026-12-23
+
+Frontend version : 0004
+Backend version : 0004
+
+## Added
+- Added a client for Android 10 and later. Download the APK from the official website and check for new versions in the User Center. The Notification Center can enable background alert monitoring so alerts can appear while the screen is locked or another app is open.
+- Added a web app for iPhone and iPad. Install the web frontend separately on your server using your own domain, then add it to the Home Screen from Safari. Use the same authorization flow as on desktop and Android. The User Center supports updating the web frontend and server, and the Notification Center can enable lock screen alert push for each device.
+- Added settings for default selections in supported Trading Panel dropdowns. The official website now includes mobile download and setup links, along with expandable VPS firewall instructions in the Getting Started guide.
+
+## Changed
+- Reworked mobile navigation with a top bar, two levels of navigation, a restart shortcut, and a log panel that can be closed. Improved order entry controls for narrow screens.
+- Moved official announcement pop-up controls to general settings. Important and urgent announcements are enabled by default. Exchange account details now show the exchange above the account ID.
+
+## Fixed
+- Fixed unintended horizontal scrolling on mobile, broken button labels, and dragging the close-position amount slider. TWAP controls fit narrow screens, and the Smart Split label is centered.
+- Improved Android background alert monitoring so it uses the current server and trusted certificate after you re-enable it. Monitoring pauses offline and retries when connectivity returns.
+- Fixed repeated alert notifications and improved iPhone and iPad push delivery. The server wakes when new alerts are queued, and the web app syncs updated subscription details.
+- Prevented other sites from embedding the iPhone and iPad trading web app. Setup now checks domain resolution, HTTPS, and connectivity to the trading server before reporting that the app is ready.
+
+# 更新日志 中文
+
+0.1.3 - 发布日期 : 2026-12-23
+
+前端版本 : 0004
+后端版本 : 0004
+
+## 新增
+- 新增适用于 Android 10 及以上版本的客户端。可从官网下载 APK，并在「用户中心」检查更新。可在「通知中心」开启后台警报监听，让设备在锁屏或切换到其他应用时也能发出警报通知。
+- 新增 iPhone 和 iPad 网页应用。可用自己的域名在服务器上单独安装网页前端，再从 Safari 添加到主屏幕。网页应用与桌面端、Android 端采用相同的授权方式，可在「用户中心」更新网页前端和后端，并在「通知中心」为当前设备开启锁屏警报推送。
+- 新增交易面板部分下拉选项的默认值设置。官网新增移动端下载和配置入口，「入门指南」新增可展开的 VPS 防火墙配置步骤。
+
+## 变更
+- 调整移动端顶部栏和两级导航，在顶部提供重启入口，日志面板可以直接关闭。优化窄屏上的下单控件。
+- 官方通知弹窗选项移至「通用设置」，默认开启重要和紧急通知。交易所账号详情在账号 ID 上方显示所属交易所。
+
+## 修复
+- 修复移动端交易面板意外横移、按钮文字断行和平仓数量滑块拖动异常。修复 TWAP 系列控件在窄屏上的溢出问题，并将「智能切分」文字居中。
+- 修复 Android 后台警报监听的证书和重试问题。重新开启监听时会使用当前服务器及其已信任的证书，设备离线时暂停请求，网络恢复后继续。
+- 修复警报通知重复弹出的问题，并改善 iPhone 和 iPad 的警报推送。新警报进入队列时会唤醒服务器的推送处理，网页应用会同步更新的订阅信息。
+- 阻止其他网站嵌入 iPhone 和 iPad 的交易网页。安装时会检查域名解析、HTTPS 和交易后端连通性，检查通过后才会提示可以访问。
+
+
+
 [0.1.2]
 # Changelog (English)
 

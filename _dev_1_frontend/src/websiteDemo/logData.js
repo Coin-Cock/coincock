@@ -31,7 +31,13 @@ const samples = {
   ],
 }
 
+const clearedSources = new Set()
+
+export const wereDemoLogsCleared = (sourceId) => clearedSources.has(sourceId)
+export const clearDemoLogs = (sourceId) => clearedSources.add(sourceId)
+
 export function demoLogs(sourceId, language) {
+  if (wereDemoLogsCleared(sourceId)) return []
   return (samples[sourceId] || []).map(([tag, english, chinese], index) => ({
     seq: index + 1,
     time_iso: `2026-01-15T12:30:${String(index * 3).padStart(2, '0')}Z`,

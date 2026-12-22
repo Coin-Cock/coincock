@@ -984,6 +984,7 @@ export function useAlertForm(props, emit) {
   })
   watchSocialMediaAlert({
     alertIsSocialMediaMode,
+    platformStorageKey: ALERT_SOCIAL_MEDIA_PLATFORM_DEFAULT_STORAGE_KEY,
     alertSelectedSocialMediaPlatform,
     socialMediaPlatform,
     SOCIAL_MEDIA_PLATFORM_TWITTER,
@@ -1058,6 +1059,7 @@ export function useAlertForm(props, emit) {
   } = useAlertIndicatorTimeframe({
     alertGetVolatilityWindowUnitMeta,
     alertMode,
+    canApplyIndicatorDefault: () => props.mode === 'STANDALONE' && !props.presetData,
     selectedExchangeId,
     volumeTimeframeOptions,
     alertEffectiveMarketType,
