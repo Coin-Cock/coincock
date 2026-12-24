@@ -127,7 +127,7 @@ async def _wait_for_start(
                 context_label="PM_TWBP",
                 price_type=activation_price_type,
             )
-            price_ok = current_price >= trigger_price if trigger_condition == ">=" else current_price <= trigger_price
+            price_ok = current_price > 0 and (current_price >= trigger_price if trigger_condition == ">=" else current_price <= trigger_price)
         delay_state = fi18n("ui.backend.text.condition_ok" if time_ok else "ui.backend.text.condition_waiting")
         price_state = fi18n("ui.backend.text.condition_ok" if price_ok else "ui.backend.text.condition_waiting")
         if delay_hours > 0 and trigger_price > 0:
@@ -167,6 +167,8 @@ async def _wait_for_start(
 
 
 def _price_in_range(price: float, lower: float, upper: float) -> bool:
+    if not 0 < price < float("inf"):
+        return False
     if lower > 0 and price < lower:
         return False
     if upper > 0 and price > upper:
@@ -694,6 +696,14 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
                 scene="PM_TWBP_RANGE",
                 context_label="PM_TWBP",
             )
+            if current_price <= 0:
+                task["progress"] = fi18n("ui.backend.text.waiting_market_data")
+                pm_touch(task)
+                result = await sleep_interruptibly(cancel_event, min(time_left, 0.4), task)
+                force_fill_remaining_requested = result == "force_fill_remaining"
+                continue
+            if task.get("progress") == fi18n("ui.backend.text.waiting_market_data"):
+                task["progress"] = ""
 
             if is_smart_split:
                 smart_min_chunk = resolve_smart_min_chunk(

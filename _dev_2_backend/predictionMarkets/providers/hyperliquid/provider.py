@@ -1459,6 +1459,12 @@ class HyperliquidPredictionMarketProvider(PredictionMarketProviderBase):
             updates.append({**base_payload, "price_type": "BEST_ASK", "reference_price": best_ask_value})
         return updates
 
+    def build_market_ws_heartbeat(self):
+        return {"method": "ping"}
+
+    def is_market_ws_heartbeat_reply(self, payload: object) -> bool:
+        return isinstance(payload, dict) and payload.get("channel") == "pong"
+
     def parse_market_ws_message(self, payload: object, connection_key: Optional[str] = None) -> list[dict]:
         if isinstance(payload, str):
             text = payload.strip().upper()

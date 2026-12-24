@@ -1,3 +1,4 @@
+from math import isfinite
 from typing import Any, Dict, List, Optional
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
@@ -64,42 +65,60 @@ def _build_runtime(grid_type: str, line_prices: List[float], current_price: floa
         "final_status": "",
         "has_real_child_fill": False,
     }
-    if grid_type == "NEUTRAL":
-        runtime["empty_index"] = _choose_neutral_empty_index(line_prices, current_price)
-        for interval in runtime["intervals"]:
-            interval["family_side"] = "LONG" if interval["index"] < runtime["empty_index"] else "SHORT"
+    _set_neutral_reference(runtime, current_price)
     return runtime
 
 
-def _prepare_directional_activation_markers(runtime: Dict[str, Any], current_price: float) -> None:
-    grid_type = runtime["grid_type"]
-    intervals = runtime["intervals"]
-
-    for interval in intervals:
-        interval["deferred_activation_pending"] = False
-        interval["deferred_activation_price"] = 0.0
-
-    if grid_type not in {"LONG", "SHORT"}:
+def _set_neutral_reference(runtime: Dict[str, Any], current_price: float) -> None:
+    if runtime["grid_type"] != "NEUTRAL" or runtime["empty_index"] is not None:
         return
+    if not isfinite(current_price) or current_price <= 0:
+        return
+    empty_index = _choose_neutral_empty_index(runtime["line_prices"], current_price)
+    runtime["empty_index"] = empty_index
+    for interval in runtime["intervals"]:
+        interval["family_side"] = "LONG" if interval["index"] < empty_index else "SHORT"
 
-    for interval in intervals:
-        if str(interval.get("state") or "NONE").upper() != "NONE":
-            continue
-        if isinstance(interval.get("active_order"), dict):
-            continue
 
-        if grid_type == "LONG":
-            trigger_price = _to_float(interval.get("lower_price"), 0.0)
-            should_defer = trigger_price > current_price + EPSILON
-        else:
-            trigger_price = _to_float(interval.get("upper_price"), 0.0)
-            should_defer = trigger_price < current_price - EPSILON
+def _clear_deferred_activation(interval: Dict[str, Any]) -> None:
+    interval["deferred_activation_pending"] = False
+    interval["deferred_activation_price"] = 0.0
 
-        if not should_defer or trigger_price <= 0:
-            continue
 
-        interval["deferred_activation_pending"] = True
-        interval["deferred_activation_price"] = trigger_price
+def _directional_entry_price(grid_type: str, interval: Dict[str, Any]) -> float:
+    if grid_type == "LONG":
+        return _to_float(interval.get("lower_price"), 0.0)
+    if grid_type == "SHORT":
+        return _to_float(interval.get("upper_price"), 0.0)
+    return 0.0
+
+
+def _directional_entry_allowed(grid_type: str, entry_price: float, current_price: float) -> bool:
+    if not isfinite(current_price) or current_price <= 0 or entry_price <= 0:
+        return False
+    if grid_type == "LONG":
+        return entry_price <= current_price + EPSILON
+    return entry_price >= current_price - EPSILON
+
+
+def _defer_directional_entry(runtime: Dict[str, Any], interval: Dict[str, Any], current_price: float) -> bool:
+    grid_type = runtime["grid_type"]
+    entry_price = _directional_entry_price(grid_type, interval)
+    if entry_price <= 0 or isinstance(interval.get("active_order"), dict):
+        return False
+    if interval["state"] != "NONE" or _to_float(interval.get("qty_coin"), 0.0) > EPSILON:
+        return False
+    if _directional_entry_allowed(grid_type, entry_price, current_price):
+        return False
+    interval["deferred_activation_pending"] = True
+    interval["deferred_activation_price"] = entry_price
+    return True
+
+
+def _prepare_directional_activation_markers(runtime: Dict[str, Any], current_price: float) -> None:
+    for interval in runtime["intervals"]:
+        _clear_deferred_activation(interval)
+        _defer_directional_entry(runtime, interval, current_price)
 
 
 def _get_startup_interval_indices(runtime: Dict[str, Any], current_price: float) -> List[int]:
@@ -131,7 +150,6 @@ def _get_startup_interval_indices(runtime: Dict[str, Any], current_price: float)
 
 def _collect_deferred_activation_intervals(
     runtime: Dict[str, Any],
-    last_price: float,
     current_price: float,
 ) -> List[Dict[str, Any]]:
     grid_type = runtime["grid_type"]
@@ -142,31 +160,12 @@ def _collect_deferred_activation_intervals(
     for interval in runtime["intervals"]:
         if not bool(interval.get("deferred_activation_pending")):
             continue
-        if str(interval.get("state") or "NONE").upper() != "NONE":
-            interval["deferred_activation_pending"] = False
-            interval["deferred_activation_price"] = 0.0
-            continue
-        if isinstance(interval.get("active_order"), dict):
-            interval["deferred_activation_pending"] = False
-            interval["deferred_activation_price"] = 0.0
+        if interval["state"] != "NONE" or isinstance(interval.get("active_order"), dict):
+            _clear_deferred_activation(interval)
             continue
 
         trigger_price = _to_float(interval.get("deferred_activation_price"), 0.0)
-        if trigger_price <= 0:
-            continue
-
-        if grid_type == "LONG":
-            crossed = (
-                current_price > trigger_price + EPSILON
-                and (last_price <= 0 or last_price <= trigger_price + EPSILON)
-            )
-        else:
-            crossed = (
-                current_price < trigger_price - EPSILON
-                and (last_price <= 0 or last_price >= trigger_price - EPSILON)
-            )
-
-        if crossed:
+        if _directional_entry_allowed(grid_type, trigger_price, current_price):
             activated.append(interval)
 
     if grid_type == "LONG":
@@ -210,7 +209,7 @@ def _build_desired_order(runtime: Dict[str, Any], interval: Dict[str, Any], per_
                 "label": fi18n('ui.backend.text.plan_both_grid01_build_desired_order_001'),
                 "position_side": "LONG",
             }
-        if current_price > 0 and lower_price > current_price + EPSILON:
+        if not _directional_entry_allowed(grid_type, lower_price, current_price):
             return None
         return {
             "side": "BUY",
@@ -231,7 +230,7 @@ def _build_desired_order(runtime: Dict[str, Any], interval: Dict[str, Any], per_
                 "label": fi18n('ui.backend.text.plan_both_grid01_build_desired_order_003'),
                 "position_side": "SHORT",
             }
-        if current_price > 0 and upper_price < current_price - EPSILON:
+        if not _directional_entry_allowed(grid_type, upper_price, current_price):
             return None
         return {
             "side": "SELL",
@@ -375,13 +374,14 @@ def _apply_mass_close_fill(
 async def _activate_deferred_directional_intervals(
     ctx: Dict[str, Any],
     *,
-    last_price: float,
     current_price: float,
     place_interval_order_with_runtime_fallback,
 ) -> None:
     runtime = ctx["runtime"]
-    intervals = _collect_deferred_activation_intervals(runtime, last_price, current_price)
+    intervals = _collect_deferred_activation_intervals(runtime, current_price)
     for interval in intervals:
+        if ctx["cancel_event"].is_set():
+            break
         await place_interval_order_with_runtime_fallback(ctx, interval)
-        interval["deferred_activation_pending"] = False
-        interval["deferred_activation_price"] = 0.0
+        if isinstance(interval.get("active_order"), dict):
+            _clear_deferred_activation(interval)

@@ -61,7 +61,6 @@ export function useAuthorizationPresence(activeNavId, selectNav) {
           size: 'normal',
           duration: 0,
           force: true,
-          plainText: true,
           onClick: () => {
             if (!selectNav(USER_CENTER)) return false
             authorizationClientJump.value = connection

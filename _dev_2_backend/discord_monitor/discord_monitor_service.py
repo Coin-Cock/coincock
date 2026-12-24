@@ -193,21 +193,17 @@ class DiscordMonitorService:
             except KeyError:
                 return
 
-    async def _start_enabled_discord_runners_locked(self) -> List[Dict[str, Any]]:
-        discord_monitor_store.reload_discord_payload()
+    async def _start_enabled_discord_runners_locked(self, accounts: list[tuple[dict, str]]) -> List[Dict[str, Any]]:
         results = []
-        for public_account in discord_monitor_store.list_discord_accounts():
-            if not public_account.get("enabled"):
+        for account, token in accounts:
+            if not account.get("enabled"):
                 continue
-            account_id = str(public_account.get("discord_account_id") or "")
-            account = discord_monitor_store.get_discord_account(account_id)
-            if not isinstance(account, dict):
-                continue
+            account_id = str(account.get("discord_account_id") or "")
             runner = self.discord_runners.get(account_id)
             if runner is None:
                 runner = DiscordMonitorAccountRunner(
                     discord_account=account,
-                    bot_token=discord_monitor_store.get_discord_account_bot_token(account),
+                    bot_token=token,
                     discord_message_callback=self.process_discord_message,
                 )
                 self.discord_runners[account_id] = runner
@@ -227,11 +223,12 @@ class DiscordMonitorService:
                 self.discord_runtime_running or not discord_monitor_store.get_discord_service_state()["runtime_enabled"]
             ):
                 return {"status": "ok", "runtime": await self.build_discord_runtime_summary()}
+            credentials = discord_monitor_store.load_discord_runtime_accounts()
             discord_monitor_store.set_discord_runtime_enabled(True)
             if not self.discord_runtime_running:
                 write_discord_monitor_log_marker(DISCORD_MONITOR_LOG_MARKER_BOOT_START)
             self.discord_runtime_running = True
-            accounts = await self._start_enabled_discord_runners_locked()
+            accounts = await self._start_enabled_discord_runners_locked(credentials)
             discord_monitor_log(DISCORD_MONITOR_LOG_TAG_SYS, log_message("discord_monitor.runtime_started"))
             return {"status": "ok", "accounts": accounts, "runtime": await self.build_discord_runtime_summary()}
 
@@ -251,9 +248,10 @@ class DiscordMonitorService:
     async def reload_discord_runtime(self) -> Dict[str, Any]:
         async with self.discord_service_lock:
             should_run = self.discord_runtime_running or bool(discord_monitor_store.get_discord_service_state().get("runtime_enabled"))
+            credentials = discord_monitor_store.load_discord_runtime_accounts() if should_run else []
             stopped_accounts = await self._disconnect_all_discord_runners()
             self.discord_runtime_running = should_run
-            accounts = await self._start_enabled_discord_runners_locked() if should_run else []
+            accounts = await self._start_enabled_discord_runners_locked(credentials) if should_run else []
             return {"status": "ok", "stopped_accounts": stopped_accounts, "accounts": accounts, "runtime": await self.build_discord_runtime_summary()}
 
     def _merge_discord_account_runner_snapshot(self, account: Dict[str, Any]) -> Dict[str, Any]:
@@ -327,10 +325,10 @@ class DiscordMonitorService:
         return {"status": "ok", "account": self._get_discord_account_snapshot(account["discord_account_id"]) or account}
 
     async def delete_discord_account(self, discord_account_id: str) -> Dict[str, Any]:
+        account = discord_monitor_store.delete_discord_account(discord_account_id)
         runner = self.discord_runners.pop(str(discord_account_id or ""), None)
         if runner is not None:
             await runner.stop_discord_runner()
-        account = discord_monitor_store.delete_discord_account(discord_account_id)
         discord_monitor_log(DISCORD_MONITOR_LOG_TAG_SYS, f"Discord account deleted: {account.get('discord_account_id')}")
         return {"status": "ok", "account": account, "rows": discord_monitor_store.list_discord_account_layout_rows()}
 

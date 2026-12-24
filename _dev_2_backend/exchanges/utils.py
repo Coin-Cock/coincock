@@ -811,18 +811,21 @@ def adjust_quantity(quantity, step_size):
     except:
         return float(quantity)
 
+def align_price_to_tick(price, tick_size, *, rounding=ROUND_FLOOR):
+    """Return an exact Decimal price aligned to the exchange tick."""
+    value = Decimal(str(price))
+    tick = Decimal(str(tick_size or 0))
+    if not value.is_finite() or not tick.is_finite() or tick <= 0:
+        return value
+    return (value / tick).to_integral_value(rounding=rounding) * tick
+
+
 def adjust_price(price, tick_size):
     """Round prices down to the configured tick."""
-    if not tick_size or float(tick_size) == 0: return float(price)
-    try:
-        p = Decimal(str(price))
-        t = Decimal(str(tick_size))
-        return float(p.quantize(t, rounding=ROUND_FLOOR))
-    except:
-        return float(price)
+    return float(align_price_to_tick(price, tick_size))
 
 def fmt_price(price):
-    """Format prices without redundant trailing zeros."""
+    """Shorten prices for display and logs only."""
     try: return float(f"{price:.6g}")
     except: return price
 

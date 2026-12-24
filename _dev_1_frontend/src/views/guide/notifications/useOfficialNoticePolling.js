@@ -89,7 +89,6 @@ export function useOfficialNoticePolling(openNotice) {
               type: toastTypes[priority],
               size: 'normal',
               duration: 0,
-              plainText: true,
               force: true,
               onClick: () => openNotice(id),
             })

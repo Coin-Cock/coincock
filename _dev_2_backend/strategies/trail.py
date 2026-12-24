@@ -1,5 +1,8 @@
 from main_app.log_text import log_message
 from strategies.exchange_conditional_runtime import normalize_exchange_conditional_status, update_exchange_task_status
+from strategies.trail_status_polling import (
+    NativeTrailStatusPolling, QUERY_SECONDS, native_trail_status_issue, query_native_trail,
+)
 # strategies/trail.py | V4.2 - Exchange-native trailing execution
 import asyncio
 from strategies.market_rules import get_task_market_info, prepare_exchange_market_rules as prepare_market_rules
@@ -9,6 +12,7 @@ import time
 from decimal import Decimal, ROUND_HALF_UP, getcontext
 
 from exchanges.core.symbol_input import build_exchange_symbol_input, build_position_cache_key
+from exchanges.core.auth_failure import ExchangeAuthFailure
 from exchanges.core.fill_progress import publish_cumulative_fill, publish_fill_progress
 from functools import partial
 from market_feed import feed
@@ -1119,55 +1123,50 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             last_status_filled_qty = 0.0
             last_status_avg_price = 0.0
             last_status_filled_source = ''
+            native_stats = tasks_db[task_id]['realtime_stats']
+            trailing_status_getter = getattr(adapter, 'get_trailing_order_status', None) or adapter.get_order_status
+            polling = NativeTrailStatusPolling(
+                trailing_status_getter, full_symbol, order_id, exchange_id, cancel_event, native_stats,
+            )
+            query_interrupted = False
 
             while not cancel_event.is_set():
-                trailing_status_getter = getattr(adapter, 'get_trailing_order_status', None)
-                if callable(trailing_status_getter):
-                    status_data = await trailing_status_getter(full_symbol, order_id)
-                else:
-                    status_data = await adapter.get_order_status(full_symbol, order_id)
-                raw_status = status_data.get('status') if isinstance(status_data, dict) else ''
+                status_data = await polling.read()
+                if status_data is None:
+                    query_interrupted = True
+                    break
+                raw_status = status_data.get('status')
                 normalized_status = normalize_exchange_conditional_status(raw_status)
-                avg_price = 0.0
-                status_filled_source = ''
-                if isinstance(status_data, dict):
-                    try:
-                        avg_price = float(status_data.get('avg_price') or 0.0)
-                    except Exception:
-                        avg_price = 0.0
-                    try:
-                        status_filled_qty = float(status_data.get('filled_qty') or 0.0)
-                    except Exception:
-                        status_filled_qty = 0.0
-                    status_filled_source = str(status_data.get('filled_source') or '').strip()
-                    exchange_reconcile_order_id = status_data.get('reconcile_order_id', exchange_reconcile_order_id)
-                    tasks_db[task_id]['realtime_stats']['exchange_raw_state'] = status_data.get('raw_state', '')
-                    tasks_db[task_id]['realtime_stats']['exchange_status_source'] = status_data.get('source', '')
-                    tasks_db[task_id]['realtime_stats']['exchange_filled_source'] = status_filled_source
-                    trail_update_exchange_terminal_stats(
-                        tasks_db[task_id]['realtime_stats'],
-                        status_data,
-                        side=side,
-                        callback_mode=exchange_callback_mode,
-                        callback_rate=exchange_callback_rate_pct / 100.0,
-                        callback_distance=exchange_callback_distance,
-                        fill_price=avg_price,
-                    )
-                else:
-                    status_filled_qty = 0.0
+                avg_price = trail_safe_float(status_data.get('avg_price'), 0.0)
+                status_filled_qty = trail_payload_filled_coin(status_data, contract_size)
+                status_filled_source = str(status_data.get('filled_source') or '').strip()
+                exchange_reconcile_order_id = (
+                    native_stats.get('trail_child_order_id') or status_data.get('reconcile_order_id')
+                    or exchange_reconcile_order_id
+                )
+                if not polling.failures:
+                    native_stats['exchange_raw_state'] = status_data.get('raw_state', '')
+                    native_stats['exchange_status_source'] = status_data.get('source', '')
+                if status_filled_source and status_filled_source != "none":
+                    native_stats['exchange_filled_source'] = status_filled_source
+                    last_status_filled_source = status_filled_source
+                trail_update_exchange_terminal_stats(
+                    native_stats, status_data, side=side, callback_mode=exchange_callback_mode,
+                    callback_rate=exchange_callback_rate_pct / 100.0,
+                    callback_distance=exchange_callback_distance, fill_price=avg_price,
+                )
                 last_status_filled_qty, last_status_avg_price = merge_fill_evidence(
                     last_status_filled_qty, last_status_avg_price, status_filled_qty, avg_price,
                 )
-                if status_filled_source:
-                    last_status_filled_source = status_filled_source
+
+                if polling.failures:
+                    native_stats['progress_phase'] = 'EXCHANGE_QUERY_UNCONFIRMED'
+                    await polling.wait()
+                    continue
 
                 if normalized_status in {'WAITING', 'UNKNOWN'} and (
-                    (isinstance(status_data, dict) and (
-                        status_data.get('triggered') is True or (
-                            status_data.get('child_order_id')
-                            and str(status_data['child_order_id']) != str(order_id)
-                        )
-                    )) or status_filled_qty > 0
+                    status_data.get('triggered') is True or native_stats.get('trail_child_order_id')
+                    or status_filled_qty > 0
                 ):
                     normalized_status = 'RUNNING'
 
@@ -1325,32 +1324,48 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 update_exchange_task_status(tasks_db[task_id], normalized_status)
                 tasks_db[task_id]['realtime_stats']['progress_phase'] = 'EXCHANGE_PENDING'
                 tasks_db[task_id]['progress'] = fi18n(pending_progress_key)
-                await asyncio.sleep(0.8)
+                await polling.wait()
 
             if cancel_event.is_set():
+                cancel_before_query = query_interrupted or polling.failures > 0
+
                 async def cancel_exchange_trail():
-                    cancel_trailing_order = getattr(adapter, 'cancel_trailing_order', None)
-                    if callable(cancel_trailing_order):
-                        await cancel_trailing_order(full_symbol, order_id, side=side, action=action)
+                    try:
+                        async with asyncio.timeout(QUERY_SECONDS):
+                            cancel_trailing_order = getattr(adapter, 'cancel_trailing_order', None)
+                            if callable(cancel_trailing_order):
+                                await cancel_trailing_order(full_symbol, order_id, side=side, action=action)
+                            else:
+                                await adapter.cancel_order(full_symbol, order_id)
+                    finally:
                         if exchange_reconcile_order_id and str(exchange_reconcile_order_id) != str(order_id):
                             try:
-                                await adapter.cancel_order(full_symbol, exchange_reconcile_order_id)
+                                async with asyncio.timeout(QUERY_SECONDS):
+                                    await adapter.cancel_order(full_symbol, exchange_reconcile_order_id)
+                            except FillEvidenceError:
+                                raise
                             except Exception:
                                 pass
-                    else:
-                        await adapter.cancel_order(full_symbol, order_id)
 
                 async def fetch_exchange_trail():
-                    getter = getattr(adapter, 'get_trailing_order_status', None) or adapter.get_order_status
-                    return await getter(full_symbol, order_id)
+                    nonlocal cancel_before_query
+                    if cancel_before_query:
+                        cancel_before_query = False
+                        return None
+                    return await query_native_trail(trailing_status_getter, full_symbol, order_id)
 
                 try:
                     terminal_row = await confirm_order_cancel(
                         fetch_exchange_trail, cancel_exchange_trail,
-                        lambda row: normalize_exchange_conditional_status(row.get('status')) in {'FILLED', 'CANCELLED', 'FAILED'},
+                        lambda row: not native_trail_status_issue(row)
+                        and normalize_exchange_conditional_status(row.get('status')) in {'FILLED', 'CANCELLED', 'FAILED'},
+                        attempts=5,
+                        retry_seconds=1.5,
                     )
                     if terminal_row is None:
+                        native_stats['trail_status_issue'] = 'CANCEL_UNCONFIRMED'
                         raise RuntimeError(fi18n('ui.backend.text.order_cancel_unconfirmed', {'order': str(order_id)}))
+                    native_stats.pop('trail_status_issue', None)
                     exchange_reconcile_order_id = terminal_row.get('reconcile_order_id') or terminal_row.get('child_order_id') or exchange_reconcile_order_id
                     last_status_filled_qty, last_status_avg_price = merge_fill_evidence(
                         last_status_filled_qty, last_status_avg_price,
@@ -1410,12 +1425,17 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                             tasks_db[task_id]['status'] = 'CANCELLED'
                             tasks_db[task_id]['realtime_stats']['progress_phase'] = 'EXCHANGE_CANCEL_REQUESTED'
                             tasks_db[task_id]['progress'] = fi18n("ui.backend.text.exchange_trail_cancelled_progress")
-                    trail_log(task_id, build_fill_completion_log_message(rec_qty, qty_to_order, fill_state, qty_unit))
+                    trail_log(task_id, build_fill_completion_log_message(
+                        rec_qty, qty_to_order, fill_state, qty_unit, terminal_status=tasks_db[task_id]['status'],
+                    ))
                     trail_log(
                         task_id,
                         log_message('strategies_trail.run_05', f"{rec_qty:.8f}", f"{rec_price:.8f}", f"{rec_source}"),
                     )
                 except FillEvidenceError:
+                    raise
+                except ExchangeAuthFailure:
+                    native_stats['trail_status_issue'] = 'AUTH'
                     raise
                 except Exception as stop_error:
                     tasks_db[task_id]['status'] = 'FAILED'

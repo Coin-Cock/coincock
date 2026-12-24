@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import nullcontext, suppress
+from io import BytesIO
 import os
 from pathlib import Path
 import shutil
@@ -12,7 +13,10 @@ from uuid import uuid4
 
 from exchanges.utils import dlog
 from main_app import apple_web_release as web, lifecycle_audit, power, release_assets as assets, state, update_state as storage
-from main_app.log_text import log_message
+from main_app import server_update
+from main_app.log_language import get_log_language
+from main_app.log_text import log_message, log_message_for
+from main_app.release_signature import LIMITS, MANIFEST, SIGNATURE, read_bounded, verify_local, verify_manifest
 from main_app.version_release_notes import parse_release_blocks
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -21,6 +25,11 @@ _worker = None
 
 def log(stage, **params):
     dlog("UPDATE", log_message(f"software_update.{stage}", **params))
+
+
+def log_server(stage):
+    locale = os.environ.get("COINCOCK_LIFECYCLE_LANGUAGE") or get_log_language()
+    dlog("UPDATE", log_message_for(locale, f"software_update.{stage}"))
 
 
 def install_stage(stage, progress, **params):
@@ -48,7 +57,9 @@ def plan(frontend_version, mobile_platform=None, mobile_version=None, *, apple_w
     release = assets.latest_release()
     metadata = storage.METADATA if storage.ROOT else BACKEND / "version_release"
     current = assets.parse_metadata(metadata.read_bytes())[0]
-    needs_backend = assets.read_component(assets.read_backend_version()) < assets.read_component(release["backend_version"])
+    local_backend = assets.read_component(assets.read_backend_version())
+    target_backend = assets.read_component(release["backend_version"])
+    needs_backend = local_backend < target_backend
     target_frontend = assets.read_component(release["frontend_version"])
     web_version = web.installed_version() if apple_web and storage.ROOT else None
     needs_web = web_version is not None and web_version < target_frontend
@@ -58,6 +69,10 @@ def plan(frontend_version, mobile_platform=None, mobile_version=None, *, apple_w
     needs_frontend = needs_web or needs_desktop
     current_release = assets.version_tuple(current)
     target_release = assets.version_tuple(release["version"])
+    if (target_release < current_release or target_backend < local_backend
+            or (frontend_version is not None and target_frontend < assets.read_component(frontend_version))
+            or (web_version is not None and target_frontend < web_version)):
+        raise ValueError("UPDATE_RELEASE_DOWNGRADE")
     mobile_asset = assets.MOBILE_ASSETS.get(mobile_platform)
     mobile_update = None
     if mobile_asset in release["assets"] and mobile_version is not None:
@@ -73,7 +88,7 @@ def plan(frontend_version, mobile_platform=None, mobile_version=None, *, apple_w
         "available": current_release <= target_release and (
             current_release < target_release or needs_backend or needs_frontend
         ),
-        "enabled": storage.ROOT is not None,
+        "enabled": storage.ROOT is not None and (not needs_backend or server_update.configured()),
     }
 
 
@@ -94,8 +109,9 @@ def preview(owner, job_id):
     job = match_job(owner, job_id)
     if job["status"] != "downloaded":
         raise ValueError("UPDATE_NOT_AVAILABLE")
-    package = storage.ROOT / "download" / assets.METADATA_ASSET
-    blocks = parse_release_blocks(package.read_text(encoding="utf-8-sig"), include_latest_content=True)
+    directory = storage.ROOT / "download"
+    metadata = verified_metadata(directory, downloaded_manifest(directory, job))
+    blocks = parse_release_blocks(metadata.decode("utf-8-sig"), include_latest_content=True)
     if not blocks or blocks[0]["version"] != job["version"]:
         raise ValueError("INVALID_RELEASE_METADATA")
     return {
@@ -106,7 +122,7 @@ def preview(owner, job_id):
 
 def start_download(owner, release, plan):
     global _worker
-    if storage.ROOT is None or power.power_state != "on" or not plan["available"]:
+    if not plan["enabled"] or power.power_state != "on" or not plan["available"]:
         raise ValueError("UPDATE_NOT_AVAILABLE")
     if storage.job().get("status") in {"downloading", "downloaded", "installing", "restarting", "awaiting_frontend"}:
         raise ValueError("UPDATE_ALREADY_PENDING")
@@ -137,18 +153,36 @@ def download_assets(release, backend, apple_web):
     directory = storage.ROOT / "download"
     directory.mkdir()
     (directory / assets.METADATA_ASSET).write_bytes(release["metadata"])
+    for name, content in release["proofs"].items():
+        (directory / name).write_bytes(content)
     if backend:
         with (directory / assets.BACKEND_ASSET).open("wb") as output:
             assets.verified_asset(release["assets"][assets.BACKEND_ASSET], output, assets.BACKEND_LIMIT)
+        for name, limit in assets.SERVER_ASSETS.items():
+            with (directory / name).open("wb") as output:
+                assets.verified_asset(release["assets"][name], output, limit)
     if apple_web:
         package = directory / web.ASSET
         with package.open("wb") as output:
             assets.verified_asset(release["assets"][web.ASSET], output, web.MAX_PACKAGE_SIZE)
-        content = directory / "apple-web"
-        web.unpack(package, content)
-        if web.read_version(content) != assets.read_component(release["frontend_version"]):
-            raise ValueError("FRONTEND_VERSION_MISMATCH")
-        package.unlink()
+
+
+def downloaded_manifest(directory, current):
+    proofs = {}
+    for name, limit in LIMITS.items():
+        with (directory / name).open("rb") as stream:
+            proofs[name] = read_bounded(stream, limit)
+    manifest = verify_manifest(proofs[MANIFEST], proofs[SIGNATURE], current["tag"])
+    if any(manifest[key] != current[key] for key in ("frontend_version", "backend_version")):
+        raise ValueError("RELEASE_TAG_MISMATCH")
+    return manifest["assets"]
+
+
+def verified_metadata(directory, trusted):
+    with (directory / assets.METADATA_ASSET).open("rb") as stream:
+        metadata = read_bounded(stream, assets.METADATA_LIMIT)
+    verify_local(BytesIO(metadata), trusted[assets.METADATA_ASSET], assets.METADATA_LIMIT)
+    return metadata
 
 
 def discard(owner, job_id):
@@ -159,8 +193,7 @@ def discard(owner, job_id):
     storage.save_job({})
 
 
-def publish_metadata():
-    metadata = (storage.ROOT / "download" / assets.METADATA_ASSET).read_bytes()
+def publish_metadata(metadata):
     with NamedTemporaryFile(dir=storage.METADATA.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -182,9 +215,17 @@ def finish_if_ready(*, cleanup_previous=True):
         storage.write_status("awaiting_frontend", 95)
         log("awaiting_frontend")
         return
+    directory = storage.ROOT / "download"
+    trusted = downloaded_manifest(directory, current)
+    metadata = verified_metadata(directory, trusted)
     with web.lock() if current.get("apple_web") else nullcontext():
         if current.get("apple_web"):
-            directory = storage.ROOT / "download"
+            content = directory / "apple-web"
+            with (directory / web.ASSET).open("rb") as stream:
+                verify_local(stream, trusted[web.ASSET], web.MAX_PACKAGE_SIZE)
+                web.unpack(stream, content)
+            if web.read_version(content) != assets.read_component(current["frontend_version"]):
+                raise ValueError("FRONTEND_VERSION_MISMATCH")
             previous = web.active_tag()
             if previous is None:
                 raise ValueError("FRONTEND_INSTALL_FAILED")
@@ -192,8 +233,11 @@ def finish_if_ready(*, cleanup_previous=True):
             if not backup.exists():
                 shutil.copyfile(storage.METADATA, backup)
             storage.update_job(previous_apple_web=previous)
-            web.publish(current["tag"], directory / "apple-web")
-        publish_metadata()
+            web.publish(current["tag"], content)
+        publish_metadata(metadata)
+        if current["backend"]:
+            server_update.request("commit", current, log_server)
+            storage.write_json(storage.ROOT / "active.json", {"tag": current["tag"]})
         storage.write_status("finished", 100)
         if current.get("apple_web"):
             web.prune_releases(previous)
@@ -224,7 +268,14 @@ def report_frontend(owner, job_id, version, installed, request_shutdown):
     storage.update_job(frontend_done=True)
     log("frontend_installed", version=current["version"])
     if current.get("backend_done"):
-        finish_if_ready()
+        try:
+            finish_if_ready()
+        except (OSError, RuntimeError, ValueError) as exc:
+            log("failed", reason=type(exc).__name__)
+            if current["backend"]:
+                schedule_rollback(current, request_shutdown)
+            else:
+                storage.write_status("failed", 0, error="FRONTEND_INSTALL_FAILED")
 
 
 def start_install(owner, job_id, request_shutdown):
@@ -235,7 +286,7 @@ def start_install(owner, job_id, request_shutdown):
     if (current["status"] != "downloaded" or power.power_state != "on"
             or state.get_system_shutdown_flag() or lifecycle.is_standard_restart_running()):
         raise ValueError("UPDATE_BUSY")
-    if current["backend"] and request_shutdown is None:
+    if current["backend"] and (request_shutdown is None or not server_update.configured()):
         raise ValueError("UPDATE_SERVICE_REQUIRED")
     storage.write_status(
         "installing", 5, frontend_done=not current["frontend"] or bool(current.get("apple_web")),
@@ -263,8 +314,19 @@ async def install_apple_web():
 
 
 def unpack_backend(target, current):
+    directory = storage.ROOT / "download"
+    trusted = downloaded_manifest(directory, current)[assets.BACKEND_ASSET]
     target.mkdir(parents=True)
-    with tarfile.open(storage.ROOT / "download" / assets.BACKEND_ASSET, "r:gz") as archive:
+    with (directory / assets.BACKEND_ASSET).open("rb") as stream:
+        verify_local(stream, trusted, assets.BACKEND_LIMIT)
+        extract_backend(stream, target)
+    if (target / assets.BACKEND_VERSION).read_text(encoding="utf-8").strip() != current["backend_version"]:
+        raise ValueError("BACKEND_VERSION_MISMATCH")
+    (target / "data").symlink_to(storage.ROOT.parent / "data", target_is_directory=True)
+
+
+def extract_backend(stream, target):
+    with tarfile.open(fileobj=stream, mode="r:gz") as archive:
         members = archive.getmembers()
         if sum(member.size for member in members) > 512 * 1024 * 1024:
             raise ValueError("RELEASE_ARCHIVE_TOO_LARGE")
@@ -274,15 +336,13 @@ def unpack_backend(target, current):
                     or (parts and parts[0] in {"data", "version", "version_release"})):
                 raise ValueError("INVALID_RELEASE_ARCHIVE")
         archive.extractall(target, members=members, filter="data")
-    if (target / assets.BACKEND_VERSION).read_text(encoding="utf-8").strip() != current["backend_version"]:
-        raise ValueError("BACKEND_VERSION_MISMATCH")
-    (target / "data").symlink_to(storage.ROOT.parent / "data", target_is_directory=True)
 
 
 async def install_backend(current, request_shutdown):
     target = storage.release_directory(current["tag"])
     quiesced = False
     try:
+        await asyncio.to_thread(server_update.request, "stage", current, log_server)
         record_lifecycle("update_combined_stop_requested" if current["frontend"] else "update_stop_requested", current)
         log("stopping")
         quiesced = await power.quiesce_for_update(report=install_stage)
@@ -300,6 +360,7 @@ async def install_backend(current, request_shutdown):
             str(environment / "bin/python"), "-r", str(target / "requirements.txt"), report_wait=True,
         )
         install_stage("preparing_activation", 82)
+        await asyncio.to_thread(server_update.request, "apply", current, log_server)
         active = storage.ROOT / "active.json"
         previous = storage.read_json(active).get("tag")
         shutil.copyfile(storage.METADATA, storage.ROOT / "download/previous-version-release")
@@ -308,6 +369,10 @@ async def install_backend(current, request_shutdown):
         log("restarting")
         request_shutdown(lambda: record_lifecycle("update_exit", current, exit_code=0))
     except Exception as exc:
+        try:
+            await asyncio.to_thread(server_update.request, "rollback", current, log_server)
+        except (OSError, ValueError, RuntimeError):
+            log_server("server_recovery_pending")
         active = storage.ROOT / "active.json"
         selected = storage.read_json(active)
         if selected.get("trial") == "ready" and selected["tag"] == current["tag"]:
@@ -372,6 +437,10 @@ def after_startup(request_shutdown):
     if storage.ROOT is None:
         return
     current = storage.job()
+    for event in current.get("server_recovery_events", ()):
+        log_server(event)
+    if current.get("server_recovery_events"):
+        storage.update_job(server_recovery_events=[])
     if current.get("status") == "downloading":
         clear_download()
         storage.write_status("failed", 0, error="UPDATE_DOWNLOAD_INTERRUPTED")
@@ -388,7 +457,13 @@ def after_startup(request_shutdown):
         storage.write_json(active, {"tag": selected["tag"]})
         schedule_rollback(current, request_shutdown)
         return
-    finish_if_ready(cleanup_previous=False)
-    storage.write_json(active, {"tag": selected["tag"]})
-    if selected.get("previous") and storage.job()["status"] == "finished":
-        storage.remove_release(selected["previous"])
+    try:
+        finish_if_ready(cleanup_previous=False)
+    except (KeyError, OSError, RuntimeError, ValueError) as exc:
+        log("failed", reason=type(exc).__name__)
+        storage.write_json(active, {"tag": selected["tag"]})
+        schedule_rollback(current, request_shutdown)
+        return
+    if storage.job()["status"] == "finished":
+        if selected.get("previous"):
+            storage.remove_release(selected["previous"])

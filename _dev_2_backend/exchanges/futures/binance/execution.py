@@ -1,13 +1,14 @@
 
+from exchanges.chase_remainder import ChaseRemainder
+from exchanges.chase_timing import LocalChaseTiming
 from exchanges.core.fill_progress import ChaseFillProgress
 from exchanges.order_recovery import confirm_order
-from exchanges.fill_confirmation import FillEvidenceError, unknown_order
+from exchanges.fill_confirmation import FillEvidenceError, OrderExecutionCancelled, unknown_order
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from exchanges.order_errors import is_post_only_rejection
 import asyncio
 from strategies.order_submission import submit_prepared_order
-from datetime import datetime
 
 from exchanges.core import aggregate_execution_identity, extract_execution_identity
 from exchanges.native_clients.binance_client import BinanceAPIException, BinanceNativeClient
@@ -36,6 +37,7 @@ class BinanceExecutionMixin:
         chase_interval,
         reference_price_provider=None,
         fill_update=None,
+        order_market_info=None,
     ):
         def _safe_float(value, default=0.0):
             try:
@@ -222,7 +224,8 @@ class BinanceExecutionMixin:
                 raise
 
         if mode == "LIMIT_CHASE":
-            start_time = datetime.now()
+            chase_timing = LocalChaseTiming(timeout, cancel_event)
+            remainder_order = ChaseRemainder(self, order_market_info, action)
             remaining_qty = final_qty
             total_filled = 0.0
             current_order_id = None
@@ -258,7 +261,10 @@ class BinanceExecutionMixin:
                         lambda row: _order_fill_snapshot(row)[:2], task_id=task_id, cancel_event=cancel_event,
                         cancel=lambda: client.futures_cancel_order(symbol=symbol, orderId=order_id),
                         monitor=True, finalize=finalize, known=(current_order_snapshot, known_price), use_cancel_receipt=True,
+                        propagate_cancel_before_settlement=True,
                     )
+                except asyncio.CancelledError as exc:
+                    raise OrderExecutionCancelled() from exc
                 except FillEvidenceError:
                     current_order_id = None
                     raise
@@ -293,9 +299,7 @@ class BinanceExecutionMixin:
 
             try:
                 while True:
-                    if cancel_event and cancel_event.is_set():
-                        break
-                    if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                    if chase_timing.stopped:
                         break
 
                     try:
@@ -315,18 +319,25 @@ class BinanceExecutionMixin:
                             break
 
                         if current_order_id and asyncio.get_running_loop().time() < next_reprice_ts:
-                            await asyncio.sleep(_get_loop_wait_seconds())
+                            await chase_timing.wait(_get_loop_wait_seconds())
                             continue
 
-                        raw_price = (
-                            _safe_float(await reference_price_provider(side), 0.0)
-                            if callable(reference_price_provider)
-                            else 0.0
+                        raw_price = await chase_timing.read_price(
+                            reference_price_provider, side, log=lambda message: dlog(task_id, message),
                         )
+                        if chase_timing.stopped:
+                            break
                         if raw_price <= 0:
-                            await asyncio.sleep(_get_loop_wait_seconds())
+                            await chase_timing.wait(_get_loop_wait_seconds())
                             continue
                         price_adj = adjust_price(raw_price, tick_size)
+
+                        if last_placed_price and remainder_order.below_minimum(adjust_quantity(remaining_qty, step_size), price_adj):
+                            if current_order_id:
+                                await chase_timing.wait(status_poll_interval)
+                                continue
+                            if remainder_order.finish_if_below_minimum(adjust_quantity(remaining_qty, step_size), price_adj, total_filled):
+                                break
 
                         should_place = True
                         if current_order_id:
@@ -334,10 +345,10 @@ class BinanceExecutionMixin:
                                 should_place = False
                             else:
                                 await _reconcile_current_order(finalize=True)
+                                if remainder_order.finish_if_below_minimum(adjust_quantity(remaining_qty, step_size), price_adj, total_filled):
+                                    break
 
-                        if cancel_event and cancel_event.is_set():
-                            break
-                        if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                        if chase_timing.stopped:
                             break
                         if should_place:
                             qty_adj = adjust_quantity(remaining_qty, step_size)
@@ -362,9 +373,11 @@ class BinanceExecutionMixin:
                                         f"{_fmt_qty(qty_adj)}",
                                     ))
                                     next_reprice_ts = asyncio.get_running_loop().time() + reprice_interval
-                                    await asyncio.sleep(quick_retry_delay)
+                                    await chase_timing.wait(quick_retry_delay)
                                     continue
                                 except BinanceAPIException as exc:
+                                    if remainder_order.finish_if_rejected(exc, total_filled):
+                                        break
                                     if action == "CLOSE" and _is_no_position_error(exc):
                                         remaining_position, reserved_qty = await _inspect_close_rejection(symbol, side)
                                         if remaining_position is not None and remaining_position <= position_floor:
@@ -396,7 +409,7 @@ class BinanceExecutionMixin:
                                         ) from exc
                                     if is_post_only_rejection(exc, context="binance_chase"):
                                         dlog(task_id, log_message('exchanges_futures_binance_execution.execute_order_12'))
-                                        await asyncio.sleep(quick_retry_delay)
+                                        await chase_timing.wait(quick_retry_delay)
                                         continue
                                     if exc.code in [-2015, -2014, -1022]:
                                         raise
@@ -413,11 +426,13 @@ class BinanceExecutionMixin:
                                 except FillEvidenceError:
                                     raise
                                 except Exception as exc:
+                                    if remainder_order.finish_if_rejected(exc, total_filled):
+                                        break
                                     dlog(task_id, log_message('exchanges_futures_binance_execution.execute_order_10', f"{exc}"))
 
                         if current_order_id:
                             next_reprice_ts = asyncio.get_running_loop().time() + reprice_interval
-                        await asyncio.sleep(_get_loop_wait_seconds())
+                        await chase_timing.wait(_get_loop_wait_seconds())
                     except _BinanceCloseRejectedError:
                         raise
                     except BinanceAPIException as exc:
@@ -453,34 +468,29 @@ class BinanceExecutionMixin:
                         if exc.code in [-4164, -2019, -2021]:
                             raise
                         dlog(task_id, log_message('exchanges_futures_binance_execution.execute_order_07', f"{exc}"))
-                        await asyncio.sleep(1)
+                        await chase_timing.wait(1)
                     except FillEvidenceError:
                         raise
                     except Exception as exc:
                         dlog(task_id, log_message('exchanges_futures_binance_execution.execute_order_06', f"{exc}"))
-                        await asyncio.sleep(1)
+                        await chase_timing.wait(1)
             finally:
+                timed_out = chase_timing.expired
                 if current_order_id:
-                    try:
-                        await _reconcile_current_order(finalize=True)
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
+                    await _reconcile_current_order(finalize=True)
 
             is_manual_cancel = cancel_event and cancel_event.is_set()
             if remaining_qty > 0 and not is_manual_cancel and not close_position_exhausted:
-                time_passed = (datetime.now() - start_time).total_seconds()
-                if timeout > 0 and time_passed >= (timeout - 1.0):
+                if timed_out:
                     behavior_str = fi18n('ui.backend.text.execution_execute_order_016') if timeout_behavior == "TAKER" else fi18n('ui.backend.text.execution_execute_order_017')
                     dlog(task_id, log_message(
                         'exchanges_futures_binance_execution.execute_order_05',
-                        f"{time_passed:.1f}",
+                        f"{timeout - chase_timing.remaining:.1f}",
                         f"{timeout}",
                         f"{behavior_str}",
                     ))
 
-            if remaining_qty > 0 and not is_manual_cancel and not close_position_exhausted and timeout_behavior == "TAKER":
+            if timed_out and not remainder_order.finished and remaining_qty > 0 and not is_manual_cancel and not close_position_exhausted and timeout_behavior == "TAKER":
                 try:
                     filled, price_val = await self.execute_order(
                         symbol, side, action, remaining_qty, "MARKET", timeout, "CANCEL",

@@ -35,8 +35,11 @@ async function act(action) {
   try {
     await action()
   } catch (cause) {
-    error.value = cause === 'UPDATE_INSTALL_LOCATION' ? 'install_location'
-      : cause === 'UPDATE_ANDROID_INSTALL_PERMISSION' ? 'mobile_android_permission' : 'failed'
+    const code = cause?.response?.data?.detail?.code ?? cause
+    error.value = code === 'UPDATE_INSTALL_LOCATION' ? 'install_location'
+      : code === 'UPDATE_ANDROID_INSTALL_PERMISSION' ? 'mobile_android_permission'
+        : code === 'UPDATE_SIGNATURE_INVALID' ? 'invalid_signature'
+          : code === 'UPDATE_RELEASE_DOWNGRADE' ? 'release_downgrade' : 'failed'
   }
 }
 

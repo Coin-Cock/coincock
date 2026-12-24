@@ -7,6 +7,7 @@ import { isPowerRequestAllowed, systemPowerState } from '@/composables/app/syste
 import { authorizationState, clearConnectionCredential, credentialVersion, getBrowserToken, serverAddress } from './connection'
 import { isNative } from './clientPlatform'
 import { desktopAdapter } from './desktopAdapter'
+import { readTwoStepWindow, TWO_STEP_WINDOW_HEADER } from './twoStepWindow'
 import { isWebsiteDemo } from '@/websiteDemo/mode'
 import { getDemoResponse } from '@/websiteDemo/responses'
 
@@ -112,6 +113,8 @@ api.interceptors.request.use(
     if (!serverAddress.value) throw new axios.CanceledError('BACKEND_ADDRESS_MISSING')
     config.baseURL = serverAddress.value
     config.credentialVersion = credentialVersion
+    const twoStepWindow = readTwoStepWindow(config.baseURL)
+    if (twoStepWindow) config.headers[TWO_STEP_WINDOW_HEADER] = twoStepWindow
     if (isNative) return config
     const token = getBrowserToken()
     if (token) {

@@ -77,7 +77,7 @@ export function useWebhookAlert(props, emit, form) {
         if (code === 'WEBHOOK_PORT_443_IN_USE') {
           portConflict.value = true
         } else {
-          alert(webhookText(code === 'WEBHOOK_PUBLIC_IP_UNAVAILABLE' ? 'public_ip_unavailable' : 'link_failed'))
+          alert(webhookText(code === 'WEBHOOK_ORIGIN_UNAVAILABLE' ? 'origin_unavailable' : 'link_failed'))
         }
       }
     } finally {
@@ -118,7 +118,7 @@ export function useWebhookAlert(props, emit, form) {
     emit('submitTask', {
       strategy_name: 'alert', alertMode: 'WEBHOOK', symbol: '',
       taskAlias: alias.value.trim(), requested_task_id: reservation.value.task_id,
-      webhookReservationKey: key, webhookUrl: reservation.value.url,
+      webhookReservationKey: key,
       triggerFreq: form.alertEffectiveIsOnce ? 0 : Number(form.triggerFreq),
       isOnce: form.alertEffectiveIsOnce, triggerCondition: '>=', triggerPrice: '0',
       feedMode: 'NONE', feed_mode: 'NONE', marketFeedMode: 'NONE', market_feed_mode: 'NONE',

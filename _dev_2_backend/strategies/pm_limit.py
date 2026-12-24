@@ -653,11 +653,11 @@ async def run(
                 current_snapshot = await prediction_market_feed.get_stream_snapshot(
                     provider.provider_id,
                     token_id,
-                    activation_price_type if has_price_trigger and not submitted else None,
+                    activation_price_type if has_price_trigger else None,
                 )
 
             snapshot_price = _select_reference_price(current_snapshot, 0.0)
-            current_price = snapshot_price or task["realtime_stats"].get("current", 0) or 0
+            current_price = snapshot_price
             task["realtime_stats"].update(
                 {
                     "current": current_price,
@@ -682,11 +682,7 @@ async def run(
                         is_triggered = False
                         if snapshot_price <= 0:
                             task["status"] = "WAITING"
-                            task["progress"] = _format_trigger_progress(
-                                trigger_condition,
-                                trigger_price,
-                                current_price,
-                            )
+                            task["progress"] = fi18n("ui.backend.text.waiting_market_data")
                             _touch(task)
                             await asyncio.sleep(0.4)
                             continue

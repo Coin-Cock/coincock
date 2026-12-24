@@ -2,6 +2,7 @@ from main_app.log_text import log_message
 from exchanges.core.auth_failure import ExchangeAuthFailure
 import asyncio
 from datetime import datetime, timezone
+from math import isfinite
 from typing import Any, Dict, List, Optional, Tuple
 
 import order_driver
@@ -68,8 +69,10 @@ from plans.grid_runtime_intervals import (
     _build_line_prices,
     _build_runtime,
     _compute_create_initial_qty_text,
+    _defer_directional_entry,
     _get_startup_interval_indices,
     _prepare_directional_activation_markers,
+    _set_neutral_reference,
 )
 from exchanges.core.fill_progress import complete_fill_average, execution_priced_fill
 from exchanges.fill_confirmation import FillEvidenceError, require_confirmed_fill, unknown_order
@@ -81,6 +84,8 @@ from main_modules.module_history_direction_codes import resolve_perp_direction
 
 GRID01_LIMIT_CHASE_TIMEOUT_SECONDS = 10 * 60
 GRID01_LIMIT_CHASE_TIMEOUT_BEHAVIOR = "TAKER"
+GRID01_START_PRICE_WAIT_SECONDS = 15.0
+GRID01_START_PRICE_REQUEST_SECONDS = 5.0
 
 
 def can_skip_builtin_activation(task: Dict[str, Any], tasks_db: Dict[str, Any]) -> tuple[bool, str]:
@@ -805,26 +810,70 @@ async def _apply_initial_leverage(adapter: Any, full_symbol: str, leverage_text:
     _log(task_id, log_message('plans_plan_both_grid01.apply_initial_leverage_01', f"{full_symbol}", f"{normalized_text}"))
 
 
-async def _get_current_price(exchange: str, ws_symbol: str, full_symbol: str, adapter: Any, task_id: str) -> float:
+async def _get_current_price(
+    exchange: str, ws_symbol: str, full_symbol: str, adapter: Any, task_id: str, *, source_timeout=None,
+) -> float:
     current_price = 0.0
     try:
-        current_price = _to_float(await feed.get_price(exchange, ws_symbol, task_id=task_id, price_type="LAST"), 0.0)
+        async with asyncio.timeout(source_timeout):
+            current_price = _to_float(await feed.get_price(exchange, ws_symbol, task_id=task_id, price_type="LAST"), 0.0)
     except Exception:
         current_price = 0.0
-    if current_price > 0:
+    if isfinite(current_price) and current_price > 0:
         return current_price
     get_rest_price = getattr(adapter, "get_rest_price", None)
     if not callable(get_rest_price):
         return 0.0
-    for symbol in (full_symbol, ws_symbol):
+    for symbol in dict.fromkeys((full_symbol, ws_symbol)):
         if not symbol:
             continue
         try:
-            fallback_price = _to_float(await get_rest_price(symbol), 0.0)
+            async with asyncio.timeout(source_timeout):
+                fallback_price = _to_float(await get_rest_price(symbol), 0.0)
         except Exception:
             fallback_price = 0.0
-        if fallback_price > 0:
+        if isfinite(fallback_price) and fallback_price > 0:
             return fallback_price
+    return 0.0
+
+
+async def _read_grid01_start_price(read_price, cancel_event, timeout):
+    if cancel_event.is_set():
+        return 0.0
+    try:
+        async with asyncio.timeout(timeout) as deadline:
+            async def wake_on_stop():
+                await cancel_event.wait()
+                if not deadline.expired():
+                    deadline.reschedule(asyncio.get_running_loop().time())
+
+            watcher = asyncio.create_task(wake_on_stop())
+            try:
+                price = await read_price()
+                return price if isfinite(price) and price > 0 else 0.0
+            finally:
+                watcher.cancel()
+    except TimeoutError:
+        return 0.0
+
+
+async def _wait_grid01_start_price(read_price, cancel_event, *, deadline=None):
+    loop = asyncio.get_running_loop()
+    if deadline is None:
+        deadline = loop.time() + GRID01_START_PRICE_WAIT_SECONDS
+    while not cancel_event.is_set():
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        price = await _read_grid01_start_price(
+            read_price, cancel_event, min(remaining, GRID01_START_PRICE_REQUEST_SECONDS),
+        )
+        if price > 0:
+            return price
+        try:
+            await asyncio.wait_for(cancel_event.wait(), min(0.5, max(0.0, deadline - loop.time())))
+        except TimeoutError:
+            pass
     return 0.0
 
 
@@ -1730,13 +1779,13 @@ async def _activate_deferred_directional_intervals(
     last_price: float,
     current_price: float,
 ) -> None:
-    return await _shared_activate_deferred_directional_intervals(ctx, last_price=last_price, current_price=current_price, place_interval_order_with_runtime_fallback=_place_interval_order_with_runtime_fallback)
+    return await _shared_activate_deferred_directional_intervals(ctx, current_price=current_price, place_interval_order_with_runtime_fallback=_place_interval_order_with_runtime_fallback)
 
 
 async def _place_interval_order_with_runtime_fallback(ctx: Dict[str, Any], interval: Dict[str, Any]) -> None:
     desired = _build_desired_order(ctx["runtime"], interval, ctx["per_order_qty"])
     if not desired:
-        interval["active_order"] = None
+        _defer_directional_entry(ctx["runtime"], interval, ctx["runtime"]["last_price"])
         return
 
     try:
@@ -1801,7 +1850,7 @@ async def _submit_terminal_post_only_gtc_fallback(
 ) -> None:
     desired = _build_desired_order(ctx["runtime"], interval, ctx["per_order_qty"])
     if not desired:
-        interval["active_order"] = None
+        _defer_directional_entry(ctx["runtime"], interval, ctx["runtime"]["last_price"])
         return
 
     fallback_record_id = _append_fallback_record(
@@ -2376,7 +2425,19 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         task["params"]["minNotional"] = min_notional
         task["params"]["contractSize"] = contract_size
 
-        current_price = await _get_current_price(exchange, ws_symbol, full_symbol, adapter, task_id)
+        async def read_start_price():
+            return await _get_current_price(
+                exchange, ws_symbol, full_symbol, adapter, task_id,
+                source_timeout=GRID01_START_PRICE_REQUEST_SECONDS / 3,
+            )
+
+        has_price_trigger = trigger_price > 0
+        has_rsi_trigger = rsi_mode in {"<=", ">="} and rsi_threshold > 0
+        has_activation = has_price_trigger or has_rsi_trigger
+        start_price_deadline = None if has_activation else asyncio.get_running_loop().time() + GRID01_START_PRICE_WAIT_SECONDS
+        current_price = await _read_grid01_start_price(
+            read_start_price, cancel_event, min(GRID01_START_PRICE_REQUEST_SECONDS, GRID01_START_PRICE_WAIT_SECONDS),
+        )
         runtime = _build_runtime(grid_type, line_prices, current_price)
         task["_grid01_runtime"] = runtime
 
@@ -2420,15 +2481,9 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             f"{grid_type}",
         ))
 
-        if current_price > 0:
-            runtime["last_price"] = current_price
-            runtime["running_price"] = current_price
         _refresh_runtime_stats(ctx, current_price)
 
-        has_price_trigger = trigger_price > 0
-        has_rsi_trigger = rsi_mode in {"<=", ">="} and rsi_threshold > 0
-
-        if (has_price_trigger or has_rsi_trigger) and not cancel_event.is_set():
+        if has_activation and not cancel_event.is_set():
             task["status"] = "WAITING"
             while True:
                 if _is_manual_stop_requested(task) or cancel_event.is_set():
@@ -2438,10 +2493,11 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                     task["status"] = "RUNNING"
                     task["progress"] = fi18n('ui.backend.text.flip_skip_builtin_activation_started')
                     break
-                current_price = await _get_current_price(exchange, ws_symbol, full_symbol, adapter, task_id)
-                if current_price <= 0:
-                    current_price = runtime.get("last_price", 0.0)
-                else:
+                current_price = await _read_grid01_start_price(
+                    read_start_price, cancel_event, GRID01_START_PRICE_REQUEST_SECONDS,
+                )
+                if current_price > 0:
+                    _set_neutral_reference(runtime, current_price)
                     runtime["last_price"] = current_price
                     runtime["running_price"] = current_price
                 current_rsi = None
@@ -2465,18 +2521,20 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             await _finalize_waiting_cancelled(ctx, _resolve_stop_reason(task), runtime.get("last_price", current_price))
             return
 
-        current_price = await _get_current_price(exchange, ws_symbol, full_symbol, adapter, task_id)
-        if current_price > 0:
-            runtime["last_price"] = current_price
-            runtime["running_price"] = current_price
-        else:
-            current_price = runtime.get("last_price", 0.0)
-
-        _refresh_runtime_stats(ctx, current_price)
-
+        task["status"] = "PENDING"
+        task["progress"] = fi18n('ui.backend.text.grid01_waiting_start_price')
+        current_price = await _wait_grid01_start_price(read_start_price, cancel_event, deadline=start_price_deadline)
         if _is_manual_stop_requested(task) or cancel_event.is_set():
             await _finalize_waiting_cancelled(ctx, _resolve_stop_reason(task), current_price)
             return
+        if current_price <= 0:
+            await _finalize_waiting_failed(ctx, fi18n('ui.backend.text.grid01_start_price_unavailable'), current_price)
+            return
+        _set_neutral_reference(runtime, current_price)
+        runtime["last_price"] = current_price
+        runtime["running_price"] = current_price
+        runtime["last_trigger_price"] = current_price
+        _refresh_runtime_stats(ctx, current_price)
 
         if grid_type != "NEUTRAL" and create_behavior in {"MARKET", "CHASE"}:
             try:

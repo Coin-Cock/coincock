@@ -1223,16 +1223,13 @@ def _subscription_ref_matches(left: Dict[str, Any], right: Dict[str, Any]) -> bo
 def _pm_price_from_snapshot(snapshot: Dict[str, Any], price_type: Any) -> Optional[float]:
     normalized = _upper(price_type) or "LAST"
     key_map = {
-        "BEST_BID": ("best_bid", "midpoint", "current_value"),
-        "BEST_ASK": ("best_ask", "midpoint", "current_value"),
-        "MID": ("midpoint", "current_value", "last_trade_price"),
-        "LAST": ("last_trade_price", "current_value", "midpoint"),
+        "BEST_BID": "best_bid",
+        "BEST_ASK": "best_ask",
+        "MID": "midpoint",
+        "LAST": "last_trade_price",
     }
-    for key in key_map.get(normalized, key_map["LAST"]):
-        price = _number(_safe_dict(snapshot).get(key))
-        if price is not None and price > 0:
-            return price
-    return None
+    price = _number(_safe_dict(snapshot).get(key_map.get(normalized, "last_trade_price")))
+    return price if price is not None and price > 0 else None
 
 
 def _existing_subscription_price(payload: Dict[str, Any]) -> Optional[float]:

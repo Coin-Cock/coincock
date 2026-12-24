@@ -21,7 +21,8 @@ class BinanceMarketMixin:
         streams = "/".join(stream_list)
         if not streams:
             return None
-        is_demo = bool(self.is_testnet) or str(price_env or "").strip().upper() == "DEMO"
+        environment = str(price_env or "").strip().upper()
+        is_demo = environment == "DEMO" if environment in {"DEMO", "LIVE"} else bool(self.is_testnet)
         base_url = "wss://stream.binancefuture.com" if is_demo else "wss://fstream.binance.com"
         if route == "PUBLIC":
             base_url = f"{base_url}/public"

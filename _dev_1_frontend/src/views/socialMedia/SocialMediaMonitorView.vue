@@ -18,6 +18,7 @@ import {
   DISCORD_PAGES_AVAILABLE,
 } from '@/constants/socialMediaFeatureAvailability'
 import { fetchTelegramAccounts } from '@/components/account/socialAccounts/telegramAccountService'
+import { getMonitorCredentialErrorMessage } from '@/components/account/socialAccounts/monitorCredentialErrors'
 import {
   createTelegramMonitorCard,
   deleteTelegramMonitorCardAvatar,
@@ -451,6 +452,10 @@ const loadTelegramMonitorPageData = async () => {
     telegramCardInUseIds.value = collectTelegramMonitorCardInUseIds(tasksSnapshot)
     syncSelectedAccount()
     telegramMonitorPageDataLoaded.value = true
+  } catch (error) {
+    const message = getMonitorCredentialErrorMessage(error)
+    if (!message) throw error
+    if (loadSeq === pageDataLoadSeq && telegramMonitorPageDataReady.value) window.alert(message)
   } finally {
     if (loadSeq === pageDataLoadSeq) {
       pageLoading.value = false
@@ -465,6 +470,10 @@ const handleStartTelegramService = async () => {
     await setTelegramMonitorEnabled(true)
     await ensureTelegramMonitorLogSettingsLoaded()
     await loadTelegramMonitorPageData()
+  } catch (error) {
+    const message = getMonitorCredentialErrorMessage(error)
+    if (!message) throw error
+    window.alert(message)
   } finally {
     serviceStarting.value = false
   }

@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, Optional
 
 import exchanges.utils as exchange_utils
 from exchanges.core.order_margin_mode import with_order_margin_mode, inherit_order_margin_mode
+from exchanges.contract_order_rules import ContractOrderRulesError
 from fastapi import BackgroundTasks, HTTPException
 
 from exchanges.core.account import load_account_details
@@ -1839,6 +1840,10 @@ async def _run_strategy(task_id: str, strategy_name: str, params: Dict[str, Any]
             ACTIVE_TASKS[task_id].pop('_plan_terminalizing', None)
         if isinstance(e, ExchangeAuthFailure) or preserve_auth_failure(ACTIVE_TASKS.get(task_id, {})):
             preserve_auth_failure(ACTIVE_TASKS.get(task_id, {}))
+        elif isinstance(e, ContractOrderRulesError):
+            current_task = ACTIVE_TASKS.get(task_id)
+            if current_task is not None:
+                current_task.update(status="FAILED", error=str(e))
         elif isinstance(e, asyncio.CancelledError):
             _print_strategy_scoped(task_id, strategy_name, fi18n('ui.backend.text.module_strategy_run_strategy_wrapper_004'))
             current_task = ACTIVE_TASKS.get(task_id)
@@ -1907,15 +1912,18 @@ async def _run_strategy(task_id: str, strategy_name: str, params: Dict[str, Any]
         archive_failed = False
         try:
             if isinstance(current_task, dict):
-                await asyncio.to_thread(module_history_processes.record_terminal_process, task_id, dict(ACTIVE_TASKS))
+                records = {task_id: module_history_records.capture_task_record(current_task)}
+                await asyncio.to_thread(module_history_processes.record_terminal_process, task_id, records)
         except Exception as exc:
             archive_failed = True
             exchange_utils.dlog("HISTORY", log_message("main_modules_module_strategy.archive_terminal_process_failed", task_id, exc))
         finally:
             CANCELLATION_EVENTS.pop(task_id, None)
         delete_result = {} if archive_failed else module_runtime.delete_immediate_terminal_record_groups(task_id)
+        if RUNNERS.get(task_id) is asyncio.current_task():
+            RUNNERS.pop(task_id, None)
         if int(delete_result.get('removed_count', 0) or 0) <= 0:
-            await asyncio.to_thread(module_runtime.persist_history_snapshot, force=True)
+            await module_runtime.persist_history_snapshot_async(force=True)
 
 
 async def execute_strategy(background_tasks: BackgroundTasks, strategy_params: Dict[str, Any]):
@@ -2031,13 +2039,13 @@ async def execute_strategy(background_tasks: BackgroundTasks, strategy_params: D
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    finish_submission(strategy_name, strategy_params)
     ACTIVE_TASKS[task_id] = {
         "task_id": task_id, "strategy_name": strategy_name, "status": init_status,
         "params": strategy_params, "progress": fi18n("ui.backend.text.initializing"), "error": None, 
         "creation_time": datetime.now(timezone.utc).isoformat(), 
         "start_time": None, "end_time": None, "trigger_signal": False, "notifications": {}
     }
-    finish_submission(strategy_name, strategy_params)
     if strategy_name and strategy_name.startswith('plan_'):
         ACTIVE_TASKS[task_id]['plan_state'] = {"tr": []}
     reject_expired_alert_start(ACTIVE_TASKS[task_id], strategy_name, strategy_params)

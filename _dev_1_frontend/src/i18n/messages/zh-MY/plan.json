@@ -197,6 +197,11 @@
       "to_be_configured": "待配置"
     },
     "text": {
+      "be_protection_warning": "自动保本异常",
+      "be_protection_retrying": "仓位 #{slot} 当前没有保本保护，正在等待重新派发。",
+      "be_protection_starting": "仓位 #{slot} 的保本任务已创建，尚未确认开始监控。",
+      "be_protection_failed": "仓位 #{slot} 当前没有保本保护。",
+      "be_protection_unknown": "仓位 #{slot} 的保本订单结果待核对，已停止自动补发。",
       "stopping_strategy": "停止策略",
       "cancel_plans": "取消计划",
       "not_selected": "未选择",

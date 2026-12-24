@@ -3,6 +3,7 @@
 from main_app.log_text import log_message
 import json
 from datetime import datetime, timezone
+from itertools import count
 from pathlib import Path
 from threading import Lock
 from typing import Any, Dict, List, Optional, Set
@@ -34,6 +35,8 @@ _history_restart_retention = list(DEFAULT_RESTART_RETENTION)
 _history_task_cleanup_days = int(DEFAULT_TASK_CLEANUP_DAYS)
 _history_plan_cleanup_days = int(DEFAULT_PLAN_CLEANUP_DAYS)
 _snapshot_lock = Lock()
+_snapshot_generation = count(1)
+_written_snapshot_generation = 0
 
 
 def _ensure_data_dir() -> None:
@@ -201,11 +204,15 @@ def _build_snapshot_keep_ids(tasks_by_id: Dict[str, Dict[str, Any]]) -> Set[str]
 
 def _snapshot_task(task_id: str, task: Dict[str, Any]) -> Dict[str, Any]:
     executing = task_id in RUNNERS
-    snapshot = _sanitize_jsonable(task)
+    snapshot = capture_task_record(task)
     if executing and _is_terminal_status(snapshot.get("status")):
         snapshot["status"] = "SETTLING"
         snapshot.pop("end_time", None)
     return snapshot
+
+
+def capture_task_record(task: Dict[str, Any]) -> Dict[str, Any]:
+    return _sanitize_jsonable(task)
 
 
 def _sorted_snapshot_tasks(tasks_by_id: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -617,11 +624,25 @@ def load_snapshot_tasks() -> Dict[str, Dict[str, Any]]:
     return restored
 
 
-def persist_snapshot(tasks_by_id: Dict[str, Dict[str, Any]], *, force: bool = False) -> Dict[str, Any]:
+def capture_snapshot(tasks_by_id: Dict[str, Dict[str, Any]]) -> tuple[int, List[Dict[str, Any]]]:
+    """Capture on the task-owning event loop before dispatching a write."""
+    return next(_snapshot_generation), _build_snapshot_payload(tasks_by_id)["tasks"]
+
+
+def write_snapshot(snapshot: tuple[int, List[Dict[str, Any]]], *, force: bool = False) -> Dict[str, Any]:
+    global _written_snapshot_generation
+    generation, tasks = snapshot
     with _snapshot_lock:
-        tasks = _build_snapshot_payload(tasks_by_id)["tasks"]
+        if generation <= _written_snapshot_generation:
+            return {"saved": False, "count": len(tasks), "status": "superseded"}
         changed = archive.replace("task_snapshots", ((task["task_id"], task) for task in tasks))
-        return {"saved": changed or bool(force and tasks), "count": len(tasks)}
+        _written_snapshot_generation = generation
+        return {"saved": changed or bool(force and tasks), "count": len(tasks),
+                "status": "written" if changed else "unchanged"}
+
+
+def persist_snapshot(tasks_by_id: Dict[str, Dict[str, Any]], *, force: bool = False) -> Dict[str, Any]:
+    return write_snapshot(capture_snapshot(tasks_by_id), force=force)
 
 
 bootstrap()

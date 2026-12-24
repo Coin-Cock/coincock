@@ -40,9 +40,10 @@ def _clean_text(value: Any) -> str:
 
 PM_WS_REST_FALLBACK_DELAY_SECONDS = 2.0
 PM_WS_RECONNECT_RETRY_DELAY_SECONDS = 0.2
-PM_REST_FAST_INTERVAL_SECONDS_DEFAULT = 1.0
-PM_REST_SLOW_INTERVAL_SECONDS_DEFAULT = 60.0
-PM_SUPPORTED_PRICE_TYPES = {"LAST", "MID", "BEST_BID", "BEST_ASK"}
+PM_WS_HEARTBEAT_SECONDS = 10.0
+PM_WS_SILENCE_TIMEOUT_SECONDS = 25.0
+PM_WS_QUOTE_REFRESH_SECONDS = 2.0
+PM_PRICE_FIELDS = {"LAST": "last_trade_price", "MID": "midpoint", "BEST_BID": "best_bid", "BEST_ASK": "best_ask"}
 
 
 def _prediction_market_rest_interval_seconds(mode: str) -> float:
@@ -54,7 +55,7 @@ def _prediction_market_rest_interval_seconds(mode: str) -> float:
 
 def _normalize_pm_price_type(raw: Any) -> str:
     normalized = _clean_text(raw).upper()
-    return normalized if normalized in PM_SUPPORTED_PRICE_TYPES else "LAST"
+    return normalized if normalized in PM_PRICE_FIELDS else "LAST"
 
 
 def _prediction_market_raw_asset_id(provider_id: Any, token_id: Any, raw_asset_id: Any = "") -> str:
@@ -74,6 +75,11 @@ def _optional_float(raw: Any) -> Optional[float]:
     if value != value or value in (float("inf"), float("-inf")):
         return None
     return value
+
+
+def _price_value(raw: Any) -> Optional[float]:
+    value = _optional_float(raw)
+    return value if value is not None and 0 < value <= 1 else None
 
 
 class PredictionMarketFeedManager:
@@ -113,8 +119,12 @@ class PredictionMarketFeedManager:
         for connection_key in list(self.ws_connections):
             await self._close_ws(connection_key)
         async with self.lock:
+            requests = [stream["rest_request"] for stream in self.streams.values() if stream.get("rest_request")]
+            for request in requests:
+                request.cancel()
             self.streams.clear()
             self.owner_to_streams.clear()
+        await asyncio.gather(*requests, return_exceptions=True)
 
     def _build_stream_ws_context_no_lock(self, stream: Dict[str, Any]) -> Dict[str, Any]:
         provider_id = _clean_text(stream.get("provider_id"))
@@ -155,14 +165,6 @@ class PredictionMarketFeedManager:
             return 0.0
         connection = self.ws_connections.get(connection_key) or {}
         return float(connection.get("unhealthy_since") or 0.0)
-
-    def _clear_ws_unhealthy_for_stream_no_lock(self, stream: Dict[str, Any]) -> None:
-        connection_key = self._stream_ws_connection_key_no_lock(stream)
-        if not connection_key:
-            return
-        connection = self.ws_connections.get(connection_key)
-        if isinstance(connection, dict):
-            connection["unhealthy_since"] = 0.0
 
     async def subscribe(
         self,
@@ -221,16 +223,15 @@ class PredictionMarketFeedManager:
                     "effective_mode": "REST_FAST",
                     "switching_target": "",
                     "switching_started_at": 0.0,
-                    "current_value": None,
                     "midpoint": None,
                     "last_trade_price": None,
                     "best_bid": None,
                     "best_ask": None,
                     "tick_size": None,
                     "min_order_size": None,
-                    "ws_unhealthy_since": 0.0,
                     "rest_fallback_active": False,
                     "rest_last_polled_at": 0.0,
+                    "price_received_at": {},
                     "updated_at": 0.0,
                 }
                 self.streams[key] = stream
@@ -251,12 +252,8 @@ class PredictionMarketFeedManager:
             previous_desired_mode = str(stream.get("desired_mode") or "REST_FAST").upper()
             desired_mode = self._resolve_desired_mode_no_lock(stream)
             stream["desired_mode"] = desired_mode
-            if desired_mode != "WS":
-                stream["ws_unhealthy_since"] = 0.0
+            if desired_mode != "WS" or previous_desired_mode != "WS":
                 stream["rest_fallback_active"] = False
-            elif previous_desired_mode != "WS":
-                stream["rest_fallback_active"] = False
-                stream["ws_unhealthy_since"] = self._ws_unhealthy_since_for_stream_no_lock(stream)
         await self._reconcile_stream(key)
 
     async def touch_temporary_subscription(
@@ -318,16 +315,15 @@ class PredictionMarketFeedManager:
                     "effective_mode": "REST_FAST",
                     "switching_target": "",
                     "switching_started_at": 0.0,
-                    "current_value": None,
                     "midpoint": None,
                     "last_trade_price": None,
                     "best_bid": None,
                     "best_ask": None,
                     "tick_size": None,
                     "min_order_size": None,
-                    "ws_unhealthy_since": 0.0,
                     "rest_fallback_active": False,
                     "rest_last_polled_at": 0.0,
+                    "price_received_at": {},
                     "updated_at": 0.0,
                 }
                 self.streams[key] = stream
@@ -341,12 +337,8 @@ class PredictionMarketFeedManager:
             previous_desired_mode = str(stream.get("desired_mode") or "REST_FAST").upper()
             desired_mode = self._resolve_desired_mode_no_lock(stream)
             stream["desired_mode"] = desired_mode
-            if desired_mode != "WS":
-                stream["ws_unhealthy_since"] = 0.0
+            if desired_mode != "WS" or previous_desired_mode != "WS":
                 stream["rest_fallback_active"] = False
-            elif previous_desired_mode != "WS":
-                stream["rest_fallback_active"] = False
-                stream["ws_unhealthy_since"] = self._ws_unhealthy_since_for_stream_no_lock(stream)
         await self._reconcile_stream(key)
 
     async def unsubscribe(
@@ -398,10 +390,7 @@ class PredictionMarketFeedManager:
                     desired_mode = self._resolve_desired_mode_no_lock(stream)
                     stream["desired_mode"] = desired_mode
                     if desired_mode != "WS":
-                        stream["ws_unhealthy_since"] = 0.0
                         stream["rest_fallback_active"] = False
-                    else:
-                        stream["ws_unhealthy_since"] = self._ws_unhealthy_since_for_stream_no_lock(stream)
         if provider_id_norm and token_id_norm:
             for key in target_keys:
                 await self._reconcile_stream(key)
@@ -435,10 +424,7 @@ class PredictionMarketFeedManager:
                 owner_data["intent"] = dst
                 stream["desired_mode"] = self._resolve_desired_mode_no_lock(stream)
                 if stream["desired_mode"] != "WS":
-                    stream["ws_unhealthy_since"] = 0.0
                     stream["rest_fallback_active"] = False
-                else:
-                    stream["ws_unhealthy_since"] = self._ws_unhealthy_since_for_stream_no_lock(stream)
         for key in stream_keys:
             await self._reconcile_stream(key)
         return True, "ok"
@@ -481,14 +467,14 @@ class PredictionMarketFeedManager:
         provider_id: str,
         token_id: str,
         price_type: Optional[str] = None,
+        *,
+        refresh: bool = False,
     ) -> Optional[float]:
-        async with self.lock:
-            self._prune_expired_temporary_refs_no_lock(time.time())
-            stream = self.streams.get(_build_stream_key(provider_id, token_id, price_type))
-            if stream is None:
-                return None
-            value = stream.get("current_value")
-            return float(value) if value is not None else None
+        snapshot = await self.get_stream_snapshot(provider_id, token_id, price_type)
+        if refresh and snapshot and snapshot.get("current_value") is None:
+            await self._poll_reference_price(_build_stream_key(provider_id, token_id, price_type))
+            snapshot = await self.get_stream_snapshot(provider_id, token_id, price_type)
+        return snapshot.get("current_value")
 
     async def get_stream_snapshot(
         self,
@@ -503,23 +489,32 @@ class PredictionMarketFeedManager:
                 return {}
             provider_id = _clean_text(stream.get("provider_id"))
             token_id = _clean_text(stream.get("token_id"))
+            price_type = _normalize_pm_price_type(stream.get("price_type"))
+            prices = self._fresh_prices_no_lock(stream)
             return {
-                "current_value": stream.get("current_value"),
+                "current_value": prices[PM_PRICE_FIELDS[price_type]],
                 "token_id": token_id,
                 "raw_asset_id": _prediction_market_raw_asset_id(
                     provider_id,
                     token_id,
                     stream.get("raw_asset_id"),
                 ),
-                "price_type": _normalize_pm_price_type(stream.get("price_type")),
-                "midpoint": stream.get("midpoint"),
-                "last_trade_price": stream.get("last_trade_price"),
-                "best_bid": stream.get("best_bid"),
-                "best_ask": stream.get("best_ask"),
+                "price_type": price_type,
+                **prices,
                 "tick_size": stream.get("tick_size"),
                 "min_order_size": stream.get("min_order_size"),
                 "updated_at": stream.get("updated_at"),
             }
+
+    def _fresh_prices_no_lock(self, stream: Dict[str, Any]) -> Dict[str, Optional[float]]:
+        mode = self._resolve_desired_mode_no_lock(stream)
+        interval = PM_WS_QUOTE_REFRESH_SECONDS if mode == "WS" else _prediction_market_rest_interval_seconds(mode)
+        max_age = max(2 * interval, PM_WS_QUOTE_REFRESH_SECONDS) + 2.0
+        cutoff = time.monotonic() - max_age
+        return {
+            field: stream.get(field) if stream["price_received_at"].get(field, float("-inf")) >= cutoff else None
+            for field in PM_PRICE_FIELDS.values()
+        }
 
     async def _ensure_switch_worker(self, stream_key: str):
         async with self.lock:
@@ -576,7 +571,6 @@ class PredictionMarketFeedManager:
                     stream["effective_mode"] = desired_mode
                     stream["switching_target"] = ""
                     stream["rest_fallback_active"] = False
-                    stream["ws_unhealthy_since"] = 0.0
                 return
         except asyncio.CancelledError:
             raise
@@ -642,6 +636,7 @@ class PredictionMarketFeedManager:
                     token_id,
                     stream.get("raw_asset_id"),
                 )
+                prices = self._fresh_prices_no_lock(stream)
                 raw_items.append(
                     {
                         "feed_id": f"pm-{key}",
@@ -666,13 +661,10 @@ class PredictionMarketFeedManager:
                         "outcome": _clean_text(stream.get("outcome")).upper(),
                         "outcome_label_display": _clean_text(stream.get("outcome_label_display")),
                         "outcome_label_raw": _clean_text(stream.get("outcome_label_raw")),
-                        "current_price": stream.get("current_value"),
+                        "current_price": prices[PM_PRICE_FIELDS[stream["price_type"]]],
                         "current_value": None,
                         "position_size": None,
-                        "best_bid": stream.get("best_bid"),
-                        "best_ask": stream.get("best_ask"),
-                        "midpoint": stream.get("midpoint"),
-                        "last_trade_price": stream.get("last_trade_price"),
+                        **prices,
                         "updated_at": stream.get("updated_at"),
                         "ref_count": self._total_ref_count_no_lock(stream),
                         "references": references,
@@ -757,10 +749,10 @@ class PredictionMarketFeedManager:
             and _clean_text(stream.get("token_id")) == _clean_text(token_id)
         )
 
-    async def record_reference_price(self, provider_id: str, token_id: str, payload: dict, source: str):
+    async def record_reference_price(self, provider_id: str, token_id: str, payload: dict, source: str, *, requested_at=None):
         price_type = payload.get("price_type") if isinstance(payload, dict) else None
         if price_type:
-            await self._apply_reference_price(_build_stream_key(provider_id, token_id, price_type), payload, source)
+            await self._apply_reference_price(_build_stream_key(provider_id, token_id, price_type), payload, source, requested_at=requested_at)
             return
 
         async with self.lock:
@@ -770,7 +762,7 @@ class PredictionMarketFeedManager:
                 if self._is_stream_key_for_token_no_lock(key, provider_id, token_id)
             ]
         for key in target_keys:
-            await self._apply_reference_price(key, payload, source)
+            await self._apply_reference_price(key, payload, source, requested_at=requested_at)
 
     def _total_ref_count_no_lock(self, stream: Dict[str, Any]) -> int:
         total = 0
@@ -847,12 +839,24 @@ class PredictionMarketFeedManager:
     def _should_use_rest_fallback_no_lock(self, stream: Dict[str, Any], now_ts: float) -> bool:
         if self._resolve_desired_mode_no_lock(stream) != "WS":
             return False
-        ws_unhealthy_since = float(stream.get("ws_unhealthy_since") or 0.0)
-        if ws_unhealthy_since <= 0:
-            ws_unhealthy_since = self._ws_unhealthy_since_for_stream_no_lock(stream)
+        ws_unhealthy_since = self._ws_unhealthy_since_for_stream_no_lock(stream)
         if ws_unhealthy_since <= 0:
             return False
         return (now_ts - ws_unhealthy_since) >= PM_WS_REST_FALLBACK_DELAY_SECONDS
+
+    def _rest_poll_mode_no_lock(self, stream: Dict[str, Any], now_ts: float) -> Optional[str]:
+        desired = self._resolve_desired_mode_no_lock(stream)
+        if desired != "WS":
+            return desired
+        current = stream["effective_mode"]
+        if current != "WS":
+            return current
+        field = PM_PRICE_FIELDS[stream["price_type"]]
+        received_at = stream["price_received_at"].get(field)
+        if (received_at is None or time.monotonic() - received_at >= PM_WS_QUOTE_REFRESH_SECONDS
+                or self._should_use_rest_fallback_no_lock(stream, now_ts)):
+            return "REST_FAST"
+        return None
 
     def _mark_ws_unhealthy_no_lock(self, connection_key: str, now_ts: float) -> None:
         connection = self.ws_connections.setdefault(
@@ -861,14 +865,6 @@ class PredictionMarketFeedManager:
         )
         if float(connection.get("unhealthy_since") or 0.0) <= 0:
             connection["unhealthy_since"] = now_ts
-        for stream in self.streams.values():
-            if self._stream_ws_connection_key_no_lock(stream) != connection_key:
-                continue
-            if self._resolve_desired_mode_no_lock(stream) != "WS":
-                continue
-            current_unhealthy_since = float(stream.get("ws_unhealthy_since") or 0.0)
-            if current_unhealthy_since <= 0:
-                stream["ws_unhealthy_since"] = now_ts
 
     def _prune_expired_temporary_refs_no_lock(self, now_ts: float):
         expired_keys = []
@@ -891,88 +887,48 @@ class PredictionMarketFeedManager:
     async def _run_rest_loop(self):
         while self.running:
             try:
-                now_ts = time.time()
                 async with self.lock:
-                    self._prune_expired_temporary_refs_no_lock(now_ts)
-                    rest_targets = []
-                    has_rest_fallback_target = False
-                    for key, stream in self.streams.items():
-                        desired_mode = self._resolve_desired_mode_no_lock(stream)
-                        current_mode = _clean_text(stream.get("effective_mode")).upper()
-                        rest_poll_mode = desired_mode
-                        if desired_mode == "WS" and current_mode in {"REST_FAST", "REST_SLOW"}:
-                            rest_poll_mode = current_mode
-                        if rest_poll_mode in {"REST_FAST", "REST_SLOW"}:
-                            interval_seconds = _prediction_market_rest_interval_seconds(rest_poll_mode)
-                            last_polled_at = float(stream.get("rest_last_polled_at") or 0.0)
-                            if now_ts - last_polled_at < interval_seconds:
-                                continue
-                            rest_targets.append(
-                                (
-                                    key,
-                                    stream["provider_id"],
-                                    stream["token_id"],
-                                    _prediction_market_raw_asset_id(
-                                        stream.get("provider_id"),
-                                        stream.get("token_id"),
-                                        stream.get("raw_asset_id"),
-                                    ),
-                                    _normalize_pm_price_type(stream.get("price_type")),
-                                    _clean_text(stream.get("account_id")) or None,
-                                    _clean_text(stream.get("market_identifier")) or None,
-                                    _clean_text(stream.get("outcome")) or None,
-                                )
-                            )
-                            continue
-                        if self._should_use_rest_fallback_no_lock(stream, now_ts):
-                            has_rest_fallback_target = True
-                            rest_targets.append(
-                                (
-                                    key,
-                                    stream["provider_id"],
-                                    stream["token_id"],
-                                    _prediction_market_raw_asset_id(
-                                        stream.get("provider_id"),
-                                        stream.get("token_id"),
-                                        stream.get("raw_asset_id"),
-                                    ),
-                                    _normalize_pm_price_type(stream.get("price_type")),
-                                    _clean_text(stream.get("account_id")) or None,
-                                    _clean_text(stream.get("market_identifier")) or None,
-                                    _clean_text(stream.get("outcome")) or None,
-                                )
-                            )
-
-                if not rest_targets:
-                    await asyncio.sleep(0.4)
-                    continue
-
-                for key, provider_id, token_id, raw_asset_id, price_type, account_id, market_identifier, outcome in rest_targets:
-                    provider = get_prediction_market_provider(provider_id)
-                    if provider is None:
-                        continue
-                    fetch_identifier = raw_asset_id or token_id
-                    try:
-                        payload = await asyncio.to_thread(
-                            provider.fetch_reference_price,
-                            fetch_identifier,
-                            account_id,
-                            price_type,
-                            market_identifier,
-                            outcome,
-                        )
-                    except Exception:
-                        continue
-                    async with self.lock:
-                        stream = self.streams.get(key)
-                        if stream is not None:
-                            stream["rest_last_polled_at"] = time.time()
-                    await self._apply_reference_price(key, payload, "REST")
-                await asyncio.sleep(0.2 if has_rest_fallback_target else 0.8)
+                    self._prune_expired_temporary_refs_no_lock(time.time())
+                    keys = list(self.streams)
+                for key in keys:
+                    await self._poll_reference_price(key)
+                await asyncio.sleep(0.2)
             except asyncio.CancelledError:
                 return
             except Exception:
                 await asyncio.sleep(1.0)
+
+    async def _poll_reference_price(self, key: str):
+        async with self.lock:
+            stream = self.streams.get(key)
+            if stream is None:
+                return
+            pending = stream.get("rest_request")
+            if pending is None or pending.done():
+                now_ts = time.time()
+                mode = self._rest_poll_mode_no_lock(stream, now_ts)
+                if mode is None or now_ts - stream["rest_last_polled_at"] < _prediction_market_rest_interval_seconds(mode):
+                    return
+                provider = get_prediction_market_provider(stream["provider_id"])
+                if provider is None:
+                    return
+                token_id = stream["token_id"]
+                asset_id = _prediction_market_raw_asset_id(stream["provider_id"], token_id, stream.get("raw_asset_id"))
+                arguments = (
+                    asset_id or token_id, _clean_text(stream.get("account_id")) or None, stream["price_type"],
+                    _clean_text(stream.get("market_identifier")) or None, _clean_text(stream.get("outcome")) or None,
+                )
+                stream["rest_last_polled_at"] = now_ts
+                pending = asyncio.create_task(self._fetch_rest_reference_price(key, stream, provider, arguments, time.monotonic()))
+                stream["rest_request"] = pending
+        await asyncio.shield(pending)
+
+    async def _fetch_rest_reference_price(self, key, stream, provider, arguments, requested_at):
+        try:
+            payload = await asyncio.to_thread(provider.fetch_reference_price, *arguments)
+        except Exception:
+            return
+        await self._apply_reference_price(key, payload, "REST", requested_at=requested_at, expected_stream=stream)
 
     async def _run_ws_supervisor_loop(self):
         while self.running:
@@ -1022,23 +978,33 @@ class PredictionMarketFeedManager:
                 if connection.get("ws") is None:
                     connection["ws"] = await websockets.connect(
                         provider.get_market_ws_endpoint(connection_key),
-                        ping_interval=None,
+                        ping_interval=20,
+                        ping_timeout=20,
                         open_timeout=10,
+                        close_timeout=2,
                     )
                     connection["subscribed_assets"] = set()
                     await self._sync_ws_subscriptions(connection_key, provider, desired_assets, initial=True)
-                    connection["last_ping_ts"] = time.time()
+                    connection["last_ping_ts"] = connection["last_received_ts"] = time.monotonic()
 
                 await self._sync_ws_subscriptions(connection_key, provider, desired_assets, initial=False)
 
                 ws = connection.get("ws")
                 if ws is None:
                     continue
-                if time.time() - float(connection.get("last_ping_ts") or 0.0) >= 10:
-                    await ws.send("PING")
-                    connection["last_ping_ts"] = time.time()
+                now = time.monotonic()
+                heartbeat = provider.build_market_ws_heartbeat()
+                if heartbeat is not None:
+                    if now - connection["last_received_ts"] >= PM_WS_SILENCE_TIMEOUT_SECONDS:
+                        raise TimeoutError()
+                    if now - connection["last_ping_ts"] >= PM_WS_HEARTBEAT_SECONDS:
+                        await asyncio.wait_for(self._send_ws_payloads(ws, heartbeat), timeout=PM_WS_HEARTBEAT_SECONDS)
+                        connection["last_ping_ts"] = now
 
-                raw_message = await asyncio.wait_for(ws.recv(), timeout=1.0)
+                try:
+                    raw_message = await asyncio.wait_for(ws.recv(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    continue
                 if isinstance(raw_message, bytes):
                     raw_message = raw_message.decode("utf-8", errors="ignore")
 
@@ -1051,14 +1017,17 @@ class PredictionMarketFeedManager:
                         except Exception:
                             payload = stripped
 
-                for update in provider.parse_market_ws_message(payload, connection_key):
+                updates = provider.parse_market_ws_message(payload, connection_key)
+                if updates or provider.is_market_ws_heartbeat_reply(payload):
+                    connection["last_received_ts"] = time.monotonic()
+                    async with self.lock:
+                        connection["unhealthy_since"] = 0.0
+                for update in updates:
                     token_id = str(update.get("token_id") or "").strip()
                     if not token_id:
                         continue
                     update_provider_id = str(update.get("provider_id") or provider_id).strip().lower()
                     await self.record_reference_price(update_provider_id, token_id, update, "WS")
-            except asyncio.TimeoutError:
-                continue
             except asyncio.CancelledError:
                 await self._close_ws(connection_key)
                 return
@@ -1107,6 +1076,9 @@ class PredictionMarketFeedManager:
     async def _send_ws_payloads(self, ws, payloads) -> None:
         if not payloads:
             return
+        if isinstance(payloads, str):
+            await ws.send(payloads)
+            return
         if isinstance(payloads, dict):
             payload_iter = [payloads]
         elif isinstance(payloads, list):
@@ -1150,68 +1122,50 @@ class PredictionMarketFeedManager:
             await self._send_ws_payloads(ws, payload)
             subscribed_assets |= set(to_subscribe)
 
-    def _select_stream_reference_value_no_lock(self, stream: Dict[str, Any]) -> Optional[float]:
-        price_type = _normalize_pm_price_type(stream.get("price_type"))
-        if price_type == "MID":
-            return _optional_float(stream.get("midpoint"))
-        if price_type == "BEST_BID":
-            return _optional_float(stream.get("best_bid"))
-        if price_type == "BEST_ASK":
-            return _optional_float(stream.get("best_ask"))
-        return _optional_float(stream.get("last_trade_price"))
-
-    async def _apply_reference_price(self, key: str, payload: dict, source: str):
+    async def _apply_reference_price(self, key: str, payload: dict, source: str, *, requested_at=None, expected_stream=None):
+        if not isinstance(payload, dict):
+            return
         async with self.lock:
             self._prune_expired_temporary_refs_no_lock(time.time())
             stream = self.streams.get(key)
-            if not stream:
+            if stream is None or (expected_stream is not None and stream is not expected_stream):
                 return
 
             now_ts = time.time()
+            received_at = time.monotonic()
             desired_mode = self._resolve_desired_mode_no_lock(stream)
-            current_mode = _clean_text(stream.get("effective_mode")).upper() or "REST_FAST"
-            allow_rest_as_transition = desired_mode == "WS" and current_mode in {"REST_FAST", "REST_SLOW"}
-            if source == "REST" and desired_mode == "WS" and not allow_rest_as_transition and not self._should_use_rest_fallback_no_lock(stream, now_ts):
+            if source == "WS" and desired_mode != "WS":
+                return
+            if source == "REST" and self._rest_poll_mode_no_lock(stream, now_ts) is None:
                 return
 
-            midpoint = payload.get("midpoint")
-            last_trade_price = payload.get("last_trade_price")
-            best_bid = payload.get("best_bid")
-            best_ask = payload.get("best_ask")
-            tick_size = payload.get("tick_size")
-            min_order_size = payload.get("min_order_size")
+            selected_field = PM_PRICE_FIELDS[stream["price_type"]]
+            prices = {field: _price_value(payload.get(field)) for field in PM_PRICE_FIELDS.values()}
+            bid, ask = prices["best_bid"], prices["best_ask"]
+            if prices["midpoint"] is None and bid is not None and ask is not None and bid <= ask:
+                prices["midpoint"] = (bid + ask) / 2
+            if _clean_text(payload.get("price_type")).upper() == stream["price_type"]:
+                reference_price = _price_value(payload.get("reference_price"))
+                if reference_price is not None:
+                    prices[selected_field] = reference_price
 
-            best_bid_value = _optional_float(best_bid)
-            best_ask_value = _optional_float(best_ask)
-            midpoint_value = _optional_float(midpoint)
-            last_trade_price_value = _optional_float(last_trade_price)
-            tick_size_value = _optional_float(tick_size)
-            min_order_size_value = _optional_float(min_order_size)
+            stamps = stream["price_received_at"]
+            selected_updated = False
+            for field, value in prices.items():
+                if value is None or (requested_at is not None and stamps.get(field, -1.0) >= requested_at):
+                    continue
+                stream[field] = value
+                stamps[field] = received_at
+                if field == selected_field:
+                    selected_updated = True
 
-            if best_bid_value is not None:
-                stream["best_bid"] = best_bid_value
-            if best_ask_value is not None:
-                stream["best_ask"] = best_ask_value
-            if midpoint_value is not None:
-                stream["midpoint"] = midpoint_value
-            elif stream.get("best_bid") is not None and stream.get("best_ask") is not None:
-                stream["midpoint"] = (float(stream["best_bid"]) + float(stream["best_ask"])) / 2
+            for field in ("tick_size", "min_order_size"):
+                value = _optional_float(payload.get(field))
+                if value is not None:
+                    stream[field] = value
 
-            if last_trade_price_value is not None:
-                stream["last_trade_price"] = last_trade_price_value
-            if tick_size_value is not None:
-                stream["tick_size"] = tick_size_value
-            if min_order_size_value is not None:
-                stream["min_order_size"] = min_order_size_value
-
-            reference_price = _optional_float(payload.get("reference_price"))
-            payload_price_type = _normalize_pm_price_type(payload.get("price_type") or stream.get("price_type"))
-            stream_price_type = _normalize_pm_price_type(stream.get("price_type"))
-            if reference_price is None or payload_price_type != stream_price_type:
-                reference_price = self._select_stream_reference_value_no_lock(stream)
-
-            if reference_price is not None:
-                stream["current_value"] = reference_price
+            if not selected_updated:
+                return
             stream["updated_at"] = now_ts
             if source == "WS":
                 if stream.get("rest_fallback_active"):
@@ -1221,9 +1175,7 @@ class PredictionMarketFeedManager:
                     )
                 stream["effective_mode"] = "WS"
                 stream["switching_target"] = ""
-                stream["ws_unhealthy_since"] = 0.0
                 stream["rest_fallback_active"] = False
-                self._clear_ws_unhealthy_for_stream_no_lock(stream)
             elif source == "REST":
                 if desired_mode == "WS" and not stream.get("rest_fallback_active"):
                     dlog(

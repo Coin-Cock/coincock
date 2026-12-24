@@ -23,6 +23,7 @@ class SpotBinanceExecutionMixin:
         reference_price=0.0,
         reference_price_provider=None,
         fill_update=None,
+        order_market_info=None,
     ):
         self.set_last_execution_report()
         mode_up = str(mode or "MARKET").strip().upper()
@@ -41,6 +42,8 @@ class SpotBinanceExecutionMixin:
                 cancel_event=cancel_event,
                 chase_interval=chase_interval,
                 reference_price_provider=reference_price_provider,
+                cancel_limit_order=self.cancel_order,
+                order_market_info=order_market_info,
                 fill_update=fill_update,
             )
         if mode_up != "MARKET":

@@ -1,5 +1,6 @@
 from main_app.log_text import log_message
 from exchanges.utils import dlog
+from exchanges.contract_order_rules import get_contract_order_quantity, get_contract_order_rules
 from exchanges.quantity import coin_to_driver_quantity
 from exchanges.core import extract_execution_identity
 from ._fills import okx_coin_filled_qty, okx_driver_fill_snapshot, okx_driver_to_coin_qty, okx_to_float
@@ -285,11 +286,11 @@ class OKXOrdersMixin:
             pass
         return {"status": "UNKNOWN", "avg_price": 0.0, "filled_qty": 0.0, "filled_qty_coin": 0.0, "filled_qty_driver": 0.0}
 
-    async def place_market_common(self, symbol, side, qty, action="OPEN", **kwargs):
+    async def place_market_common(self, symbol, side, qty, action="OPEN", *, order_market_info=None, **kwargs):
         if not self.client:
             await self.init_client()
-        market_info = await self.get_market_info(symbol)
-        quantity = coin_to_driver_quantity(self, qty, market_info)
+        market_info = await get_contract_order_rules(self, symbol, order_market_info)
+        quantity = get_contract_order_quantity(self, qty, market_info)
         if quantity <= 0:
             raise ValueError(fi18n("ui.backend.text.quantity_below_min_precision", {"p0": market_info["step_size"]}))
         order_side = str(side).lower()
@@ -300,12 +301,12 @@ class OKXOrdersMixin:
         result = await self.client.create_order(market_info["symbol"], "market", order_side, quantity, params=params)
         return str(result["id"])
 
-    async def place_limit_common(self, symbol, side, qty, price, action="OPEN", **kwargs):
+    async def place_limit_common(self, symbol, side, qty, price, action="OPEN", *, order_market_info=None, **kwargs):
         if not self.client:
             await self.init_client()
-        market_info = await self.get_market_info(symbol)
+        market_info = await get_contract_order_rules(self, symbol, order_market_info)
         symbol = market_info["symbol"]
-        qty = coin_to_driver_quantity(self, qty, market_info)
+        qty = get_contract_order_quantity(self, qty, market_info)
         if qty <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_stop_order_002', {'p0': str(market_info['step_size'])}))
 

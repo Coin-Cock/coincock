@@ -51,6 +51,10 @@ class FillEvidenceError(Exception):
         stats.update(filled_qty=self.quantity, filled_price=self.average, avg_price=self.average)
 
 
+class OrderExecutionCancelled(asyncio.CancelledError):
+    """Execution was interrupted with no unresolved order."""
+
+
 class OrderOutcomeUnknown(FillEvidenceError):
     def __init__(self, order_id=None, quantity=None, average=None, *, quantity_in_coin=False):
         self.order_id = str(order_id or "--")

@@ -4,7 +4,7 @@ from main_app.log_text import log_message
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter, HTTPException
@@ -22,8 +22,12 @@ PROFIT_LOSS_LEDGER_VIEW_LABEL = "label"
 PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT = 20
 LEDGER_ALIAS_MAX_LENGTH = 32
 RECORD_ALIAS_MAX_LENGTH = 128
-AUTO_RECORD_DETAIL_DECIMAL_PLACES = 10
-AUTO_RECORD_ALIAS_KEYS = {"ui.backend.text.profit_loss_auto_fee_alias", "ui.backend.text.profit_loss_auto_order_pnl_alias"}
+ORDER_PNL_FIFO_ALIAS_KEY = "ui.backend.text.profit_loss_order_pnl_fifo_alias"
+AUTO_RECORD_ALIAS_KEYS = {
+    "ui.backend.text.profit_loss_auto_fee_alias",
+    "ui.backend.text.profit_loss_auto_order_pnl_alias",
+    ORDER_PNL_FIFO_ALIAS_KEY,
+}
 LEDGER_LABEL_NAME_MAX_LENGTH = 24
 LEDGER_LABEL_COLOR_VALUES = {
     "red",
@@ -59,6 +63,13 @@ SYSTEM_LEDGER_KEY_ORDER = {
 }
 AUTO_FEE_LABEL_COLOR_ACCOUNT = "blue"
 AUTO_FEE_LABEL_COLOR_CATEGORY = "cyan"
+ORDER_PNL_LABEL_COLOR_DIRECTION = "blue"
+ORDER_PNL_DIRECTION_LABEL_KEYS = {
+    f"pnl:{direction.lower()}": f"ui.backend.text.profit_loss_order_pnl_direction_{direction.lower()}"
+    for direction in (
+        "SELL", "CLOSE_LONG", "CLOSE_SHORT", "SELL_YES", "SELL_NO", "GRID_LONG", "GRID_SHORT", "GRID_NEUTRAL",
+    )
+}
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -533,9 +544,12 @@ def _build_label_record_counts(records: List[Dict[str, Any]]) -> Dict[str, int]:
 
 def _build_label_response(label: Dict[str, Any], label_record_counts: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
     label_id = str(label.get("id") or "")
+    name = str(label.get("name") or "")
+    translation = ORDER_PNL_DIRECTION_LABEL_KEYS.get(name)
     return {
         "id": label_id,
-        "name": str(label.get("name") or ""),
+        "name": fi18n(translation) if translation else name,
+        "key": _normalize_label_key(name),
         "color": str(label.get("color") or ""),
         "is_selectable": _is_label_selectable(label),
         "record_count": int((label_record_counts or {}).get(label_id, 0)),
@@ -702,6 +716,7 @@ def _record_matches_search(
     record: Dict[str, Any],
     labels_by_id: Dict[str, Dict[str, Any]],
     keyword: str,
+    search_label_keys: frozenset[str] = frozenset(),
 ) -> bool:
     if not keyword:
         return True
@@ -709,8 +724,10 @@ def _record_matches_search(
         return True
     for label_id in record.get("label_ids") or []:
         label = labels_by_id.get(str(label_id or "").strip())
-        if label and keyword in str(label.get("name") or "").casefold():
-            return True
+        if label:
+            label_key = _normalize_label_key(label.get("name"))
+            if keyword in label_key or label_key in search_label_keys:
+                return True
     return False
 
 
@@ -718,10 +735,11 @@ def _filter_records_by_search(
     records: List[Dict[str, Any]],
     labels_by_id: Dict[str, Dict[str, Any]],
     keyword: str,
+    search_label_keys: frozenset[str],
 ) -> List[Dict[str, Any]]:
     if not keyword:
         return records
-    return [record for record in records if _record_matches_search(record, labels_by_id, keyword)]
+    return [record for record in records if _record_matches_search(record, labels_by_id, keyword, search_label_keys)]
 
 
 def _paginate_items(
@@ -796,6 +814,7 @@ def _build_all_aggregate_records(
     items: List[Dict[str, Any]],
     *,
     keyword: str,
+    search_label_keys: frozenset[str] = frozenset(),
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Decimal]:
     aggregate_records: List[Dict[str, Any]] = []
     raw_records: List[Dict[str, Any]] = []
@@ -810,7 +829,7 @@ def _build_all_aggregate_records(
             if not isinstance(record, dict):
                 continue
             raw_records.append(record)
-            if _record_matches_search(record, labels_by_id, keyword):
+            if _record_matches_search(record, labels_by_id, keyword, search_label_keys):
                 aggregate_records.append(_build_aggregate_record_response(ledger, record, labels_by_id))
 
     return _sort_aggregate_records(aggregate_records), raw_records, initial_capital_total
@@ -845,6 +864,7 @@ def _build_label_aggregate_records(
     *,
     label_keys: List[str],
     keyword: str,
+    search_label_keys: frozenset[str] = frozenset(),
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Decimal]:
     if not label_keys:
         return [], [], Decimal("0")
@@ -871,7 +891,7 @@ def _build_label_aggregate_records(
         initial_capital_total += _amount_text_to_decimal(ledger.get("initial_capital"))
         raw_records.extend(matched_records)
         for record in matched_records:
-            if _record_matches_search(record, labels_by_id, keyword):
+            if _record_matches_search(record, labels_by_id, keyword, search_label_keys):
                 aggregate_records.append(_build_aggregate_record_response(ledger, record, labels_by_id))
 
     return _sort_aggregate_records(aggregate_records), raw_records, initial_capital_total
@@ -970,6 +990,7 @@ def _build_response_from_items(
     page: Any = 1,
     page_size: Any = PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT,
     search: Any = "",
+    search_label_keys: Any = None,
     label_keys: Any = None,
     target_record_id: Any = None,
 ) -> Dict[str, Any]:
@@ -978,6 +999,7 @@ def _build_response_from_items(
     normalized_page = _normalize_page_number(page)
     normalized_page_size = _normalize_page_size(page_size)
     keyword = _normalize_search_keyword(search)
+    localized_label_keys = frozenset(_parse_label_keys(search_label_keys)).intersection(ORDER_PNL_DIRECTION_LABEL_KEYS)
     normalized_label_keys = _parse_label_keys(label_keys)
     resolved_active_ledger_id = _resolve_active_ledger_id(sorted_items, active_ledger_id)
     records_by_ledger_id: Dict[str, List[Dict[str, Any]]] = {}
@@ -990,7 +1012,7 @@ def _build_response_from_items(
         if active_item is not None:
             labels_by_id = _build_labels_by_id(active_item)
             all_records_desc = _build_records_desc(active_item)
-            filtered_records = _filter_records_by_search(all_records_desc, labels_by_id, keyword)
+            filtered_records = _filter_records_by_search(all_records_desc, labels_by_id, keyword, localized_label_keys)
             page_records, page_meta = _paginate_items(
                 filtered_records,
                 normalized_page,
@@ -1014,6 +1036,7 @@ def _build_response_from_items(
         aggregate_records, raw_records, initial_capital_total = _build_all_aggregate_records(
             sorted_items,
             keyword=keyword,
+            search_label_keys=localized_label_keys,
         )
         page_records, page_meta = _paginate_items(
             aggregate_records,
@@ -1032,6 +1055,7 @@ def _build_response_from_items(
             sorted_items,
             label_keys=normalized_label_keys,
             keyword=keyword,
+            search_label_keys=localized_label_keys,
         )
         page_records, page_meta = _paginate_items(
             aggregate_records,
@@ -1151,21 +1175,6 @@ def _normalize_auto_text(value: Any, max_length: int) -> str:
     return text
 
 
-def _format_auto_record_decimal_text(value: Any) -> str:
-    decimal_value = _amount_text_to_decimal(value)
-    if decimal_value == 0:
-        return "0"
-
-    quantizer = Decimal("1").scaleb(-AUTO_RECORD_DETAIL_DECIMAL_PLACES)
-    if decimal_value.copy_abs() < quantizer:
-        return _format_decimal_text(decimal_value)
-
-    with localcontext() as context:
-        context.prec = max(50, len(decimal_value.as_tuple().digits) + AUTO_RECORD_DETAIL_DECIMAL_PLACES)
-        rounded = decimal_value.quantize(quantizer)
-    return _format_decimal_text(rounded)
-
-
 def _build_auto_fee_alias(history_record: Dict[str, Any]) -> str:
     instrument = _normalize_auto_text(history_record.get("instrument") or "--", RECORD_ALIAS_MAX_LENGTH)
     direction = _normalize_auto_text(history_record.get("direction") or "", RECORD_ALIAS_MAX_LENGTH)
@@ -1173,17 +1182,57 @@ def _build_auto_fee_alias(history_record: Dict[str, Any]) -> str:
     return fi18n("ui.backend.text.profit_loss_auto_fee_alias", {"detail": _normalize_auto_text(detail or '--', RECORD_ALIAS_MAX_LENGTH - 4)})
 
 
+def _order_pnl_direction_text(direction: str) -> str:
+    action, _, outcome = direction.partition("_")
+    if outcome in {"YES", "NO"}:
+        return fi18n("ui.backend.text.profit_loss_order_pnl_prediction_direction", {
+            "direction": fi18n(f"ui.app.text.settings_order_data_direction_{action.lower()}"),
+            "outcome": outcome,
+        })
+    return fi18n(f"ui.app.text.settings_order_data_direction_{direction.lower()}")
+
+
 def _build_auto_order_pnl_alias(matched_record: Dict[str, Any]) -> str:
-    instrument = _normalize_auto_text(matched_record.get("instrument") or "--", 64)
     if str(matched_record.get("source_kind") or "").strip().upper() == "GRID_PLAN":
+        instrument = _normalize_auto_text(matched_record.get("instrument") or "--", 64)
         task_type = _normalize_auto_text(matched_record.get("task_type") or "grid", RECORD_ALIAS_MAX_LENGTH)
         detail = " ".join(part for part in (instrument, task_type, "paired_profit") if part and part != "--")
         return fi18n("ui.backend.text.profit_loss_auto_fee_alias", {"detail": _normalize_auto_text(detail or '--', RECORD_ALIAS_MAX_LENGTH - 4)})
-    entry_avg_price = _format_auto_record_decimal_text(matched_record.get("entry_avg_price"))
-    exit_avg_price = _format_auto_record_decimal_text(matched_record.get("exit_avg_price"))
-    matched_qty = _format_auto_record_decimal_text(matched_record.get("matched_qty"))
-    return fi18n("ui.backend.text.profit_loss_auto_order_pnl_alias", {
-        "instrument": instrument, "entry": entry_avg_price, "exit": exit_avg_price, "quantity": matched_qty,
+
+    instrument = matched_record["instrument"]
+    exit_direction = _order_pnl_direction_text(matched_record["direction"])
+    source_details = {True: [], False: []}
+    for source in matched_record["sources"]:
+        reference = source["reference"]
+        source_instrument = source["instrument"]
+        detail = fi18n(
+            "ui.backend.text.profit_loss_order_pnl_source_earlier" if source["earlier"]
+            else "ui.backend.text.profit_loss_order_pnl_source_later",
+            {
+                "reference": reference,
+                "instrument": f" {source_instrument}" if source_instrument != instrument else "",
+                "direction": _order_pnl_direction_text(source["direction"]),
+                "quantity": _format_decimal_text(source["quantity"]),
+            },
+        )
+        if source["remaining_quantity"] > 0:
+            detail += fi18n("ui.backend.text.profit_loss_order_pnl_source_remaining", {
+                "reference": reference,
+                "total": _format_decimal_text(source["total_quantity"]),
+                "remaining": _format_decimal_text(source["remaining_quantity"]),
+                "exit_direction": exit_direction,
+            })
+        source_details[source["earlier"]].append(detail)
+
+    groups = ["; ".join(details) for details in source_details.values() if details]
+
+    return fi18n(ORDER_PNL_FIFO_ALIAS_KEY, {
+        "instrument": instrument,
+        "exit_direction": exit_direction,
+        "quantity": _format_decimal_text(matched_record["matched_qty"]),
+        "reference": matched_record["source_reference"],
+        "entry_direction": _order_pnl_direction_text(matched_record["sources"][0]["direction"]),
+        "sources": " —— ".join(groups),
     })
 
 
@@ -1219,7 +1268,7 @@ def _build_grid_order_pnl_records(
                 "source_history_record_id": source_id,
                 "fill_sequence": "grid",
                 "source_history_order_pnl_key": source_key,
-                "account": record.get("account"),
+                "direction": record.get("direction"),
                 "category": str(record.get("category") or ""),
                 "instrument": str(record.get("instrument") or ""),
                 "record_time": record.get("record_time"),
@@ -1313,6 +1362,22 @@ def _resolve_auto_fee_label_ids_unlocked(
     return _resolve_auto_history_label_ids_unlocked(ledger, record, now_iso)
 
 
+def _resolve_order_pnl_label_ids(ledger: Dict[str, Any], record: Dict[str, Any], now_iso: str) -> List[str]:
+    labels = ledger.setdefault("labels", [])
+    category = _normalize_auto_text(record.get("category"), LEDGER_LABEL_NAME_MAX_LENGTH)
+    direction = f"pnl:{str(record.get('direction') or '').lower()}"
+    label_ids = []
+    if category:
+        label_ids.append(_find_or_create_auto_label_id_unlocked(
+            labels, name=category, color=AUTO_FEE_LABEL_COLOR_CATEGORY, now_iso=now_iso,
+        ))
+    if direction in ORDER_PNL_DIRECTION_LABEL_KEYS:
+        label_ids.append(_find_or_create_auto_label_id_unlocked(
+            labels, name=direction, color=ORDER_PNL_LABEL_COLOR_DIRECTION, now_iso=now_iso,
+        ))
+    return label_ids
+
+
 def _normalize_auto_history_record_time(record: Dict[str, Any], now_iso: str) -> str:
     raw_time = record.get("record_time") or record.get("created_at") or now_iso
     try:
@@ -1402,24 +1467,22 @@ def record_history_order_pnl_records(all_history_records: Any, new_history_recor
     with archive.transaction():
         order_pnl_ledger = _read_system_ledger_for_archive(SYSTEM_LEDGER_KEY_ORDER_PNL)
         records = []
-        source_ids = {str(item.get("id") or "").strip() for item in source_new_records}
-        existing_source_keys = {
-            item["source_history_order_pnl_key"]
-            for item in archive.ledger_records_by_source(order_pnl_ledger["id"], source_ids)
-        }
-        grid_order_pnl_records = _build_grid_order_pnl_records(source_new_records, existing_source_keys)
-        matched_records = grid_order_pnl_records + build_order_pnl_records(
-            source_all_records,
-            source_new_records,
-            existing_source_keys,
+        matched_records = _build_grid_order_pnl_records(source_new_records, set()) + build_order_pnl_records(
+            source_all_records, source_new_records,
         )
         if not matched_records:
             return {"created_count": 0, "created_ids": []}
+        source_ids = {item["source_history_record_id"] for item in matched_records}
+        existing_source_keys = {
+            item["source_history_order_pnl_key"]
+            for item in archive.ledger_records_by_source(order_pnl_ledger["id"], source_ids)
+            if item.get("source_history_order_pnl_key")
+        }
 
         now_iso = _utc_now_iso()
         for matched_record in matched_records:
             source_key = str(matched_record.get("source_history_order_pnl_key") or "").strip()
-            if not source_key or source_key in existing_source_keys:
+            if not source_key or source_key in existing_source_keys or archive.get("order_pnl_deleted", source_key) is not None:
                 continue
 
             realized_pnl = _normalize_amount_text(
@@ -1430,7 +1493,7 @@ def record_history_order_pnl_records(all_history_records: Any, new_history_recor
             alias = _build_auto_order_pnl_alias(matched_record)
             created_at = _normalize_auto_history_record_time(matched_record, now_iso)
             record_id = uuid.uuid4().hex
-            label_ids = _resolve_auto_history_label_ids_unlocked(order_pnl_ledger, matched_record, now_iso)
+            label_ids = _resolve_order_pnl_label_ids(order_pnl_ledger, matched_record, now_iso)
             records.append(
                 {
                     "id": record_id,
@@ -1470,6 +1533,7 @@ def list_ledgers(
     page: Any = 1,
     page_size: Any = PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT,
     search: Any = "",
+    search_label_keys: Any = None,
     label_keys: Any = None,
     target_record_id: Any = None,
 ) -> Dict[str, Any]:
@@ -1482,6 +1546,7 @@ def list_ledgers(
             page=page,
             page_size=page_size,
             search=search,
+            search_label_keys=search_label_keys,
             label_keys=label_keys,
             target_record_id=target_record_id,
         )
@@ -1920,6 +1985,9 @@ def delete_record(ledger_id: Any, record_id: Any) -> Dict[str, Any]:
         record_index, record_item = _find_record_index(records, record_id)
         deleted_alias = str(record_item.get("alias") or "")
         deleted_realized_pnl = str(record_item.get("realized_pnl") or "0")
+        source_key = str(record_item.get("source_history_order_pnl_key") or "").strip()
+        if target_item.get("system_key") == SYSTEM_LEDGER_KEY_ORDER_PNL and source_key:
+            archive.put("order_pnl_deleted", source_key, True)
         del records[record_index]
         target_item["updated_at"] = _utc_now_iso()
         ledger_alias = str(target_item.get("alias") or "")
@@ -1940,155 +2008,102 @@ def delete_record(ledger_id: Any, record_id: Any) -> Dict[str, Any]:
     return response
 
 
-def import_ledgers(payload: Any) -> Dict[str, Any]:
-    source_items = payload.get("items") if isinstance(payload, dict) else None
-    if not isinstance(source_items, list) or not source_items:
-        raise ValueError(fi18n("ui.backend.text.profit_loss_import_content_empty"))
+def normalize_import_ledger(raw_item, items):
+    alias = _normalize_alias(raw_item.get("alias"), "ledger_alias", LEDGER_ALIAS_MAX_LENGTH)
+    created_at = _normalize_iso_datetime(raw_item["created_at"], "ledger_created_time") if raw_item.get("created_at") is not None else _utc_now_iso()
+    updated_at = _normalize_iso_datetime(raw_item["updated_at"], "ledger_updated_time") if raw_item.get("updated_at") is not None else created_at
+    return {
+        "id": uuid.uuid4().hex,
+        "alias": _build_import_alias(alias, items),
+        "initial_capital": _normalize_amount_text(
+            raw_item.get("initial_capital_text", raw_item.get("initial_capital", "0")),
+            "initial_capital", allow_negative=False,
+        ),
+        "include_in_all_stats": _normalize_include_in_all_stats(raw_item.get("include_in_all_stats"), default=True),
+        "labels": [],
+        "created_at": created_at,
+        "updated_at": updated_at,
+    }
 
+
+def normalize_import_labels(rows, labels, label_ids):
+    names = {_normalize_label_name(item["name"]).casefold() for item in labels}
+    for raw in rows:
+        source_id = str(raw.get("id") or "").strip()
+        if not source_id or source_id in label_ids:
+            continue
+        name = _normalize_label_name(raw.get("name"))
+        name_key = name.casefold()
+        if name_key in names:
+            _ensure_unique_label_name(labels, name)
+        created_at = _normalize_iso_datetime(raw["created_at"], "label_created_time") if raw.get("created_at") is not None else _utc_now_iso()
+        updated_at = _normalize_iso_datetime(raw["updated_at"], "label_updated_time") if raw.get("updated_at") is not None else created_at
+        labels.append({
+            "id": source_id, "name": name, "color": _normalize_label_color(raw.get("color")),
+            "is_selectable": raw.get("is_selectable") is not False,
+            "created_at": created_at, "updated_at": updated_at,
+        })
+        label_ids.add(source_id)
+        names.add(name_key)
+
+
+def normalize_import_record(raw, label_ids):
+    created_at = _normalize_iso_datetime(raw["created_at"], "record_time") if raw.get("created_at") is not None else _utc_now_iso()
+    updated_at = _normalize_iso_datetime(raw["updated_at"], "record_updated_time") if raw.get("updated_at") is not None else created_at
+    return {
+        "id": uuid.uuid4().hex,
+        "alias": _normalize_persisted_record_alias(raw.get("alias")),
+        "realized_pnl": _normalize_amount_text(
+            raw.get("realized_pnl_text", raw.get("realized_pnl", "0")), "realized_pnl", allow_negative=True,
+        ),
+        "label_ids": _normalize_record_label_ids(raw.get("label_ids"), label_ids, strict=True),
+        "created_at": created_at,
+        "updated_at": updated_at,
+    }
+
+
+def import_ledger_batches(batches):
     with archive.transaction():
-        items = _read_state_with_system_ledgers_unlocked()
-        imported_count = 0
-        imported_record_count = 0
-        last_imported_ledger_id = ""
+        items = archive.rows("ledgers")
+        if _ensure_system_ledgers_unlocked(items):
+            for item in items:
+                archive.put("ledgers", item["id"], _ledger_metadata(item))
 
-        for raw_item in source_items:
-            if not isinstance(raw_item, dict):
-                continue
+        current = None
+        label_ids = set()
+        record_count = total_records = imported_count = 0
+        for kind, rows in batches:
+            if kind == "ledger":
+                if current is not None:
+                    finish_import_ledger(current, record_count)
+                current = normalize_import_ledger(rows[0], items)
+                items.append(current)
+                label_ids = set()
+                record_count = 0
+                imported_count += 1
+            elif current is None or (kind == "labels" and record_count):
+                raise ValueError(fi18n("ui.backend.text.profit_loss_import_content_empty"))
+            elif kind == "labels":
+                normalize_import_labels(rows, current["labels"], label_ids)
+            else:
+                for row in rows:
+                    record = normalize_import_record(row, label_ids)
+                    archive.put("ledger_records", record["id"], record, current["id"])
+                record_count += len(rows)
+                total_records += len(rows)
 
-            normalized_alias = _normalize_alias(
-                raw_item.get("alias"),
-                "ledger_alias",
-                LEDGER_ALIAS_MAX_LENGTH,
-            )
-            final_alias = _build_import_alias(normalized_alias, items)
-            normalized_initial_capital = _normalize_amount_text(
-                raw_item.get("initial_capital_text", raw_item.get("initial_capital", "0")),
-                "initial_capital",
-                allow_negative=False,
-            )
-            include_in_all_stats = _normalize_include_in_all_stats(
-                raw_item.get("include_in_all_stats"),
-                default=True,
-            )
-
-            created_at = (
-                _normalize_iso_datetime(raw_item.get("created_at"), "ledger_created_time")
-                if raw_item.get("created_at") is not None
-                else _utc_now_iso()
-            )
-            updated_at = (
-                _normalize_iso_datetime(raw_item.get("updated_at"), "ledger_updated_time")
-                if raw_item.get("updated_at") is not None
-                else created_at
-            )
-
-            labels = []
-            imported_label_ids = set()
-            raw_labels = raw_item.get("labels")
-            if isinstance(raw_labels, list):
-                for raw_label in raw_labels:
-                    if not isinstance(raw_label, dict):
-                        continue
-                    source_label_id = str(raw_label.get("id") or "").strip()
-                    if not source_label_id or source_label_id in imported_label_ids:
-                        continue
-                    label_name = _normalize_label_name(raw_label.get("name"))
-                    label_color = _normalize_label_color(raw_label.get("color"))
-                    _ensure_unique_label_name(labels, label_name)
-                    label_created_at = (
-                        _normalize_iso_datetime(raw_label.get("created_at"), "label_created_time")
-                        if raw_label.get("created_at") is not None
-                        else _utc_now_iso()
-                    )
-                    label_updated_at = (
-                        _normalize_iso_datetime(raw_label.get("updated_at"), "label_updated_time")
-                        if raw_label.get("updated_at") is not None
-                        else label_created_at
-                    )
-                    labels.append(
-                        {
-                            "id": source_label_id,
-                            "name": label_name,
-                            "color": label_color,
-                            "is_selectable": raw_label.get("is_selectable") is not False,
-                            "created_at": label_created_at,
-                            "updated_at": label_updated_at,
-                        }
-                    )
-                    imported_label_ids.add(source_label_id)
-
-            records = []
-            raw_records = raw_item.get("records")
-            if isinstance(raw_records, list):
-                for raw_record in raw_records:
-                    if not isinstance(raw_record, dict):
-                        continue
-                    record_alias = _normalize_alias(
-                        raw_record.get("alias"),
-                        "record_alias",
-                        RECORD_ALIAS_MAX_LENGTH,
-                    )
-                    record_realized_pnl = _normalize_amount_text(
-                        raw_record.get("realized_pnl_text", raw_record.get("realized_pnl", "0")),
-                        "realized_pnl",
-                        allow_negative=True,
-                    )
-                    record_created_at = (
-                        _normalize_iso_datetime(raw_record.get("created_at"), "record_time")
-                        if raw_record.get("created_at") is not None
-                        else _utc_now_iso()
-                    )
-                    record_updated_at = (
-                        _normalize_iso_datetime(raw_record.get("updated_at"), "record_updated_time")
-                        if raw_record.get("updated_at") is not None
-                        else record_created_at
-                    )
-                    record_label_ids = _normalize_record_label_ids(
-                        raw_record.get("label_ids"),
-                        imported_label_ids,
-                        strict=True,
-                    )
-                    records.append(
-                        {
-                            "id": uuid.uuid4().hex,
-                            "alias": record_alias,
-                            "realized_pnl": record_realized_pnl,
-                            "label_ids": record_label_ids,
-                            "created_at": record_created_at,
-                            "updated_at": record_updated_at,
-                        }
-                    )
-                records.sort(key=lambda record: str(record.get("created_at") or ""))
-
-            ledger_id = uuid.uuid4().hex
-            items.append(
-                {
-                    "id": ledger_id,
-                    "alias": final_alias,
-                    "initial_capital": normalized_initial_capital,
-                    "include_in_all_stats": include_in_all_stats,
-                    "labels": labels,
-                    "records": records,
-                    "created_at": created_at,
-                    "updated_at": updated_at,
-                }
-            )
-            imported_count += 1
-            imported_record_count += len(records)
-            last_imported_ledger_id = ledger_id
-            dlog(
-                "RECORD",
-                log_message('main_modules_module_profit_loss_ledgers.import_ledgers_01', f"{final_alias}", f"{len(records)}"),
-            )
-
-        if imported_count <= 0:
+        if current is None:
             raise ValueError(fi18n("ui.backend.text.profit_loss_import_content_empty"))
+        finish_import_ledger(current, record_count)
+        return {"active_ledger_id": current["id"], "imported_count": imported_count,
+                "imported_record_count": total_records}
 
-        _write_state_unlocked(items)
-        response = _build_response_from_items(items, active_ledger_id=last_imported_ledger_id)
-        response["imported_count"] = imported_count
-        response["imported_record_count"] = imported_record_count
-        return response
+
+def finish_import_ledger(ledger, record_count):
+    archive.put("ledgers", ledger["id"], ledger)
+    archive.after_commit(lambda: dlog(
+        "RECORD", log_message("main_modules_module_profit_loss_ledgers.import_ledgers_01", ledger["alias"], str(record_count)),
+    ))
 
 
 class ProfitLossLedgerCreateRequest(BaseModel):
@@ -2132,10 +2147,6 @@ class ProfitLossLedgerRecordUpdateRequest(BaseModel):
     labelIds: Optional[List[str]] = None
 
 
-class ProfitLossLedgerImportRequest(BaseModel):
-    items: Optional[List[Dict[str, Any]]] = None
-
-
 def _error_to_status_code(detail: str) -> int:
     if detail in {
         fi18n("ui.backend.text.profit_loss_ledger_not_found"),
@@ -2161,6 +2172,7 @@ def list_profit_loss_ledgers_api(
     page: int = 1,
     page_size: int = PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT,
     search: str = "",
+    search_label_keys: Optional[str] = None,
     label_keys: Optional[str] = None,
     target_record_id: Optional[str] = None,
 ):
@@ -2170,6 +2182,7 @@ def list_profit_loss_ledgers_api(
         page=page,
         page_size=page_size,
         search=search,
+        search_label_keys=search_label_keys,
         label_keys=label_keys,
         target_record_id=target_record_id,
     )
@@ -2326,15 +2339,6 @@ def update_profit_loss_ledger_record_api(
 def delete_profit_loss_ledger_record_api(ledger_id: str, record_id: str):
     try:
         return delete_record(ledger_id, record_id)
-    except ValueError as exc:
-        detail = str(exc)
-        raise HTTPException(status_code=_error_to_status_code(detail), detail=detail) from exc
-
-
-@router.post("/account/profit-loss-ledgers/import")
-def import_profit_loss_ledgers_api(payload: ProfitLossLedgerImportRequest):
-    try:
-        return import_ledgers({"items": payload.items})
     except ValueError as exc:
         detail = str(exc)
         raise HTTPException(status_code=_error_to_status_code(detail), detail=detail) from exc

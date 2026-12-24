@@ -4,10 +4,11 @@ from main_app.frontend_i18n import frontend_i18n as fi18n, frontend_i18n_keys, f
 import asyncio
 from copy import deepcopy
 from exchanges.core import build_order_execution_result
+from exchanges.contract_order_rules import get_contract_order_quantity
 from exchanges.utils import get_exchange_adapter, dlog
 from exchanges.quantity import coin_to_driver_quantity, driver_to_coin_quantity, get_driver_step_size
 from exchanges.fill_units import payload_filled_coin, payload_filled_driver
-from exchanges.fill_confirmation import FillEvidenceError, OrderOutcomeUnknown, unknown_order
+from exchanges.fill_confirmation import FillEvidenceError, OrderExecutionCancelled, OrderOutcomeUnknown, unknown_order
 from exchanges.order_outcome import check_order_outcome, is_confirmed_rejection
 from order_market_execution import execute_market_order
 from strategies.order_submission import dispatch_prepared_market
@@ -137,6 +138,7 @@ async def execute_order(
         market_info = None
         driver_amount = amount
         driver_step_size = step_size
+        contract_quantity = getattr(adapter, "uses_contract_order_quantity", False) is True
         try:
             market_info = await get_task_market_info(adapter, symbol, account_name=account_name)
             symbol = market_info.get("symbol") or symbol
@@ -144,12 +146,21 @@ async def execute_order(
                 tick_size = market_info["tick_size"]
             if market_info.get("step_size"):
                 step_size = market_info["step_size"]
-            driver_step_size = get_driver_step_size(adapter, market_info)
-            driver_amount = coin_to_driver_quantity(adapter, amount, market_info)
+            if contract_quantity:
+                driver_step_size = market_info["driver_step_size"]
+                driver_amount = get_contract_order_quantity(adapter, amount, market_info)
+            else:
+                driver_step_size = get_driver_step_size(adapter, market_info)
+                driver_amount = coin_to_driver_quantity(adapter, amount, market_info)
         except Exception:
+            if contract_quantity:
+                raise
             market_info = None
             driver_amount = amount
             driver_step_size = step_size
+
+        if contract_quantity and cancel_event and cancel_event.is_set():
+            return build_order_execution_result(0.0, 0.0)
 
         if market_info:
             dlog(task_id, log_message('order_driver.execute_order_03', f"{exchange}", f"{symbol}", f"{side}", f"{amount}", f"{mode}"))
@@ -270,6 +281,7 @@ async def execute_order(
                 adapter=adapter, symbol=symbol, side=side, action=action,
                 amount=amount, quote_amount=quote_amount, reference_price=reference_price,
                 limit_price=px, time_in_force=tif,
+                **({"order_market_info": market_info} if contract_quantity else {}),
             )
 
         if mode == 'MARKET' and (
@@ -297,6 +309,8 @@ async def execute_order(
             "cancel_event": cancel_event,
             "chase_interval": chase_interval,
         }
+        if contract_quantity or str(mode or "").strip().upper() == "LIMIT_CHASE":
+            execute_kwargs["order_market_info"] = market_info
         priced_fill = (0.0, 0.0) if str(mode or "").strip().upper() == "LIMIT_CHASE" else None
         if priced_fill is not None:
             def report_filled_quantity(filled_driver, priced_driver, priced_value):
@@ -342,7 +356,7 @@ async def execute_order(
                     exc.quantity = driver_to_coin_quantity(adapter, exc.quantity, market_info)
                     exc.quantity_in_coin = True
                 raise
-            except FillEvidenceError:
+            except (FillEvidenceError, OrderExecutionCancelled):
                 raise
             except (Exception, asyncio.CancelledError) as exc:
                 if not is_confirmed_rejection(exc):

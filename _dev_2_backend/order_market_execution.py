@@ -5,6 +5,7 @@ from main_app.log_text import log_message
 import asyncio
 
 from exchanges.core import build_order_execution_result, extract_execution_identity
+from exchanges.contract_order_rules import get_contract_order_rules
 from exchanges.quantity import driver_to_coin_quantity
 from exchanges.utils import dlog
 from contextlib import ExitStack
@@ -28,11 +29,16 @@ async def execute_market_order(
     if cancel_event and cancel_event.is_set():
         return build_order_execution_result(0.0, 0.0)
 
+    order_options = {}
+    if getattr(adapter, "uses_contract_order_quantity", False) is True:
+        market_info = await get_contract_order_rules(adapter, symbol, market_info)
+        order_options["order_market_info"] = market_info
     if limit_price > 0 and time_in_force in {"IOC", "FOK"}:
         order_id = await submit_order_once(
             adapter.place_limit_common,
             symbol, side, amount, limit_price, action=action,
             timeInForce=time_in_force,
+            **order_options,
         )
     else:
         order_id = await submit_order_once(
@@ -40,6 +46,7 @@ async def execute_market_order(
             symbol, side, amount, action=action,
             orderMode="BY_QUOTE" if quote_amount > 0 else "BY_BASE",
             quoteAmount=quote_amount, referencePrice=reference_price,
+            **order_options,
         )
 
     if order_id is None or not str(order_id).strip():

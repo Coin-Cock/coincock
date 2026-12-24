@@ -1,5 +1,6 @@
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from exchanges.contract_order_rules import require_contract_face_value
 import json
 import time
 
@@ -114,7 +115,7 @@ class GateIOMarketMixin:
         if not target_market:
             raise Exception(fi18n('ui.backend.text.market_get_market_info_003', {'p0': str(symbol_input)}))
 
-        contract_size = float(target_market.get("contractSize") or 1.0)
+        contract_size = require_contract_face_value(target_market.get("contractSize"))
         raw_min = target_market.get("limits", {}).get("amount", {}).get("min")
         min_notional = 0.0
         if "limits" in target_market and "cost" in target_market["limits"]:
@@ -129,6 +130,7 @@ class GateIOMarketMixin:
             step_size=None,
             tick_size=target_market.get("precision", {}).get("price", 0),
             min_notional=min_notional,
+            min_size=float(raw_min or 0) * float(contract_size),
             contract_size=contract_size,
             driver_step_size=driver_step_size,
             driver_unit=fi18n('ui.backend.text.adapter_build_market_info_001'),

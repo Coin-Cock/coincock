@@ -1,19 +1,20 @@
 """Webhook Alert validation and event-driven runtime."""
 
 import asyncio
-import ipaddress
 import json
 import math
+import sqlite3
 import time
 
 from fastapi import HTTPException
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from main_app.log_text import log_message
 from strategies.alert_modules.lifetime import set_alert_expiry_deadline
+from strategies.alert_modules.runtime_helpers import alert_log
 from strategies.alert_modules.trigger_count import (
     alert_terminal_status, alert_trigger_limit, alert_trigger_limit_reached,
 )
-from strategies.alert_modules.webhook_constants import TRADINGVIEW_IPS
 from strategies.alert_modules.web_push import record_alert_notification_event
 
 _RUNNING = {}
@@ -144,7 +145,10 @@ def accept_message(task_id, message, tasks_db):
 
 
 async def run_webhook(task_id, tasks_db, cancel_event, **params):
+    from strategies.alert_modules.webhook_credentials import CREDENTIAL_REF, revoke_credential
+
     task = tasks_db[task_id]
+    credential_id = (task.get("params") or {}).get(CREDENTIAL_REF)
     validate_webhook_params(params)
     limit = alert_trigger_limit(params)
     task["_alert_trigger_limit"] = limit
@@ -170,14 +174,10 @@ async def run_webhook(task_id, tasks_db, cancel_event, **params):
             task["error"] = fi18n("ui.backend.text.alert_expired")
     finally:
         _RUNNING.pop(task_id, None)
+        try:
+            revoke_credential(task_id, credential_id)
+        except (OSError, sqlite3.Error) as exc:
+            alert_log(task_id, log_message("webhook.credential_cleanup_failed", type(exc).__name__))
         for waiter in waiting:
             waiter.cancel()
         await asyncio.gather(*waiting, return_exceptions=True)
-
-
-def public_ip_url(address, port, task_id):
-    parsed = ipaddress.ip_address(address)
-    if not parsed.is_global:
-        raise webhook_error("public_ip_unavailable", 503)
-    host = f"[{parsed}]" if parsed.version == 6 else str(parsed)
-    return f"https://{host}/webhooks/{int(port)}/{task_id}"

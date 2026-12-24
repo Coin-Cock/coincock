@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from main_app.log_text import log_message
+from exchanges.chase_remainder import is_chase_minimum_rejection
 from exchanges.order_errors import is_post_only_rejection
 
 import asyncio
@@ -48,8 +49,10 @@ from strategies.pm_shared import (
     pm_mark_hl_rate_limit_risk,
     pm_mark_task_completed,
     pm_mark_task_failed,
+    pm_min_notional_for_provider,
     pm_prepare_context,
     pm_select_reference_price,
+    pm_share_step_size_for_provider,
     pm_subscribe_limit_chase_reference_prices,
     pm_subscribe_task_price,
     pm_to_decimal,
@@ -479,12 +482,15 @@ async def _wait_for_trigger(
         stats["activation_price_type"] = activation_price_type
         task["fs"] = await prediction_market_feed.resolve_task_actual_source(task_id)
         if price <= 0:
+            task["progress"] = fi18n("ui.backend.text.waiting_market_data")
             pm_touch(task)
             try:
                 await asyncio.wait_for(cancel_event.wait(), timeout=PM_CHASE_ORDER_POLL_SECONDS)
             except asyncio.TimeoutError:
                 pass
             continue
+        if task.get("progress") == fi18n("ui.backend.text.waiting_market_data"):
+            task["progress"] = ""
         triggered = price >= trigger_price if trigger_condition == ">=" else price <= trigger_price
         pm_touch(task)
         if triggered:
@@ -655,6 +661,8 @@ async def _execute_limit_chase(
         "TAKER" if str(timeout_behavior or "").strip().upper() == "TAKER" else "CANCEL"
     )
     timed_out = False
+    min_order_size = DECIMAL_ZERO
+    share_step = pm_share_step_size_for_provider(ctx.provider.provider_id)
 
     task["executionMode"] = "LIMIT_CHASE"
     task["execution_mode"] = "LIMIT_CHASE"
@@ -782,6 +790,14 @@ async def _execute_limit_chase(
             pm_touch(task)
         return status
 
+    def _remainder_below_minimum(price):
+        remaining = _remaining_qty()
+        aligned = (remaining / share_step).to_integral_value(rounding=ROUND_FLOOR) * share_step
+        return aligned <= DECIMAL_ZERO or aligned < min_order_size or (
+            stats.get("min_notional_required")
+            and aligned * pm_to_decimal(price, "0") < pm_min_notional_for_provider(ctx.provider.provider_id)
+        )
+
     try:
         while not cancel_event.is_set():
             if timeout_seconds > 0 and (loop.time() - started_at) >= timeout_seconds:
@@ -857,7 +873,10 @@ async def _execute_limit_chase(
 
             snapshot_stats = await pm_get_limit_chase_reference_snapshot(ctx, wait_seconds=PM_CHASE_POLL_SECONDS)
             stats.update(snapshot_stats)
-            current_ref = _select_reference_from_snapshot(snapshot_stats, stats.get("current") or 0.0)
+            quoted_minimum = pm_to_decimal(snapshot_stats.get("min_order_size"), "0")
+            if quoted_minimum > DECIMAL_ZERO:
+                min_order_size = quoted_minimum
+            current_ref = _select_reference_from_snapshot(snapshot_stats)
             stats["current"] = current_ref
             stats["current_price"] = current_ref
             if base_price <= 0 and current_ref > 0:
@@ -901,27 +920,46 @@ async def _execute_limit_chase(
                 pm_touch(task)
                 continue
 
+            if last_price is not None and _remainder_below_minimum(target_price):
+                if current_order_id:
+                    next_reprice_at = loop.time() + interval_seconds
+                    continue
+                if filled_total > DECIMAL_ZERO:
+                    break
+
             if current_order_id:
                 await _reconcile_current_order(finalize=True)
                 if current_order_id:
                     continue
                 if target_qty > DECIMAL_ZERO and filled_total / target_qty >= PM_TASK_COMPLETION_RATIO:
                     continue
+                if filled_total > DECIMAL_ZERO and _remainder_below_minimum(target_price):
+                    break
+            if cancel_event.is_set():
+                break
 
             remaining = _remaining_qty()
             submit_amount = amount if target_qty <= DECIMAL_ZERO else float(remaining if order_mode == "BY_BASE" else remaining * pm_to_decimal(target_price, "0"))
             if target_qty > DECIMAL_ZERO and submit_amount <= 0:
                 break
 
-            request, preview, preview_target_qty = await _preview_limit_order(
-                task,
-                ctx,
-                side=side,
-                amount=submit_amount,
-                order_mode=order_mode,
-                limit_price=target_price,
-                log_tag=log_tag,
-            )
+            try:
+                request, preview, preview_target_qty = await _preview_limit_order(
+                    task,
+                    ctx,
+                    side=side,
+                    amount=submit_amount,
+                    order_mode=order_mode,
+                    limit_price=target_price,
+                    log_tag=log_tag,
+                )
+            except Exception as exc:
+                if filled_total > DECIMAL_ZERO and is_chase_minimum_rejection(exc):
+                    break
+                raise
+            preview_minimum = pm_to_decimal(stats.get("min_order_size"), "0")
+            if preview_minimum > DECIMAL_ZERO:
+                min_order_size = preview_minimum
             if target_qty <= DECIMAL_ZERO:
                 target_qty = preview_target_qty
                 stats["target_qty"] = float(target_qty)
@@ -938,6 +976,8 @@ async def _execute_limit_chase(
             except FillEvidenceError:
                 raise
             except Exception as exc:
+                if filled_total > DECIMAL_ZERO and is_chase_minimum_rejection(exc):
+                    break
                 pm_mark_hl_rate_limit_risk(task, exc)
                 error_text = normalize_prediction_market_submit_error(exc)
                 if is_post_only_rejection(f"{exc}\n{error_text}", context="pm"):
@@ -1071,6 +1111,10 @@ async def _execute_limit_chase(
                     task["end_time"] = _utc_now_iso()
                     pm_touch(task)
                     return
+                except Exception as exc:
+                    if filled_total <= DECIMAL_ZERO or not is_chase_minimum_rejection(exc):
+                        raise
+                    result = {}
                 taker_filled_qty = pm_to_decimal(result.get("filled_qty"), "0")
                 taker_avg_price = pm_to_decimal(result.get("avg_price"), "0")
                 if taker_filled_qty > DECIMAL_ZERO:

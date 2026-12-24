@@ -146,6 +146,7 @@ class BitgetMarketMixin:
             step_size=target_market["precision"]["amount"],
             tick_size=target_market["precision"]["price"],
             min_notional=min_notional,
+            min_size=(target_market.get("limits") or {}).get("amount", {}).get("min") or 0,
             contract_size=1.0,
             driver_step_size=target_market["precision"]["amount"],
             driver_unit=fi18n('ui.backend.text.adapter_build_market_info_002'),

@@ -2024,6 +2024,7 @@ async def dispatch_plan_child(
                 default_slot_index=payload.slot_index,
                 parent_plan_params=parent_task.get("params", {}) or {},
             )
+            finish_plan_submission(strategy_name, normalized_params)
             ACTIVE_TASKS[child_id] = {
                 "task_id": child_id, "strategy_name": strategy_name, "status": child_status,
                 "params": normalized_params,
@@ -2032,7 +2033,6 @@ async def dispatch_plan_child(
                 "creation_time": datetime.now(timezone.utc).isoformat(),
                 "parent_id": parent_id
             }
-            finish_plan_submission(strategy_name, normalized_params)
             if queued:
                 ACTIVE_TASKS[child_id]["_draft_child"] = True
             else:

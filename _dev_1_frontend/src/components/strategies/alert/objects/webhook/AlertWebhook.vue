@@ -1,9 +1,10 @@
 <script setup>
-import { computed, reactive } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, reactive } from 'vue'
 import CustomSelect from '@/components/shared/CustomSelect.vue'
 import GuardedActionButton from '@/components/shared/GuardedActionButton.vue'
 import RefreshBtn from '@/components/shared/RefreshBtn.vue'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
+import { useToast } from '@/composables/shared/useToast'
 import { SlotIconCopy } from '@/components/plans/base/Base_PlanSlot.vue'
 import AlertExpirySelect from '../../shared/AlertExpirySelect.vue'
 import AlertDurationInput from '../../shared/AlertDurationInput.vue'
@@ -16,6 +17,25 @@ const props = defineProps(['form', 'presetData', 'presetParams', 'mode', 'isSubm
 const emit = defineEmits(['submitTask'])
 const f = reactive(props.form)
 const s = reactive(useWebhookAlert(props, emit, f))
+const { addToast } = useToast()
+let warnedOnEntry = false
+
+function warnOnEntry() {
+  if (warnedOnEntry) return
+  warnedOnEntry = true
+  addToast({
+    preference: 'alert_webhook_link_warning',
+    title: webhookText('link_warning_title'),
+    message: webhookText('link_warning_message'),
+    type: 'warning',
+    duration: 5000,
+  })
+}
+
+onMounted(warnOnEntry)
+onActivated(warnOnEntry)
+onDeactivated(() => { warnedOnEntry = false })
+
 const linkText = computed(() =>
   s.reservation?.url || webhookText(s.portConflict ? 'port_443_in_use' : 'get_link'),
 )
@@ -52,7 +72,12 @@ defineExpose({ onSubmitSuccess: () => s.onSubmitSuccess() })
           <InfoIcon width="360px">
             <div class="tt-desc webhook-instructions">{{ webhookText('instructions') }}</div>
             <div class="tt-desc">{{ webhookText('shared_url_hint') }}</div>
+            <div class="tt-note">{{ webhookText('private_url_hint') }}</div>
             <div class="tt-note">{{ webhookText('port_443_note') }}</div>
+            <div class="webhook-link-warning">
+              <strong>{{ webhookText('link_warning_title') }}</strong>
+              {{ webhookText('link_warning_message') }}
+            </div>
           </InfoIcon>
         </div>
       </div>
@@ -110,7 +135,7 @@ defineExpose({ onSubmitSuccess: () => s.onSubmitSuccess() })
           </div>
         </div>
         <div class="sub-setting order-entry-field flex-3">
-          <GuardedActionButton :button-class="['action-btn', 'btn-purple', 'full-height-btn']"
+          <GuardedActionButton class="order-entry-row-control" :button-class="['action-btn', 'btn-purple', 'full-height-btn']"
             :disabled="isSubmitting || Boolean(s.blockedReason)" :disabled-reason="s.blockedReason" @click="s.submit">
             {{ f.alertSubmitButtonText }}
           </GuardedActionButton>
@@ -153,5 +178,9 @@ defineExpose({ onSubmitSuccess: () => s.onSubmitSuccess() })
 }
 .webhook-instructions {
   white-space: pre-line;
+}
+.webhook-link-warning {
+  color: var(--accent-red);
+  font-size: 12px;
 }
 </style>

@@ -4,7 +4,7 @@ from decimal import Decimal, ROUND_FLOOR
 
 from exchanges.core import extract_execution_identity
 from exchanges.native_clients.base import build_unified_symbol, clean_decimal_str, split_symbol, to_float
-from exchanges.utils import adjust_price, adjust_quantity
+from exchanges.utils import adjust_quantity, align_price_to_tick
 
 
 class SpotBinanceOrdersMixin:
@@ -132,18 +132,16 @@ class SpotBinanceOrdersMixin:
 
         market_info = await self.get_market_info(symbol)
         symbol = market_info["symbol"]
-        tick_dec = Decimal(str(market_info["tick_size"])).normalize()
         step_dec = Decimal(str(market_info["step_size"])).normalize()
 
         qty_num = float(adjust_quantity(qty, market_info["step_size"]))
-        price_num = float(adjust_price(price, market_info["tick_size"]))
+        price_dec = align_price_to_tick(price, market_info["tick_size"])
         if qty_num <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_conditional_order_002'))
-        if price_num <= 0:
+        if not price_dec.is_finite() or price_dec <= 0:
             raise Exception(fi18n('ui.backend.text.base_place_limit_common_002'))
 
         qty_dec = Decimal(str(qty_num)).quantize(step_dec, rounding=ROUND_FLOOR)
-        price_dec = Decimal(str(price_num)).quantize(tick_dec, rounding=ROUND_FLOOR)
         qty_str = clean_decimal_str(qty_dec, "0")
         price_str = clean_decimal_str(price_dec, "0")
 

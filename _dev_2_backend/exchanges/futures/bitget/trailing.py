@@ -3,6 +3,7 @@ from main_app.frontend_i18n import frontend_i18n as fi18n
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 
 from exchanges.core import extract_execution_identity
+from exchanges.fill_confirmation import FillEvidenceError
 
 def _bitget_trailing_to_float(value, default=0.0):
     try:
@@ -152,7 +153,7 @@ class BitgetTrailingMixin:
         if not self.client:
             await self.init_client()
         state = await self.get_trailing_order_status(symbol, order_id)
-        if state.get("status") in {"FILLED", "CANCELLED", "FAILED"}:
+        if not state.get("status_query_issue") and state.get("status") in {"FILLED", "CANCELLED", "FAILED"}:
             return state
         child_id = state.get("child_order_id")
         if child_id:
@@ -166,6 +167,8 @@ class BitgetTrailingMixin:
         async def _fetch_child_status(child_id):
             try:
                 child = await self.client.fetch_order(str(child_id), symbol)
+            except FillEvidenceError:
+                raise
             except Exception:
                 return None
 
@@ -197,6 +200,7 @@ class BitgetTrailingMixin:
             execute_price = _bitget_trailing_to_float(plan_order.get("priceAvg"))
             execute_qty = _bitget_trailing_to_float(plan_order.get("baseVolume"))
             execution_identity = extract_execution_identity(plan_order)
+            child_unconfirmed = False
 
             if plan_status in {"not_trigger", "not_triggered", "live"}:
                 mapped = "RUNNING"
@@ -213,6 +217,7 @@ class BitgetTrailingMixin:
 
             if child_order_id:
                 child_state = await _fetch_child_status(child_order_id)
+                child_unconfirmed = not child_state or child_state.get("status") == "UNKNOWN"
                 if child_state:
                     child_status = str(child_state.get("status") or "").strip().upper()
                     if child_status in {"FILLED", "CANCELLED", "FAILED"}:
@@ -236,26 +241,33 @@ class BitgetTrailingMixin:
                 "raw_status": plan_status,
                 "raw_state": plan_status,
                 "source": "bitget_plan_order",
+                "status_query_issue": "CHILD" if child_unconfirmed else "",
             }
 
+        lookup_failed = False
         try:
             pending_list = await _query_plan_list(self.client.privateMixGetV2MixOrderOrdersPlanPending)
             for plan_order in pending_list:
                 if str(plan_order.get("orderId")) == str(order_id):
                     return await _normalize_plan_order(plan_order)
+        except FillEvidenceError:
+            raise
         except Exception:
-            pass
+            lookup_failed = True
 
         try:
             history_list = await _query_plan_list(self.client.privateMixGetV2MixOrderOrdersPlanHistory)
             for plan_order in history_list:
                 if str(plan_order.get("orderId")) == str(order_id):
                     return await _normalize_plan_order(plan_order)
+        except FillEvidenceError:
+            raise
         except Exception:
-            pass
+            lookup_failed = True
 
         return {
             "status": "UNKNOWN",
+            "status_query_issue": "PARENT" if lookup_failed else "",
             "avg_price": 0.0,
             "filled_qty": 0.0,
             "child_order_id": None,

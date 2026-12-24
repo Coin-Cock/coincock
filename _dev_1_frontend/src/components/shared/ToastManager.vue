@@ -167,14 +167,8 @@ const toastContainerClass = computed(() => {
           :tabindex="toast.onClick ? 0 : undefined"
           @keydown.self="handleToastKey($event, toast)"
         >
-          <template v-if="toast.plainText">
-            <div class="toast-title">{{ toast.title }}</div>
-            <div class="toast-message">{{ toast.message }}</div>
-          </template>
-          <template v-else>
-            <div class="toast-title" v-html="toast.title"></div>
-            <div class="toast-message" v-html="toast.message"></div>
-          </template>
+          <div class="toast-title">{{ toast.title }}</div>
+          <div class="toast-message">{{ toast.message }}</div>
         </div>
         <button class="toast-close" type="button" :aria-label="$t('ui.authorization.close')" @click.stop="removeToast(toast.id)">
           <svg
@@ -292,6 +286,8 @@ const toastContainerClass = computed(() => {
   color: var(--text-primary);
   margin-bottom: 4px;
   line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .toast-message {

@@ -1047,10 +1047,11 @@ class TwitterMonitorService:
                     ],
                     "already_running": True,
                 }
+            credentials = twitter_monitor_store.load_twitter_runtime_accounts()
             twitter_monitor_store.set_twitter_runtime_enabled(True)
             write_twitter_monitor_log_marker(TWITTER_MONITOR_LOG_MARKER_BOOT_START)
             self.twitter_runtime_running = True
-            start_results = await self._start_enabled_twitter_runners_locked()
+            start_results = await self._start_enabled_twitter_runners_locked(credentials)
             twitter_monitor_log(TWITTER_MONITOR_LOG_TAG_SYS, log_message('twitter_monitor_twitter_monitor_service.start_twitter_runtime_01'))
             return {
                 "status": "ok",
@@ -1081,13 +1082,14 @@ class TwitterMonitorService:
             should_restart = self.twitter_runtime_running or bool(
                 twitter_monitor_store.get_twitter_service_state().get("runtime_enabled")
             )
+            credentials = twitter_monitor_store.load_twitter_runtime_accounts() if should_restart else []
             stop_results = await self._disconnect_all_twitter_runners()
             self.twitter_runtime_running = False
             start_results = []
             if should_restart:
                 self.twitter_runtime_running = True
                 twitter_monitor_store.set_twitter_runtime_enabled(True)
-                start_results = await self._start_enabled_twitter_runners_locked()
+                start_results = await self._start_enabled_twitter_runners_locked(credentials)
             return {
                 "status": "ok",
                 "stopped_accounts": stop_results,
@@ -1146,21 +1148,15 @@ class TwitterMonitorService:
         self.twitter_account_runners.clear()
         return stop_results
 
-    async def _start_enabled_twitter_runners_locked(self) -> List[Dict[str, Any]]:
-        twitter_monitor_store.reload_twitter_payload()
-        accounts = twitter_monitor_store.list_twitter_accounts()
+    async def _start_enabled_twitter_runners_locked(self, accounts: list[tuple[dict, str]]) -> List[Dict[str, Any]]:
         tasks = twitter_monitor_store.list_twitter_monitor_tasks()
         start_results: List[Dict[str, Any]] = []
-        for public_account in accounts:
-            if not public_account.get("enabled") or not public_account.get("authorized"):
+        for full_account, bearer_token in accounts:
+            if not full_account.get("enabled") or not bearer_token:
                 continue
-            twitter_account_id = normalize_twitter_monitor_id(public_account.get("twitter_account_id"))
-            full_account = twitter_monitor_store.get_twitter_account(twitter_account_id)
-            if not isinstance(full_account, dict):
-                continue
+            twitter_account_id = normalize_twitter_monitor_id(full_account.get("twitter_account_id"))
             account_rules = self._build_twitter_account_stream_rules(twitter_account_id, tasks)
             activity_subscriptions = self._build_twitter_account_activity_subscriptions(twitter_account_id, tasks)
-            bearer_token = twitter_monitor_store.get_twitter_account_bearer_token(full_account)
             stream_runner = TwitterMonitorAccountRunner(
                 twitter_account=full_account,
                 bearer_token=bearer_token,

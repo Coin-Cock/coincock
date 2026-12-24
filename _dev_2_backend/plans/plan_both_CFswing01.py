@@ -26,6 +26,13 @@ from plans.cfswing_auto_order_history_cleanup_settings import (
     is_auto_clear_invalid_auto_order_history_enabled as cfswing_auto_clear_history_enabled,
 )
 from plans.cfswing_cancelled_record_cleanup import cleanup_cfswing_cancelled_slot_child_records
+from plans.cfswing01_break_even_dispatch import (
+    break_even_child_is_busy,
+    observe_break_even_child,
+    record_break_even_child,
+    reset_break_even_retries,
+    try_dispatch_break_even,
+)
 
 from plans.cfswing_slot_merge import is_slot_merging, abort_pending_merge
 from plans.cfswing_pnl_price import CfSwingPnlPrice
@@ -852,6 +859,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                         if is_auto and (
                             c_status in AUTO_ACTIVE_STATUSES
                             or (c_status in {'PARTIAL', 'CANCELLED'} and not child.get('end_time'))
+                            or (c_strat == 'break_even' and c_status in {'SETTLING', 'FAILED'} and break_even_child_is_busy(child))
                         ):
                             is_tp_task = (
                                 c_tk == TRAY_KIND_CF_TP
@@ -947,6 +955,9 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
 
                     if is_slot_merging(tasks_db[task_id], s_idx):
                         continue
+                    tracked_be = slot_state.get('strategy_states', {}).get('break_even')
+                    if tracked_be:
+                        observe_break_even_child(tracked_be, tasks_db.get(tracked_be.get('child_id')))
                     pending_pause_cleanup_ids = [
                         str(item or '').strip()
                         for item in slot_state.get(CFSWING_AUTO_CLOSE_PAUSE_CLEANUP_IDS_KEY, [])
@@ -1066,6 +1077,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                             elif strat_type == 'break_even':
                                 prev_signature = str(st_state.get('last_be_signature', ''))
                                 st_state['last_be_signature'] = ''
+                                reset_break_even_retries(st_state)
                             if abs(prev_qty) > 1e-10 or prev_signature:
                                 dlog(
                                     f"CFSWING01-{task_id}",
@@ -1080,7 +1092,8 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                             st_state['last_spawn_qty'] = 0.0
 
                         # 1. Initial child creation after entry completion
-                        if not slot_state['auto_derived'] and net_qty > 0:
+                        initial_auto_derivation = not slot_state['auto_derived'] and net_qty > 0
+                        if initial_auto_derivation:
                             initial_tp_label = 'COND' if desired_tp_strategy == 'cond' else 'LIMIT'
                             if auto_close_orders_paused:
                                 dlog(
@@ -1106,23 +1119,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                 asyncio.create_task(dispatch_child_task(task_id, tasks_db, s_idx, tp_p, launcher))
                                 dispatched_this_cycle.add('tp')
 
-                            if launcher and desired_enable_be:
-                                be_p = {
-                                    "exchange": current_params.get('exchange'),
-                                    "account": current_params.get('account'),
-                                    "symbol": base,
-                                    "quote_currency": quote,
-                                    "amount": net_qty,
-                                    "orderMode": "BY_BASE",
-                                    "_is_automated": True,
-                                    "_si": s_idx,
-                                    "entryPrice": entry_avg_price,
-                                }
-                                be_p.update({"strategy_name": "break_even", "executionType": "MARKET_MONITOR", "triggerType": "ROI", "amountType": "COIN"})
-                                apply_plan_hyperliquid_dex(be_p, current_params)
-                                asyncio.create_task(dispatch_child_task(task_id, tasks_db, s_idx, be_p, launcher))
-                                dispatched_this_cycle.add('break_even')
-                            
                             slot_state['auto_derived'] = True
                             if desired_enable_tp:
                                 slot_state['strategy_states']['tp']['last_spawn_qty'] = float(net_qty)
@@ -1130,9 +1126,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                     desired_tp_strategy,
                                     desired_tp_order_price,
                                 )
-                            if desired_enable_be:
-                                slot_state['strategy_states']['break_even']['last_spawn_qty'] = float(net_qty)
-                                slot_state['strategy_states']['break_even']['last_be_signature'] = desired_be_signature
                             # Initial TP creation also waits for confirmation and retries startup failures.
                             slot_state['tp_switch_pending'] = desired_enable_tp
 
@@ -1312,8 +1305,11 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                             order_amt = float(active_task.get('params', {}).get('amount', 0))
                                             if abs(order_amt - net_qty) <= 1e-6:
                                                 # Mark matching quantities as processed.
-                                                st_state['last_spawn_qty'] = float(net_qty)
-                                                st_state['last_be_signature'] = desired_be_signature
+                                                if st_state.get('child_id') != active_id:
+                                                    record_break_even_child(st_state, active_id, net_qty, desired_be_signature)
+                                                else:
+                                                    st_state['last_spawn_qty'] = float(net_qty)
+                                                    st_state['last_be_signature'] = desired_be_signature
                                     except:
                                         pass
                             else:
@@ -1334,11 +1330,14 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                         elif last_signature != desired_tp_signature:
                                             slot_state['tp_switch_pending'] = True
                                             should_respawn = True
-                                    # Compare net_qty with last_spawn_qty.
-                                    elif abs(net_qty - last_qty) > 1e-6:
-                                        should_respawn = True
-                                    elif last_be_signature != desired_be_signature:
-                                        should_respawn = True
+                                    elif (
+                                        st_state.get('protection_issue') != 'UNKNOWN'
+                                        and not break_even_child_is_busy(tasks_db.get(st_state.get('child_id')))
+                                    ):
+                                        should_respawn = (
+                                            abs(net_qty - last_qty) > 1e-6
+                                            or last_be_signature != desired_be_signature
+                                        )
                                         
                             if should_respawn or manual_replenishment is not None:
                                 if manual_replenishment is None:
@@ -1372,7 +1371,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                         "entryPrice": entry_avg_price,
                                         "_is_automated": True,
                                         "_si": s_idx,
-                                        "_is_auto_dynamic": True,
+                                        "_is_auto_dynamic": not initial_auto_derivation,
                                     }
                                     new_params.update({"strategy_name": "break_even", "executionType": "MARKET_MONITOR", "triggerType": "ROI", "amountType": "COIN"})
                                     apply_plan_hyperliquid_dex(new_params, current_params)
@@ -1393,6 +1392,37 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                         resolve_replenishment(manual_replenishment, child_id)
                                     if not child_id:
                                         continue
+                                    if strat_type == 'break_even':
+                                        record_break_even_child(st_state, child_id, net_qty, desired_be_signature)
+                                        continue
+                                elif strat_type == 'break_even':
+                                    parent = tasks_db[task_id]
+                                    if not launcher or parent.get('status') != 'RUNNING' or is_plan_stopping(parent, cancel_event):
+                                        continue
+                                    dispatched_this_cycle.add('break_even')
+                                    existing_task_ids = set()
+
+                                    async def dispatch_be():
+                                        existing_task_ids.update(tasks_db)
+                                        return await dispatch_child_task(task_id, tasks_db, s_idx, new_params, launcher)
+
+                                    def find_created_be():
+                                        return next((
+                                            child_id for child_id in tasks_db.keys() - existing_task_ids
+                                            if tasks_db[child_id].get('parent_id') == task_id
+                                            and tasks_db[child_id].get('strategy_name') == 'break_even'
+                                            and get_slot_index_from_params(tasks_db[child_id].get('params', {})) == s_idx
+                                            and as_bool(tasks_db[child_id].get('params', {}).get('_is_automated'))
+                                        ), None)
+
+                                    dispatch_error = await try_dispatch_break_even(
+                                        st_state, net_qty, desired_be_signature, dispatch_be, find_created_be,
+                                    )
+                                    if dispatch_error is not None:
+                                        dlog(f"CFSWING01-{task_id}", log_message(
+                                            'plans_plan_both_cfswing01.be_dispatch_failed', s_idx, dispatch_error,
+                                        ))
+                                    continue
                                 elif launcher:
                                     asyncio.create_task(dispatch_child_task(task_id, tasks_db, s_idx, new_params, launcher))
                                 if launcher:
@@ -1400,8 +1430,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                     st_state['last_spawn_qty'] = float(net_qty)
                                     if strat_type == 'tp':
                                         st_state['last_tp_signature'] = desired_tp_signature
-                                    elif strat_type == 'break_even':
-                                        st_state['last_be_signature'] = desired_be_signature
 
                     # Update Latch State - REMOVED (Handled per strategy above)
                     # if not slot_state.get('initial_spawn_done') and slot_state['auto_derived']:
@@ -1841,6 +1869,13 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                     "realizedPnl": float(global_realized_pnl),
                     "unrealizedPnl": float(unrealized_pnl),
                     "progressStatus": prog_status,
+                    "beProtectionIssues": [
+                        {"slotIndex": index, "reason": issue}
+                        for index in sorted(all_involved_slots)
+                        if (slot := slots_data[str(index)]).get('net_qty', 0) > 0
+                        and (issue := slot.get('strategy_states', {}).get('break_even', {}).get('protection_issue'))
+                        and (issue == 'UNKNOWN' or not slot.get('auto_close_orders_paused'))
+                    ],
                     "avgEntryPrice": float(global_avg_price),
                     "closeAvgPrice": float(global_close_avg_price),
                     "closeFilledQty": float(global_close_filled_qty),

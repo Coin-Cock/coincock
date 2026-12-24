@@ -1,6 +1,5 @@
 """Install the web client on its own HTTPS listener."""
 
-import hashlib
 from pathlib import Path
 import re
 import runpy
@@ -9,6 +8,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from apple_web_readiness import DNS_WAIT, FRAME_OPTIONS, FRAME_POLICY, check_dns, wait_for, wait_for_https
+from https_gateway import control_body_limits
+from release_signature import asset_url, fetch_manifest, open_github, verify_local, verify_stream
 
 
 GATEWAY = "coincock-apple-web.service"
@@ -57,34 +58,34 @@ https://{domain}:{WEB_PORT} {{
     handle @webhooks {{
         respond 404
     }}
-    handle {{
+{control_body_limits()}    handle {{
         reverse_proxy 127.0.0.1:27941
     }}
 }}
 """
 
 
-def stage_release(stage, unpack, messages):
+def stage_release(stage, tools, messages):
     metadata = RELEASE_METADATA.read_text(encoding="utf-8-sig")
     versions = re.findall(r"^\[([0-9]+\.[0-9]+\.[0-9]+)\][ \t]*$", metadata, re.MULTILINE)
     version = next((item for item in versions if item != "0.0.0"), None)
     if version is None:
         raise RuntimeError(messages["web_release_missing"])
     tag = f"v{version}"
-    base = f"https://github.com/Coin-Cock/coincock/releases/download/{tag}"
-    for filename in (ASSET, "SHA256SUMS.txt"):
-        subprocess.run([
-            "curl", "--proto", "=https", "--proto-redir", "=https", "-fsSL",
-            "--max-time", "120", "--max-filesize", str(256 * 1024 * 1024),
-            "-o", str(stage / filename), f"{base}/{filename}",
-        ], check=True)
-    sums = (stage / "SHA256SUMS.txt").read_text(encoding="utf-8")
-    expected = re.search(rf"^([a-f0-9]{{64}}) [ *]{re.escape(ASSET)}$", sums, re.MULTILINE)
-    with (stage / ASSET).open("rb") as stream:
-        if not expected or hashlib.file_digest(stream, "sha256").hexdigest() != expected[1]:
-            raise RuntimeError(messages["web_checksum_failed"])
+    limit = tools["MAX_PACKAGE_SIZE"]
     content = stage / "content"
-    unpack(stage / ASSET, content)
+    try:
+        manifest, _ = fetch_manifest(tag)
+        asset = manifest["assets"][ASSET]
+        with open_github(asset_url(tag, ASSET)) as response, (stage / ASSET).open("w+b") as package:
+            verify_stream(response, asset, limit, package)
+            package.seek(0)
+            verify_local(package, asset, limit)
+            tools["unpack"](package, content)
+        if tools["read_version"](content) != int(manifest["frontend_version"]):
+            raise ValueError("FRONTEND_VERSION_MISMATCH")
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(messages["web_checksum_failed"]) from exc
     return tag, content
 
 
@@ -146,11 +147,11 @@ def setup(domain, public_ip, messages):
         "web_check_dns", DNS_WAIT, messages,
     )
 
-    release_tools = runpy.run_path("/opt/coincock/backend/main_app/apple_web_release.py")
+    release_tools = runpy.run_path(str(Path(__file__).with_name("apple_web_release.py")))
     with release_tools["lock"]():
         with TemporaryDirectory(dir=WEB_ROOT) as directory:
             stage = Path(directory)
-            tag, content = stage_release(stage, release_tools["unpack"], messages)
+            tag, content = stage_release(stage, release_tools, messages)
             previous = release_tools["active_tag"]()
             release = WEB_ROOT / tag
             if not release.exists():

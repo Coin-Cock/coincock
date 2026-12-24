@@ -3,6 +3,7 @@ from main_app.frontend_i18n import frontend_i18n as fi18n
 from decimal import Decimal
 from exchanges.order_errors import is_post_only_rejection
 from exchanges.core import extract_execution_identity
+from exchanges.contract_order_rules import get_contract_order_quantity, get_contract_order_rules
 from exchanges.quantity import coin_to_driver_quantity
 from .errors import normalize_gate_limit_error_message
 from ._fills import gate_coin_fill_snapshot, gate_driver_fill_snapshot, gate_to_float
@@ -161,12 +162,12 @@ class GateIOOrdersMixin:
                 "filled_qty_driver": 0.0,
             }
 
-    async def place_limit_common(self, symbol, side, qty, price, action="OPEN", **kwargs):
+    async def place_limit_common(self, symbol, side, qty, price, action="OPEN", *, order_market_info=None, **kwargs):
         if not self.client:
             await self.init_client()
-        market_info = await self.get_market_info(symbol)
+        market_info = await get_contract_order_rules(self, symbol, order_market_info)
         symbol = market_info["symbol"]
-        qty = coin_to_driver_quantity(self, qty, market_info)
+        qty = get_contract_order_quantity(self, qty, market_info)
         if qty <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_stop_order_002', {'p0': str(market_info['step_size'])}))
 

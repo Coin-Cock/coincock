@@ -1,3 +1,6 @@
+use crate::update_manifest::{
+    asset_url, github_client, trusted_asset, validated_tag, COMPONENT_VERSION,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,8 +11,6 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
-const VERSION: &str = env!("COINCOCK_FRONTEND_RELEASE");
-const MAX_SIZE: u64 = 512 * 1024 * 1024;
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
@@ -39,22 +40,6 @@ impl Drop for Operation {
     fn drop(&mut self) {
         BUSY.store(false, Ordering::Release);
     }
-}
-
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-    browser_download_url: String,
-    size: u64,
-    digest: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -87,92 +72,6 @@ fn create_download_directory(path: &std::path::Path) -> std::io::Result<()> {
     directory.create(path)
 }
 
-fn validated_tag(tag: &str) -> Result<&str, String> {
-    let version = tag.strip_prefix('v').ok_or("UPDATE_INVALID_TAG")?;
-    let parts: Vec<_> = version.split('.').collect();
-    if parts.len() != 3
-        || parts
-            .iter()
-            .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return Err("UPDATE_INVALID_TAG".into());
-    }
-    Ok(tag)
-}
-
-async fn trusted_asset(tag: &str) -> Result<Asset, String> {
-    let name = platform_asset()?;
-    let url = format!(
-        "https://api.github.com/repos/Coin-Cock/coincock/releases/tags/{}",
-        validated_tag(tag)?
-    );
-    let release = github_client()?
-        .get(url)
-        .send()
-        .await
-        .map_err(io_error)?
-        .error_for_status()
-        .map_err(io_error)?
-        .json::<Release>()
-        .await
-        .map_err(io_error)?;
-    if release.tag_name != tag || release.draft || release.prerelease {
-        return Err("UPDATE_INVALID_RELEASE".into());
-    }
-    let asset = release
-        .assets
-        .into_iter()
-        .find(|item| item.name == name)
-        .ok_or("UPDATE_ASSET_MISSING")?;
-    if asset.browser_download_url
-        != format!("https://github.com/Coin-Cock/coincock/releases/download/{tag}/{name}")
-        || asset.size == 0
-        || asset.size > MAX_SIZE
-    {
-        return Err("UPDATE_INVALID_ASSET".into());
-    }
-    Ok(asset)
-}
-
-fn github_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .user_agent("CoinCock-Update")
-        .timeout(std::time::Duration::from_secs(600))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 6 {
-                return attempt.error("UPDATE_REDIRECT_LIMIT");
-            }
-            let url = attempt.url();
-            if url.scheme() == "https"
-                && matches!(
-                    url.host_str(),
-                    Some(
-                        "github.com"
-                            | "api.github.com"
-                            | "release-assets.githubusercontent.com"
-                            | "objects.githubusercontent.com"
-                    )
-                )
-            {
-                attempt.follow()
-            } else {
-                attempt.error("UPDATE_INVALID_HOST")
-            }
-        }))
-        .build()
-        .map_err(io_error)
-}
-
-fn checked_digest(asset: &Asset) -> Result<&str, String> {
-    let digest = asset
-        .digest
-        .as_deref()
-        .and_then(|value| value.strip_prefix("sha256:"));
-    digest
-        .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(|| "UPDATE_DIGEST_MISSING".into())
-}
-
 #[tauri::command]
 pub fn desktop_update_info(
     app: AppHandle,
@@ -189,7 +88,7 @@ pub fn desktop_update_info(
         .map(|tag| root.join(tag));
     let asset = platform_asset().ok();
     Ok(serde_json::json!({
-        "version": VERSION,
+        "version": COMPONENT_VERSION,
         "supported": asset.is_some(),
         "platform": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
@@ -204,14 +103,14 @@ pub fn desktop_update_info(
 pub async fn desktop_update_download(app: AppHandle, tag: String) -> Result<(), String> {
     let name = platform_asset()?;
     let _operation = Operation::start()?;
-    let asset = trusted_asset(&tag).await?;
-    let expected = checked_digest(&asset)?;
+    let client = github_client()?;
+    let asset = trusted_asset(&client, &tag, name).await?;
     let path = directory(&app)?.join(validated_tag(&tag)?);
     create_download_directory(&path).map_err(io_error)?;
     let temporary = path.join("download.part");
     let result = async {
-        let mut response = github_client()?
-            .get(&asset.browser_download_url)
+        let mut response = client
+            .get(asset_url(&tag, name))
             .send()
             .await
             .map_err(io_error)?
@@ -228,7 +127,7 @@ pub async fn desktop_update_download(app: AppHandle, tag: String) -> Result<(), 
             digest.update(&chunk);
             output.write_all(&chunk).map_err(io_error)?;
         }
-        if size != asset.size || format!("{:x}", digest.finalize()) != expected {
+        if size != asset.size || format!("{:x}", digest.finalize()) != asset.sha256 {
             return Err("UPDATE_DIGEST_MISMATCH".into());
         }
         output.sync_all().map_err(io_error)?;
@@ -355,13 +254,17 @@ pub async fn desktop_update_install(
     if root.join("pending.json").exists() {
         return Err("UPDATE_ALREADY_PENDING".into());
     }
-    let installer = root.join(validated_tag(&tag)?).join(platform_asset()?);
-    let asset = trusted_asset(&tag).await?;
-    let expected = checked_digest(&asset)?;
+    let name = platform_asset()?;
+    let installer = root.join(validated_tag(&tag)?).join(name);
+    let asset = trusted_asset(&github_client()?, &tag, name).await?;
     let mut input = fs::File::open(&installer).map_err(io_error)?;
     let mut digest = Sha256::new();
-    let size = std::io::copy(&mut input, &mut digest).map_err(io_error)?;
-    if size != asset.size || format!("{:x}", digest.finalize()) != expected {
+    let size = std::io::copy(
+        &mut std::io::Read::take(&mut input, asset.size + 1),
+        &mut digest,
+    )
+    .map_err(io_error)?;
+    if size != asset.size || format!("{:x}", digest.finalize()) != asset.sha256 {
         return Err("UPDATE_DIGEST_MISMATCH".into());
     }
     drop(input);
@@ -372,9 +275,9 @@ pub async fn desktop_update_install(
     )
     .map_err(io_error)?;
     #[cfg(windows)]
-    let launched = launch_windows_install(&root, &installer);
+    let launched = launch_windows_install(&root, &installer, &asset.sha256);
     #[cfg(unix)]
-    let launched = unix::launch_install(&root, &installer);
+    let launched = unix::launch_install(&root, &installer, &asset.sha256);
     if let Err(error) = launched {
         let _ = fs::remove_file(root.join("pending.json"));
         return Err(error);
@@ -387,15 +290,20 @@ pub async fn desktop_update_install(
 fn launch_windows_install(
     root: &std::path::Path,
     installer: &std::path::Path,
+    sha256: &str,
 ) -> Result<(), String> {
     let current = std::env::current_exe().map_err(io_error)?;
     let script = format!(
             "$ErrorActionPreference='Stop'; $exe={exe}; $installer={installer}; $result={result}; \
              $backup=$result+'.exe'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
-             $outcome='failed'; try {{ Copy-Item -LiteralPath $exe -Destination $backup -Force; \
+             $outcome='failed'; $package=$null; $backedUp=$false; try {{ \
+             $package=[IO.File]::Open($installer,'Open','Read','Read'); \
+             if ((Get-FileHash -InputStream $package -Algorithm SHA256).Hash -ne '{sha256}') {{ throw 'UPDATE_DIGEST_MISMATCH' }}; \
+             Copy-Item -LiteralPath $exe -Destination $backup -Force; $backedUp=$true; \
              $p=Start-Process -FilePath $installer -ArgumentList '/S','/UPDATE' -Wait -PassThru; \
              if ($p.ExitCode -eq 0) {{ $outcome='installed' }} }} finally {{ \
-             if ($outcome -eq 'failed' -and (Test-Path -LiteralPath $backup)) {{ Copy-Item -LiteralPath $backup -Destination $exe -Force }}; \
+             if ($null -ne $package) {{ $package.Dispose() }}; \
+             if ($outcome -eq 'failed' -and $backedUp) {{ Copy-Item -LiteralPath $backup -Destination $exe -Force }}; \
              [IO.File]::WriteAllText($result,$outcome); \
              Start-Process -FilePath $exe }}",
             exe=powershell_path(&current), installer=powershell_path(installer),

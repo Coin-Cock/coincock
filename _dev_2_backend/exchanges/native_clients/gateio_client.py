@@ -286,7 +286,7 @@ class GateIONativeClient(GateIOMarginModeMixin, GateIOChaseClientMixin, GateIOAc
         base, quote = split_symbol(native)
         if not base or not quote:
             return None
-        contract_size = to_float(info.get("quanto_multiplier") or info.get("quantoMultiplier"), 1.0)
+        contract_size = to_float(info.get("quanto_multiplier") or info.get("quantoMultiplier"), 0.0)
         return {
             "id": native,
             "symbol": build_unified_symbol(base, quote, "swap"),
@@ -294,7 +294,7 @@ class GateIONativeClient(GateIOMarginModeMixin, GateIOChaseClientMixin, GateIOAc
             "quote": quote,
             "linear": True,
             "spot": False,
-            "contractSize": contract_size if contract_size > 0 else 1.0,
+            "contractSize": contract_size,
             "precision": {
                 "amount": str(info.get("order_size_min") or info.get("orderSizeMin") or "1"),
                 "price": precision_to_step(info.get("order_price_round") or info.get("mark_price_round")),

@@ -20,7 +20,10 @@ def _log_catalog(locale, name):
 
 
 def log_message(key, *values, **params):
-    locale = get_log_language()
+    return log_message_for(get_log_language(), key, *values, **params)
+
+
+def log_message_for(locale, key, *values, **params):
     return _log_catalog(locale, "messages")[key].format(*values, **params)
 
 

@@ -105,6 +105,12 @@ class PredictionMarketProviderBase(ABC):
     def get_market_ws_endpoint(self, connection_key: Optional[str] = None) -> str:
         return ""
 
+    def build_market_ws_heartbeat(self):
+        return None
+
+    def is_market_ws_heartbeat_reply(self, payload: object) -> bool:
+        return False
+
     def build_market_ws_connection_key(self, context: Optional[dict] = None) -> str:
         return self.provider_id
 

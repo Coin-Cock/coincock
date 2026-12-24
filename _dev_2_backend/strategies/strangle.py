@@ -8,8 +8,8 @@ from datetime import datetime
 from exchanges.core.symbol_input import build_exchange_symbol_input
 from market_feed import feed
 import order_driver
-from decimal import getcontext
-from exchanges.utils import get_exchange_adapter, fmt_price, adjust_quantity, format_log_time_utc
+from decimal import Decimal, getcontext
+from exchanges.utils import get_exchange_adapter, adjust_quantity, format_log_time_utc
 from exchanges.quantity import adjust_coin_quantity
 from main_app.frontend_i18n import frontend_i18n as fi18n, frontend_i18n_key
 from methods.method_child_rollup import summarize_child_steps, upsert_child_step
@@ -206,8 +206,12 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         log_message('strategies_strangle.run_19', f"{raw_l}", f"{raw_s}", f"{long_amount_param}", f"{short_amount_param}"),
     )
 
-    distance_long_pct = dist_l_param / 100.0
-    distance_short_pct = dist_s_param / 100.0
+    long_price_multiplier = 1 + Decimal(str(dist_l_param)) / 100
+    short_price_multiplier = 1 - Decimal(str(dist_s_param)) / 100
+
+    def strangle_breakout_prices(reference_price):
+        reference = Decimal(str(reference_price))
+        return float(reference * long_price_multiplier), float(reference * short_price_multiplier)
     
     trigger_price_input = float(kwargs.get('triggerPrice', 0))
     trigger_condition = kwargs.get('triggerCondition', '').strip()
@@ -260,10 +264,9 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 current_price = await feed.get_price(exchange_id, full_symbol_input, task_id=task_id)
                 tasks_db[task_id]['realtime_stats']['current_price'] = current_price
                 
-                temp_long = trigger_price_input * (1 + distance_long_pct)
-                temp_short = trigger_price_input * (1 - distance_short_pct)
-                tasks_db[task_id]['realtime_stats']['long_price'] = fmt_price(temp_long)
-                tasks_db[task_id]['realtime_stats']['short_price'] = fmt_price(temp_short)
+                temp_long, temp_short = strangle_breakout_prices(trigger_price_input)
+                tasks_db[task_id]['realtime_stats']['long_price'] = temp_long
+                tasks_db[task_id]['realtime_stats']['short_price'] = temp_short
                 tasks_db[task_id]['realtime_stats']['base_price'] = trigger_price_input
 
                 if current_price <= 0:
@@ -314,8 +317,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         tasks_db[task_id]['status'] = 'RUNNING'
         tasks_db[task_id]['realtime_stats']['current_price'] = base_price
         
-        upper_price = fmt_price(base_price * (1 + distance_long_pct))
-        lower_price = fmt_price(base_price * (1 - distance_short_pct))
+        upper_price, lower_price = strangle_breakout_prices(base_price)
 
         tasks_db[task_id]['realtime_stats']['base_price'] = base_price
         tasks_db[task_id]['realtime_stats']['long_price'] = upper_price

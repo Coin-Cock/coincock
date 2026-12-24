@@ -105,6 +105,11 @@ def persist_history_snapshot(force: bool = False):
     return module_history_records.persist_snapshot(ACTIVE_TASKS, force=force)
 
 
+async def persist_history_snapshot_async(force: bool = False):
+    snapshot = module_history_records.capture_snapshot(ACTIVE_TASKS)
+    return await asyncio.to_thread(module_history_records.write_snapshot, snapshot, force=force)
+
+
 def restore_history_snapshot():
     restored_tasks = module_history_records.load_snapshot_tasks()
     ACTIVE_TASKS.clear()
@@ -118,12 +123,12 @@ def restore_history_snapshot():
     }
 
 
-def apply_history_retention_settings():
+async def apply_history_retention_settings():
     removable_groups = module_history_records.collect_disallowed_terminal_record_groups(ACTIVE_TASKS)
     removed_task_ids = []
     if removable_groups:
         removed_task_ids = _perform_deletion_groups(removable_groups)
-    persist_history_snapshot(force=True)
+    await persist_history_snapshot_async(force=True)
     return {
         "removed_count": len(removed_task_ids),
         "removed_task_ids": removed_task_ids,
@@ -296,7 +301,7 @@ async def cleanup_loop():
                 pass
             else:
                 _perform_deletion_groups(removable_groups, log_expired=True)
-                await asyncio.to_thread(persist_history_snapshot, force=True)
+                await persist_history_snapshot_async(force=True)
 
         except Exception as e:
             print(log_message('main_modules_module_runtime.cleanup_loop_01', f"{e}"))
@@ -312,7 +317,7 @@ async def manual_cleanup_api():
             count = len(removed_task_ids)
         if count > 0:
             gc.collect()
-            await asyncio.to_thread(persist_history_snapshot, force=True)
+            await persist_history_snapshot_async(force=True)
 
             print("\n" + "!" * 50)
             print(log_message('main_modules_module_runtime.manual_cleanup_api_03'))
@@ -474,6 +479,7 @@ async def internal_file_watcher():
 
 async def _instant_kill(*, reason):
     from main_app import power, state
+    from strategies.alert_modules.webhook_reservations import clear_webhook_links_on_shutdown
 
     # Ignore repeated fuse requests once shutdown has begun.
     if get_system_shutdown_flag():
@@ -482,6 +488,7 @@ async def _instant_kill(*, reason):
 
     dlog('SYS', "step1/10 set shutdown flag")
     set_system_shutdown_flag(True)
+    clear_webhook_links_on_shutdown()
     pid = os.getpid()
     dlog('SYS', f"step1/10 done | pid={pid}")
 
@@ -505,7 +512,7 @@ async def _instant_kill(*, reason):
 
     dlog('SYS', "step4/10 persist history snapshot")
     try:
-        await asyncio.wait_for(asyncio.to_thread(persist_history_snapshot, force=True), timeout=8.0)
+        await asyncio.wait_for(persist_history_snapshot_async(force=True), timeout=8.0)
         dlog('SYS', "step4/10 done")
     except Exception as e:
         dlog('SYS', f"step4/10 warning | persist snapshot failed: {e}")

@@ -18,7 +18,6 @@ export function buildWebhookConfirmation(params) {
   return [
     webhookText('name'),
     webhookText('confirmation_alias', { alias: params.taskAlias }),
-    webhookText('confirmation_url', { url: params.webhookUrl }),
     webhookText('confirmation_count', { count: formatAlertTriggerLimit(params) }),
     webhookText('confirmation_cooldown', { cooldown: formatAlertCooldown(params) }),
     webhookText('confirmation_expiry', {

@@ -1,6 +1,5 @@
 """Settings endpoints."""
 
-import asyncio
 
 from fastapi import APIRouter, HTTPException
 
@@ -256,7 +255,7 @@ async def update_history_record_settings_api(payload: HistoryRecordSettingsReque
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    runtime_adjustment = await asyncio.to_thread(module_runtime.apply_history_retention_settings)
+    runtime_adjustment = await module_runtime.apply_history_retention_settings()
     response["removed_count"] = runtime_adjustment.get("removed_count", 0)
     return response
 

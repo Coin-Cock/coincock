@@ -449,12 +449,10 @@ def pm_get_side(params: Dict[str, Any], fallback: str = "BUY") -> str:
 
 
 def pm_select_reference_price(snapshot: Dict[str, Any], fallback: float = 0.0) -> float:
-    for key in ("current_value", "reference_price", "price", "last_trade_price", "best_bid", "best_ask", "midpoint"):
-        value = snapshot.get(key) if isinstance(snapshot, dict) else None
-        numeric = pm_to_float(value, 0.0)
-        if numeric > 0:
-            return numeric
-    return fallback
+    if not isinstance(snapshot, dict):
+        return fallback
+    value = pm_to_float(snapshot.get("current_value", snapshot.get("reference_price")), 0.0)
+    return value if 0 < value <= 1 else fallback
 
 
 async def pm_fetch_reference_price(
@@ -804,7 +802,6 @@ async def pm_get_stream_or_reference_price(
     scene: str,
     context_label: str,
     price_type: str = "LAST",
-    fallback: float = 0.0,
 ) -> float:
     price_type_text = str(price_type or "LAST").strip().upper() or "LAST"
     snapshot = await prediction_market_feed.get_stream_snapshot(
@@ -812,29 +809,30 @@ async def pm_get_stream_or_reference_price(
         ctx.token_id,
         price_type_text,
     )
-    price = pm_select_reference_price(snapshot, fallback)
-    if price <= 0:
-        payload = await pm_fetch_reference_price(
-            event_identifier=ctx.token_id,
-            provider_id=ctx.provider.provider_id,
-            account=ctx.account_id or "",
-            outcome_side=ctx.outcome_side,
-            price_type=price_type_text,
-            scene=scene,
-            context_label=context_label,
-        )
-        snapshot = payload
-        price = pm_select_reference_price(payload, fallback)
+    if not snapshot:
+        try:
+            snapshot = await pm_fetch_reference_price(
+                event_identifier=ctx.token_id,
+                provider_id=ctx.provider.provider_id,
+                account=ctx.account_id or "",
+                outcome_side=ctx.outcome_side,
+                price_type=price_type_text,
+                scene=scene,
+                context_label=context_label,
+            )
+        except Exception:
+            snapshot = {}
+    price = pm_select_reference_price(snapshot)
     stats = task.setdefault("realtime_stats", {})
     stats.update(
         {
             "current": price,
             "current_price": price,
-            "last_trade_price": snapshot.get("last_trade_price", stats.get("last_trade_price")) if isinstance(snapshot, dict) else stats.get("last_trade_price"),
-            "best_bid": snapshot.get("best_bid", stats.get("best_bid")) if isinstance(snapshot, dict) else stats.get("best_bid"),
-            "best_ask": snapshot.get("best_ask", stats.get("best_ask")) if isinstance(snapshot, dict) else stats.get("best_ask"),
-            "midpoint": snapshot.get("midpoint", stats.get("midpoint")) if isinstance(snapshot, dict) else stats.get("midpoint"),
-            "price_type": snapshot.get("price_type", price_type_text) if isinstance(snapshot, dict) else price_type_text,
+            "last_trade_price": snapshot.get("last_trade_price"),
+            "best_bid": snapshot.get("best_bid"),
+            "best_ask": snapshot.get("best_ask"),
+            "midpoint": snapshot.get("midpoint"),
+            "price_type": snapshot.get("price_type", price_type_text),
         }
     )
     task["fs"] = await prediction_market_feed.resolve_task_actual_source(task_id)

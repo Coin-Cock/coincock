@@ -1,26 +1,16 @@
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
-from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 
 from exchanges.core import extract_execution_identity
-from exchanges.utils import fmt_price
+from exchanges.fill_confirmation import FillEvidenceError
+from exchanges.utils import align_price_to_tick
 from exchanges.quantity import coin_to_driver_quantity
 from ._fills import gate_coin_fill_snapshot, gate_driver_fill_snapshot, gate_to_float
 
 
 def _gate_trailing_to_float(value, default=0.0):
     return gate_to_float(value, default)
-
-
-def _gate_trailing_align_price(raw_price, raw_tick_size):
-    try:
-        tick = Decimal(str(raw_tick_size or "0"))
-        price = Decimal(str(raw_price))
-        if tick <= 0 or price <= 0:
-            return float(price)
-        return float((price / tick).to_integral_value(rounding=ROUND_FLOOR) * tick)
-    except Exception:
-        return float(raw_price or 0.0)
 
 
 class GateIOTrailingMixin:
@@ -51,16 +41,16 @@ class GateIOTrailingMixin:
 
         mode = str(callback_mode or "PCT").strip().upper()
         tick_size = market_info.get("tick_size", "0")
-        activation_price = _gate_trailing_align_price(activation_price, tick_size)
+        activation_price = align_price_to_tick(activation_price or 0, tick_size)
         params = {
-            "triggerPrice": fmt_price(activation_price),
+            "triggerPrice": activation_price,
             "reduceOnly": bool(reduce_only) or str(action or "OPEN").strip().upper() == "CLOSE",
         }
         if mode == "DIST":
             distance = max(float(callback_distance or 0.0), 0.0)
             if distance <= 0:
                 raise Exception(fi18n('ui.backend.text.trailing_place_trailing_order_003'))
-            distance = _gate_trailing_align_price(distance, tick_size)
+            distance = align_price_to_tick(distance, tick_size)
             params["trailingAmount"] = distance
         else:
             rate_pct = max(float(callback_rate or 0.0), 0.0)
@@ -114,6 +104,8 @@ class GateIOTrailingMixin:
                 return None
             try:
                 child = await self.client.fetch_order(normalized_child_id, symbol)
+            except FillEvidenceError:
+                raise
             except Exception:
                 return None
 
@@ -216,6 +208,7 @@ class GateIOTrailingMixin:
                 mapped = "UNKNOWN"
         elif child_order_id:
             mapped = "UNKNOWN"
+            reconcile_order_id = child_order_id
 
         return {
             "status": mapped,
@@ -229,6 +222,9 @@ class GateIOTrailingMixin:
             "execution_identity": execution_identity,
             "child_order_id": child_order_id,
             "reconcile_order_id": reconcile_order_id,
+            "status_query_issue": "CHILD" if child_order_id and (
+                not child_state or child_state.get("status") == "UNKNOWN"
+            ) else "",
         }
 
     async def cancel_trailing_order(self, symbol, order_id, side=None, action="OPEN"):

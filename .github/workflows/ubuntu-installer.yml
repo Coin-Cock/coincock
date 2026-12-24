@@ -2,8 +2,6 @@ name: Ubuntu installer
 
 on:
   workflow_dispatch:
-  release:
-    types: [published]
 
 permissions:
   contents: read
@@ -11,8 +9,6 @@ permissions:
 jobs:
   installer:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - name: 检出触发构建的源码
         shell: bash
@@ -42,9 +38,3 @@ jobs:
             coincock-install-en.sh
             coincock-install-en.sh.sha256
             _deploy/connect-vps.ps1
-      - name: Attach installer to published release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COINCOCK_RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$COINCOCK_RELEASE_TAG" coincock-install-{zh,en}.sh{,.sha256} _deploy/connect-vps.ps1

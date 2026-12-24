@@ -66,6 +66,7 @@ from plans.grid_runtime_intervals import (
     _build_line_prices,
     _build_runtime,
     _compute_create_initial_qty_text,
+    _defer_directional_entry,
     _get_startup_interval_indices,
     _prepare_directional_activation_markers,
 )
@@ -1129,6 +1130,8 @@ async def _get_current_price(
     adapter: Any,
     task_id: str,
     price_type: str = "MID",
+    *,
+    refresh: bool = False,
 ) -> float:
     price_type_text = "LAST" if str(price_type or "").strip().upper() == "LAST" else "MID"
     if price_type_text == "LAST":
@@ -1143,6 +1146,8 @@ async def _get_current_price(
         return 0.0
 
     get_mid_price = getattr(adapter, "get_mid_price", None)
+    if refresh:
+        get_mid_price = getattr(adapter, "refresh_mid_price", get_mid_price)
     if callable(get_mid_price):
         try:
             mid_price = _to_float(await get_mid_price(full_symbol), 0.0)
@@ -1608,13 +1613,13 @@ async def _activate_deferred_directional_intervals(
     last_price: float,
     current_price: float,
 ) -> None:
-    return await _shared_activate_deferred_directional_intervals(ctx, last_price=last_price, current_price=current_price, place_interval_order_with_runtime_fallback=_place_interval_order_with_runtime_fallback)
+    return await _shared_activate_deferred_directional_intervals(ctx, current_price=current_price, place_interval_order_with_runtime_fallback=_place_interval_order_with_runtime_fallback)
 
 
 async def _place_interval_order_with_runtime_fallback(ctx: Dict[str, Any], interval: Dict[str, Any]) -> None:
     desired = _build_desired_order(ctx["runtime"], interval, ctx["per_order_qty"])
     if not desired:
-        interval["active_order"] = None
+        _defer_directional_entry(ctx["runtime"], interval, ctx["runtime"]["last_price"])
         return
 
     try:
@@ -1648,7 +1653,7 @@ async def _submit_terminal_post_only_reprice(
 ) -> None:
     desired = _build_desired_order(ctx["runtime"], interval, ctx["per_order_qty"])
     if not desired:
-        interval["active_order"] = None
+        _defer_directional_entry(ctx["runtime"], interval, ctx["runtime"]["last_price"])
         return
 
     effective_axis_price = _to_float(order_meta.get("effective_axis_price"), 0.0)
@@ -2444,7 +2449,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         if has_price_trigger and activation_price_type != "MID":
             await adapter.subscribe_price(task_id, price_type=activation_price_type)
 
-        current_price = await _get_current_price(exchange, ws_symbol, full_symbol, adapter, task_id)
+        current_price = await _get_current_price(exchange, ws_symbol, full_symbol, adapter, task_id, refresh=True)
         if current_price <= 0:
             task["status"] = "FAILED"
             task["error"] = fi18n('ui.backend.text.plan_both_grid02_run_006')
@@ -2518,20 +2523,17 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                     task_id,
                     price_type=activation_price_type,
                 )
-                if current_price <= 0 and activation_price_type == "MID":
-                    current_price = runtime.get("last_price", 0.0)
-                elif current_price > 0:
+                if current_price > 0 and activation_price_type == "MID":
                     runtime["last_price"] = current_price
                     runtime["running_price"] = current_price
-
-                _refresh_runtime_stats(ctx, current_price)
+                _refresh_runtime_stats(ctx, runtime["last_price"])
 
                 if _is_manual_stop_requested(task) or cancel_event.is_set():
                     await _finalize_waiting_cancelled(ctx, _resolve_stop_reason(task), current_price)
                     return
 
                 progress_text, triggered = _build_waiting_progress(ctx, current_price)
-                task["progress"] = progress_text
+                task["progress"] = progress_text if current_price > 0 else fi18n("ui.backend.text.waiting_market_data")
                 stats["activation_current_price"] = current_price
                 stats["activation_price_type"] = activation_price_type
                 stats["trigger_price_type"] = activation_price_type
@@ -2547,18 +2549,16 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             await _finalize_waiting_cancelled(ctx, _resolve_stop_reason(task), runtime.get("last_price", current_price))
             return
 
-        current_price = await _get_current_price(exchange, ws_symbol, full_symbol, adapter, task_id)
-        if current_price > 0:
-            runtime["last_price"] = current_price
-            runtime["running_price"] = current_price
-        else:
-            current_price = runtime.get("last_price", 0.0)
-
-        _refresh_runtime_stats(ctx, current_price)
-
+        current_price = await _get_current_price(exchange, ws_symbol, full_symbol, adapter, task_id, refresh=True)
         if _is_manual_stop_requested(task) or cancel_event.is_set():
             await _finalize_waiting_cancelled(ctx, _resolve_stop_reason(task), current_price)
             return
+        if current_price <= 0:
+            await _finalize_waiting_failed(ctx, fi18n('ui.backend.text.plan_both_grid02_run_006'), current_price)
+            return
+        runtime["last_price"] = current_price
+        runtime["running_price"] = current_price
+        _refresh_runtime_stats(ctx, current_price)
 
         if grid_type != "NEUTRAL" and create_behavior == "MARKET":
             try:

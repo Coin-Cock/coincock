@@ -2,6 +2,7 @@
 
 import argparse
 from base64 import urlsafe_b64encode
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
@@ -9,7 +10,10 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+from pwd import getpwnam
+import re
 import ssl
+import stat
 import subprocess
 import sys
 import time
@@ -87,13 +91,36 @@ def display_width(text):
     return len(text) + sum(east_asian_width(char) in ("W", "F") for char in text)
 
 
+def auth_runtime(service):
+    profile = "main" if service.directory == APP / "backend" else (
+        "stable" if service.unit == "coincock-stable.service" else "test"
+    )
+    profile_path = Path(f"/etc/coincock/updaters/{profile}.json")
+    if profile_path.is_file():
+        settings = json.loads(profile_path.read_text(encoding="utf-8"))
+        update_root = Path(settings["download"]).parent
+        pointer = update_root / "active.json"
+        with suppress(FileNotFoundError):
+            fd = os.open(pointer, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, encoding="utf-8") as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != getpwnam(service.account).pw_uid:
+                    raise ValueError("INVALID_ACTIVE_UPDATE_POINTER")
+                tag = json.loads(stream.read(4096)).get("tag", "")
+                if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+                    directory = update_root / "releases" / tag
+                    return directory, directory / ".venv/bin/python"
+    return service.directory, service.python
+
+
 def auth_operation(service, command, *args):
     script = Path(__file__).with_name("auth_admin.py").resolve()
     argument = "import runpy, sys; runpy.run_path(sys.argv.pop(1), run_name='__main__')"
+    directory, python = auth_runtime(service)
     output = subprocess.check_output(
         ["/usr/sbin/runuser", "-u", service.account, "--", "/usr/bin/env", f"HOME={service.home}",
-         str(service.python), "-B", "-X", "utf8", "-c", argument, str(script), command, *map(str, args)],
-        cwd=service.directory,
+         str(python), "-B", "-X", "utf8", "-c", argument, str(script), command, *map(str, args)],
+        cwd=directory,
         env={"PATH": "/usr/bin:/bin"},
         stdin=subprocess.DEVNULL,
         text=True,

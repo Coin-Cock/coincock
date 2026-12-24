@@ -7,5 +7,4 @@ def clear_two_step(db):
         return False
     removed = db.execute("DELETE FROM two_step_settings").rowcount
     pending = db.execute("DELETE FROM two_step_setups").rowcount
-    db.execute("DELETE FROM two_step_verifications")
     return bool(removed or pending)

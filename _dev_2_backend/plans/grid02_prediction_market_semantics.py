@@ -447,53 +447,18 @@ class Grid02PredictionMarketAdapter:
         )
 
     async def get_mid_price(self, symbol: str) -> float:
-        snapshot = await prediction_market_feed.get_stream_snapshot(
-            self.pm_context.provider_id,
-            self.pm_context.axis_token_id,
-            price_type="MID",
-        )
-        if isinstance(snapshot, dict):
-            for key in ("current_value", "reference_price", "midpoint"):
-                numeric = float(decimal_from_grid02_pm_value(snapshot.get(key), "0"))
-                if numeric > 0:
-                    return numeric
-        payload = await asyncio.to_thread(
-            self.provider.fetch_reference_price,
-            self.pm_context.axis_token_id,
-            self.account_id,
-            "MID",
-        )
-        if isinstance(payload, dict):
-            for key in ("reference_price", "midpoint"):
-                numeric = float(decimal_from_grid02_pm_value(payload.get(key), "0"))
-                if numeric > 0:
-                    return numeric
-        return 0.0
+        return await prediction_market_feed.get_value(self.pm_context.provider_id, self.pm_context.axis_token_id, "MID") or 0.0
+
+    async def refresh_mid_price(self, symbol: str) -> float:
+        return await prediction_market_feed.get_value(
+            self.pm_context.provider_id, self.pm_context.axis_token_id, "MID", refresh=True,
+        ) or 0.0
 
     async def get_mark_price(self, symbol: str) -> float:
         return await self.get_mid_price(symbol)
 
     async def get_last_price(self, symbol: str) -> float:
-        snapshot = await prediction_market_feed.get_stream_snapshot(
-            self.pm_context.provider_id,
-            self.pm_context.axis_token_id,
-            price_type="LAST",
-        )
-        if isinstance(snapshot, dict):
-            numeric = float(decimal_from_grid02_pm_value(snapshot.get("last_trade_price"), "0"))
-            if numeric > 0:
-                return numeric
-        payload = await asyncio.to_thread(
-            self.provider.fetch_reference_price,
-            self.pm_context.axis_token_id,
-            self.account_id,
-            "LAST",
-        )
-        if isinstance(payload, dict):
-            numeric = float(decimal_from_grid02_pm_value(payload.get("last_trade_price"), "0"))
-            if numeric > 0:
-                return numeric
-        return 0.0
+        return await prediction_market_feed.get_value(self.pm_context.provider_id, self.pm_context.axis_token_id, "LAST") or 0.0
 
     def _build_limit_request(
         self,

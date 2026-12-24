@@ -4,6 +4,7 @@ from __future__ import annotations
 from main_modules.monitor_archive_store import MonitorArchive, delete_unused_attachments
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from main_app.monitor_credentials import MonitorCredentialError
 
 
 import asyncio
@@ -863,11 +864,12 @@ class TelegramMonitorService:
                 self.telegram_runtime_running or not telegram_monitor_store.get_telegram_service_state()["runtime_enabled"]
             ):
                 return {"status": "ok", "runtime": await self.build_telegram_runtime_summary()}
+            credentials = telegram_monitor_store.load_telegram_runtime_accounts()
             telegram_monitor_store.set_telegram_runtime_enabled(True)
             if not self.telegram_runtime_running:
                 write_telegram_monitor_log_marker(TELEGRAM_MONITOR_LOG_MARKER_BOOT_START)
             self.telegram_runtime_running = True
-            start_results = await self._start_enabled_telegram_runners_locked()
+            start_results = await self._start_enabled_telegram_runners_locked(credentials)
             telegram_monitor_log(TELEGRAM_MONITOR_LOG_TAG_SYS, log_message('telegram_monitor_telegram_monitor_service.start_telegram_runtime_01'))
             return {
                 "status": "ok",
@@ -898,24 +900,17 @@ class TelegramMonitorService:
                 "runtime": await self.build_telegram_runtime_summary(),
             }
 
-    async def _start_enabled_telegram_runners_locked(self) -> List[Dict[str, Any]]:
-        telegram_monitor_store.reload_telegram_payload()
-        accounts = telegram_monitor_store.list_telegram_accounts()
-        enabled_accounts = [
-            account for account in accounts
-            if account.get("enabled") and account.get("authorized")
-        ]
+    async def _start_enabled_telegram_runners_locked(self, accounts: list[tuple[dict, str]]) -> List[Dict[str, Any]]:
         start_results = []
-        for public_account in enabled_accounts:
-            telegram_account_id = str(public_account.get("telegram_account_id") or "").strip()
-            full_account = telegram_monitor_store.get_telegram_account(telegram_account_id)
-            if not isinstance(full_account, dict):
+        for account, api_hash in accounts:
+            if not account.get("enabled") or not account.get("authorized"):
                 continue
+            telegram_account_id = str(account.get("telegram_account_id") or "").strip()
             runner = self.telegram_runners.get(telegram_account_id)
             if runner is None:
                 runner = TelegramMonitorAccountRunner(
-                    telegram_account=full_account,
-                    telegram_api_hash=telegram_monitor_store.get_telegram_account_api_hash(full_account),
+                    telegram_account=account,
+                    telegram_api_hash=api_hash,
                     telegram_event_callback=self.process_telegram_event,
                 )
                 self.telegram_runners[telegram_account_id] = runner
@@ -934,13 +929,14 @@ class TelegramMonitorService:
             should_restart = self.telegram_runtime_running or bool(
                 telegram_monitor_store.get_telegram_service_state().get("runtime_enabled")
             )
+            credentials = telegram_monitor_store.load_telegram_runtime_accounts() if should_restart else []
             stop_results = await self._disconnect_all_telegram_runners()
             self.telegram_runtime_running = False
             start_results = []
             if should_restart:
                 self.telegram_runtime_running = True
                 telegram_monitor_store.set_telegram_runtime_enabled(True)
-                start_results = await self._start_enabled_telegram_runners_locked()
+                start_results = await self._start_enabled_telegram_runners_locked(credentials)
             return {
                 "status": "ok",
                 "stopped_accounts": stop_results,
@@ -1014,6 +1010,7 @@ class TelegramMonitorService:
 
     async def delete_telegram_account(self, telegram_account_id: str) -> Dict[str, Any]:
         normalized_id = str(telegram_account_id or "").strip()
+        account = telegram_monitor_store.delete_telegram_account(normalized_id)
         runner = self.telegram_runners.pop(normalized_id, None)
         if runner is not None:
             await runner.stop_telegram_runner()
@@ -1024,7 +1021,6 @@ class TelegramMonitorService:
                 await auth_client.disconnect()
             except Exception:
                 pass
-        account = telegram_monitor_store.delete_telegram_account(normalized_id)
         for session_file in list_telegram_monitor_session_files(normalized_id):
             try:
                 if session_file.exists() and session_file.is_file():
@@ -1530,34 +1526,69 @@ class TelegramMonitorService:
         await telegram_client.connect()
         return telegram_client
 
-    def _move_telegram_account_session_files(self, previous_account_id: str, next_account_id: str) -> None:
+    def _link_telegram_account_session_files(self, previous_account_id: str, next_account_id: str) -> list[tuple[Path, Path]]:
         previous_id = normalize_telegram_monitor_id(previous_account_id)
         next_id = normalize_telegram_monitor_id(next_account_id)
         if not previous_id or previous_id == next_id:
-            return
+            return []
         if telegram_monitor_store.get_telegram_account(next_id) is not None:
             raise ValueError("telegram_account_user_id_already_exists")
         previous_files = list_telegram_monitor_session_files(previous_id)
         next_files = list_telegram_monitor_session_files(next_id)
-        for next_file in next_files:
-            if next_file.exists():
-                raise ValueError("telegram_account_session_target_exists")
-        for previous_file, next_file in zip(previous_files, next_files):
-            if previous_file.exists():
-                previous_file.replace(next_file)
+        linked = []
+        try:
+            for previous_file, next_file in zip(previous_files, next_files):
+                if next_file.exists() and (not previous_file.exists() or not next_file.samefile(previous_file)):
+                    raise ValueError("telegram_account_session_target_exists")
+                if previous_file.exists():
+                    try:
+                        os.link(previous_file, next_file)
+                    except FileExistsError:
+                        if not next_file.samefile(previous_file):
+                            raise ValueError("telegram_account_session_target_exists") from None
+                    linked.append((previous_file, next_file))
+            if linked and sys.platform.startswith("linux"):
+                descriptor = os.open(next_files[0].parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+        except (ValueError, OSError) as exc:
+            self._unlink_telegram_account_session_aliases(linked, remove_original=False)
+            if isinstance(exc, OSError):
+                raise MonitorCredentialError("monitor_credentials_storage_unavailable") from None
+            raise
+        return linked
+
+    def _unlink_telegram_account_session_aliases(self, linked: list[tuple[Path, Path]], *, remove_original: bool) -> None:
+        for previous_file, next_file in linked:
+            try:
+                if previous_file.samefile(next_file):
+                    (previous_file if remove_original else next_file).unlink()
+            except OSError:
+                continue
 
     def _mark_telegram_account_authorized_from_user(self, telegram_account_id: str, telegram_user: Any) -> Dict[str, Any]:
         telegram_user_id = getattr(telegram_user, "id", None)
         telegram_account_id_from_user = normalize_telegram_monitor_id(telegram_user_id)
         if not telegram_account_id_from_user:
             raise ValueError("telegram_user_id_required")
-        self._move_telegram_account_session_files(telegram_account_id, telegram_account_id_from_user)
-        return telegram_monitor_store.mark_telegram_account_authorized(
-            telegram_account_id,
-            telegram_user_id=telegram_user_id,
-            telegram_username=getattr(telegram_user, "username", "") or "",
-            telegram_display_name=_telegram_monitor_display_name(telegram_user),
-        )
+        if telegram_monitor_store.get_telegram_account_public_snapshot(telegram_account_id) is None:
+            raise KeyError("telegram_account_not_found")
+        linked = self._link_telegram_account_session_files(telegram_account_id, telegram_account_id_from_user)
+        try:
+            account = telegram_monitor_store.mark_telegram_account_authorized(
+                telegram_account_id,
+                telegram_user_id=telegram_user_id,
+                telegram_username=getattr(telegram_user, "username", "") or "",
+                telegram_display_name=_telegram_monitor_display_name(telegram_user),
+            )
+        except Exception:
+            if telegram_monitor_store.get_telegram_account(telegram_account_id) is not None:
+                self._unlink_telegram_account_session_aliases(linked, remove_original=False)
+            raise
+        self._unlink_telegram_account_session_aliases(linked, remove_original=True)
+        return account
 
     async def start_telegram_auth(self, telegram_account_id: str, payload: Any) -> Dict[str, Any]:
         request_payload = _telegram_monitor_model_dict(payload)

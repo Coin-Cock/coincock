@@ -8,6 +8,7 @@ import DiscordAccountConnectionPanel from '@/components/account/socialAccounts/D
 import DiscordAccountSetupPanel from '@/components/account/socialAccounts/DiscordAccountSetupPanel.vue'
 import SocialAccountDetailPanel from '@/components/account/socialAccounts/SocialAccountDetailPanel.vue'
 import SocialAccountLayoutPanel from '@/components/account/socialAccounts/SocialAccountLayoutPanel.vue'
+import { getMonitorCredentialErrorMessage } from './monitorCredentialErrors'
 import {
   createDiscordAccount,
   deleteDiscordAccount,
@@ -82,7 +83,7 @@ const showError = (error, fallbackKey = 'ui.app.text.discord_account_save_failed
   const detailKeyMap = {
     discord_bot_token_required: 'ui.app.text.discord_account_bot_token_required_alert',
   }
-  window.alert(tGlobal(detailKeyMap[errorCode] || fallbackKey))
+  window.alert(getMonitorCredentialErrorMessage(error) || tGlobal(detailKeyMap[errorCode] || fallbackKey))
 }
 
 const ensureLayoutRows = () => {

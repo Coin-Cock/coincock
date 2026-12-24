@@ -180,7 +180,7 @@ async def quiesce_for_update(report=None):
         if report:
             report("saving_snapshot", 35)
         log_step("off_snapshot")
-        await asyncio.to_thread(module_runtime.persist_history_snapshot, force=True)
+        await module_runtime.persist_history_snapshot_async(force=True)
         log_step("off_done")
         return True
     except Exception as exc:

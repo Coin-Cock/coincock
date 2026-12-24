@@ -4,6 +4,7 @@ from main_app.frontend_i18n import frontend_i18n as fi18n
 import asyncio
 
 from exchanges.core import extract_execution_identity
+from exchanges.fill_confirmation import FillEvidenceError
 from exchanges.utils import dlog
 
 
@@ -194,8 +195,10 @@ class HyperliquidOrdersMixin:
                 "execution_identity": extract_execution_identity(order),
                 "info": info,
             }
+        except FillEvidenceError:
+            raise
         except Exception:
-            return {"status": "UNKNOWN", "avg_price": 0.0, "filled_qty": 0.0}
+            return {"status": "UNKNOWN", "status_query_issue": "PARENT", "avg_price": 0.0, "filled_qty": 0.0}
 
     async def place_limit_common(self, symbol, side, qty, price, action="OPEN", **kwargs):
         if not self.client:

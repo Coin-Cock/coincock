@@ -1,0 +1,17 @@
+[Unit]
+Description=CoinCock server component updater (%i)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /opt/coincock/updater/system_updater.py %i
+StateDirectory=coincock-updater/%i
+StateDirectoryMode=0700
+UMask=0077
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+ReadWritePaths=/etc/coincock /etc/systemd/system /opt/coincock/deploy /opt/coincock/updater
+ReadWritePaths=/run/coincock-updater /var/lib/coincock-updater
+ReadWritePaths=-/etc/caddy -/etc/caddy-stb -/etc/caddy-webhook -/usr/local/bin -/etc/profile.d -/etc/tmpfiles.d
+NoNewPrivileges=yes
+TimeoutStartSec=600

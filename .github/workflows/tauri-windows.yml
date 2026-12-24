@@ -20,6 +20,11 @@ jobs:
       !github.event.deleted &&
       startsWith(github.event.head_commit.message, 'v')
     runs-on: windows-2025
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     outputs:
       release_tag: ${{ steps.trigger.outputs.release_tag }}
     steps:
@@ -159,6 +164,8 @@ jobs:
       - name: 打包 Ubuntu 后端和版本迷你包
         if: steps.trigger.outputs.release_tag != ''
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.trigger.outputs.release_tag }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $installers = @(Get-ChildItem '_dev_1_frontend/src-tauri/target/release/bundle/nsis' -File -Filter '*.exe')
@@ -171,6 +178,21 @@ jobs:
           tar -czf 'release-assets/coincock-backend-ubuntu.tar.gz' --exclude './version_release' -C '_dev_2_backend' . -C $repositoryRoot LICENSE
           Copy-Item -LiteralPath '_dev_2_backend/version_release' 'release-assets/coincock-version-release.txt'
           Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'RELEASE_NOTES.md') -Destination release-assets
+          python _deploy/build_server_bundle.py release-assets $env:RELEASE_TAG
+
+      - name: 为服务器更新清单签发发布证明
+        if: steps.trigger.outputs.release_tag != ''
+        id: server-proof
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: release-assets/coincock-server-manifest.json
+
+      - name: 保存服务器更新证明
+        if: steps.trigger.outputs.release_tag != ''
+        shell: pwsh
+        env:
+          SERVER_PROOF: ${{ steps.server-proof.outputs.bundle-path }}
+        run: Copy-Item -LiteralPath $env:SERVER_PROOF 'release-assets/coincock-server-attestation.jsonl'
 
       - name: 打包中英文 Ubuntu 一键安装器
         if: steps.trigger.outputs.release_tag != ''
@@ -200,7 +222,7 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            runner: macos-latest
+            runner: macos-15
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg
@@ -416,7 +438,7 @@ jobs:
           path: release-assets/
           if-no-files-found: error
 
-  publish-release:
+  prepare-release:
     needs: [build, build-unix, build-mobile]
     if: needs.build.outputs.release_tag != ''
     runs-on: ubuntu-24.04
@@ -425,13 +447,24 @@ jobs:
     concurrency:
       group: tauri-desktop-release-${{ needs.build.outputs.release_tag }}
     steps:
+      - name: 检出本次构建提交
+        env:
+          WORKFLOW_TOKEN: ${{ github.token }}
+        run: |
+          credential=$(printf 'x-access-token:%s' "$WORKFLOW_TOKEN" | base64 -w0)
+          echo "::add-mask::$credential"
+          export FETCH_AUTH_HEADER="Authorization: Basic $credential"
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git --config-env=http.extraHeader=FETCH_AUTH_HEADER fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: coincock-*-${{ github.sha }}
           path: release-assets
           merge-multiple: true
 
-      - name: 校验桌面与移动安装包并发布
+      - name: 生成发布清单并创建待签名草稿
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -445,6 +478,9 @@ jobs:
             coincock-frontend-android.apk
             coincock-frontend-apple-web.tar.gz
             coincock-backend-ubuntu.tar.gz
+            coincock-server-ubuntu.tar.gz
+            coincock-server-manifest.json
+            coincock-server-attestation.jsonl
             coincock-version-release.txt
             coincock-install-zh.sh
             coincock-install-zh.sh.sha256
@@ -452,12 +488,18 @@ jobs:
             coincock-install-en.sh.sha256
             connect-vps.ps1
           )
+          if [[ "$RELEASE_TAG" == v0.1.4 ]]; then
+            python3 _deploy/build_security_migration.py release-assets "$RELEASE_TAG"
+            assets+=(coincock-server-migration-v0.1.4.pyz)
+          fi
           (
             cd release-assets
             for asset in "${assets[@]}"; do test -s "$asset"; done
             sha256sum "${assets[@]}" > SHA256SUMS.txt
           )
           tag="$RELEASE_TAG"
+          grep -Eq '^RW[A-Za-z0-9+/]{54}$' _dev_2_backend/main_app/release-signing.pub
+          python3 _deploy/build_release_manifest.py release-assets "$tag" "$GITHUB_SHA" "${assets[@]}" SHA256SUMS.txt
           existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
             --jq '.[].tag_name' | awk -v tag="$tag" '$0 == tag')
           if [[ -n "$existing" ]]; then
@@ -485,21 +527,6 @@ jobs:
             exit 1
           fi
 
-          gh release create "$tag" "${assets[@]/#/release-assets/}" release-assets/SHA256SUMS.txt \
+          gh release create "$tag" "${assets[@]/#/release-assets/}" release-assets/SHA256SUMS.txt release-assets/coincock-release.json \
             --verify-tag --target "$GITHUB_SHA" --title "CoinCock $tag" \
-            --notes-file release-assets/RELEASE_NOTES.md --latest=false
-          highest_release() {
-            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
-              jq -er '[.[][] | select(.draft == false and .prerelease == false)
-                | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))]
-                | max_by(.tag_name | ltrimstr("v") | split(".") | map(tonumber)) | .id'
-          }
-          for attempt in 1 2 3 4 5; do
-            highest=$(highest_release)
-            gh api --method PATCH "repos/$GH_REPO/releases/$highest" -f make_latest=true --silent
-            if [[ $(highest_release) == "$highest" ]]; then
-              exit 0
-            fi
-          done
-          echo '未能确认最高正式版本。' >&2
-          exit 1
+            --notes-file release-assets/RELEASE_NOTES.md --draft --latest=false

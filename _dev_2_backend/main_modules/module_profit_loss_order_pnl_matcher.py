@@ -1,5 +1,6 @@
 """Fill-level matching for the order profit/loss system ledger."""
 
+from collections import deque
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -50,7 +51,7 @@ def _source_key(history_record_id: str, fill_sequence: str) -> str:
     return f"{history_record_id}#{fill_sequence}"
 
 
-def _split_stable_quote_spot_instrument(instrument: Any) -> Tuple[str, str]:
+def _split_stable_quote_instrument(instrument: Any) -> Tuple[str, str]:
     text = str(instrument or "").strip()
     if not text:
         return "", ""
@@ -79,13 +80,15 @@ def _split_stable_quote_spot_instrument(instrument: Any) -> Tuple[str, str]:
 
 
 def _resolve_match_instrument(category: str, instrument: str) -> Tuple[str, str]:
-    if category != CATEGORY_CRYPTO_SPOT:
+    if category not in {CATEGORY_CRYPTO_SPOT, CATEGORY_CRYPTO_PERP}:
         return instrument, instrument
 
-    base, quote = _split_stable_quote_spot_instrument(instrument)
+    is_spot = category == CATEGORY_CRYPTO_SPOT
+    separator = "/" if is_spot else "-"
+    base, quote = _split_stable_quote_instrument(instrument)
     if base and quote:
-        return base, base
-    return instrument, instrument
+        return base if is_spot else instrument, f"{base}{separator}{quote}"
+    return instrument, instrument.replace("/", separator).replace("-", separator).replace("_", separator)
 
 
 def _direction_role(category: str, direction: str) -> Optional[Tuple[str, str, str]]:
@@ -122,7 +125,7 @@ def _direction_role(category: str, direction: str) -> Optional[Tuple[str, str, s
 
 
 def _iter_fill_events(history_records: Iterable[Dict[str, Any]]) -> Iterable[Dict[str, Any]]:
-    for record_index, record in enumerate(history_records):
+    for record in history_records:
         if not isinstance(record, dict):
             continue
 
@@ -144,11 +147,13 @@ def _iter_fill_events(history_records: Iterable[Dict[str, Any]]) -> Iterable[Dic
         sortable_fills.sort(
             key=lambda item: _sequence_sort_value(item[1].get("sequence"), item[0])
         )
+        source_task_id = str(record.get("source_task_id") or source_record_id).strip()
 
         for fill_index, fill in sortable_fills:
             fill_instrument = str(fill.get("instrument") or instrument).strip()
             match_instrument, display_instrument = _resolve_match_instrument(category, fill_instrument)
             sequence = str(fill.get("sequence") or fill_index + 1).strip()
+            reference = _source_key(source_task_id, sequence) if len(sortable_fills) > 1 else source_task_id
             direction = str(fill.get("direction") or record.get("direction") or "").strip()
             qty = _to_decimal(fill.get("qty"))
             avg_price = _to_decimal(fill.get("avg_price"))
@@ -160,13 +165,12 @@ def _iter_fill_events(history_records: Iterable[Dict[str, Any]]) -> Iterable[Dic
                 continue
 
             yield {
-                "record_index": record_index,
                 "source_history_record_id": source_record_id,
+                "source_reference": reference,
                 "fill_sequence": sequence,
                 "source_key": _source_key(source_record_id, sequence),
-                "account": record.get("account"),
                 "category": category,
-                "instrument": fill_instrument,
+                "direction": direction,
                 "match_instrument": match_instrument,
                 "display_instrument": display_instrument,
                 "record_time": record.get("record_time"),
@@ -178,59 +182,12 @@ def _iter_fill_events(history_records: Iterable[Dict[str, Any]]) -> Iterable[Dic
             }
 
 
+def _match_key(event: Dict[str, Any]) -> tuple[str, str, str]:
+    return event["category"], event["match_instrument"], event["position_key"]
+
+
 def history_match_keys(record: Dict[str, Any]) -> set[str]:
-    return {
-        "\x1f".join(("pnl", event["category"], event["match_instrument"], event["position_key"]))
-        for event in _iter_fill_events([record])
-    }
-
-
-def _apply_entry(pool: Dict[str, Decimal], qty: Decimal, avg_price: Decimal) -> None:
-    current_qty = pool["qty"]
-    current_cost = pool["cost"]
-    pool["qty"] = current_qty + qty
-    pool["cost"] = current_cost + qty * avg_price
-
-
-def _consume_exit(
-    pool: Dict[str, Decimal],
-    qty: Decimal,
-    avg_price: Decimal,
-    pnl_mode: str,
-) -> Tuple[Decimal, Decimal, Decimal]:
-    current_qty = pool["qty"]
-    if current_qty <= 0:
-        return Decimal("0"), Decimal("0"), Decimal("0")
-
-    matched_qty = qty if qty <= current_qty else current_qty
-    if matched_qty <= 0:
-        return Decimal("0"), Decimal("0"), Decimal("0")
-
-    if matched_qty == current_qty:
-        matched_cost = pool["cost"]
-    else:
-        with localcontext() as context:
-            context.prec = 50
-            matched_cost = (pool["cost"] * matched_qty) / current_qty
-
-    with localcontext() as context:
-        context.prec = 50
-        entry_avg_price = matched_cost / matched_qty
-
-    exit_value = avg_price * matched_qty
-    if pnl_mode == PNL_SHORT:
-        realized_pnl = matched_cost - exit_value
-    else:
-        realized_pnl = exit_value - matched_cost
-
-    pool["qty"] = current_qty - matched_qty
-    if pool["qty"] <= 0:
-        pool["qty"] = Decimal("0")
-        pool["cost"] = Decimal("0")
-    else:
-        pool["cost"] = pool["cost"] - matched_cost
-
-    return matched_qty, realized_pnl, entry_avg_price
+    return {"\x1f".join(("pnl", *_match_key(event))) for event in _iter_fill_events([record])}
 
 
 def build_order_pnl_records(
@@ -243,11 +200,8 @@ def build_order_pnl_records(
         for item in (all_history_records if isinstance(all_history_records, list) else [])
         if isinstance(item, dict)
     ]
-    new_record_ids = {
-        str(item.get("id") or "").strip()
-        for item in (new_history_records if isinstance(new_history_records, list) else [])
-        if isinstance(item, dict) and str(item.get("id") or "").strip()
-    }
+    new_events = list(_iter_fill_events(new_history_records if isinstance(new_history_records, list) else []))
+    new_record_ids = {event["source_history_record_id"] for event in new_events}
     if not source_records or not new_record_ids:
         return []
 
@@ -256,55 +210,68 @@ def build_order_pnl_records(
         for item in (existing_source_keys or set())
         if str(item or "").strip()
     }
-    pools: Dict[Tuple[str, str, str], Dict[str, Decimal]] = {}
+    pools = {_match_key(event): (deque(), deque()) for event in new_events}
     results: List[Dict[str, Any]] = []
 
-    for event in _iter_fill_events(source_records):
-        pool_key = (
-            str(event.get("category") or ""),
-            str(event.get("match_instrument") or ""),
-            str(event.get("position_key") or ""),
-        )
-        pool = pools.setdefault(pool_key, {"qty": Decimal("0"), "cost": Decimal("0")})
+    with localcontext() as context:
+        context.prec = 50
+        for archive_order, event in enumerate(_iter_fill_events(source_records)):
+            pool = pools.get(_match_key(event))
+            if pool is None:
+                continue
+            event["archive_order"] = archive_order
+            entries, pending_exits = pool
+            if event["side"] == ENTRY:
+                entries.append((event, event["qty"]))
+            else:
+                pending_exits.append((event, event["qty"], Decimal("0"), []))
 
-        qty = event["qty"]
-        avg_price = event["avg_price"]
-        if event.get("side") == ENTRY:
-            _apply_entry(pool, qty, avg_price)
-            continue
+            while entries and pending_exits:
+                entry_event, available = entries[0]
+                exit_event, remaining, entry_cost, sources = pending_exits[0]
+                quantity = min(available, remaining)
+                entry_cost += quantity * entry_event["avg_price"]
+                entry_remaining = available - quantity
+                sources.append({
+                    "reference": entry_event["source_reference"],
+                    "direction": entry_event["direction"],
+                    "instrument": entry_event["display_instrument"],
+                    "earlier": entry_event["archive_order"] < exit_event["archive_order"],
+                    "quantity": quantity,
+                    "total_quantity": entry_event["qty"],
+                    "remaining_quantity": entry_remaining,
+                })
+                if entry_remaining:
+                    entries[0] = (entry_event, entry_remaining)
+                else:
+                    entries.popleft()
+                if quantity < remaining:
+                    pending_exits[0] = (exit_event, remaining - quantity, entry_cost, sources)
+                    continue
 
-        matched_qty, realized_pnl, entry_avg_price = _consume_exit(
-            pool,
-            qty,
-            avg_price,
-            str(event.get("pnl_mode") or ""),
-        )
-        if matched_qty <= 0:
-            continue
-
-        source_key = str(event.get("source_key") or "")
-        if (
-            str(event.get("source_history_record_id") or "") not in new_record_ids
-            or not source_key
-            or source_key in used_source_keys
-        ):
-            continue
-
-        used_source_keys.add(source_key)
-        results.append(
-            {
-                "source_history_record_id": str(event.get("source_history_record_id") or ""),
-                "fill_sequence": str(event.get("fill_sequence") or ""),
-                "source_history_order_pnl_key": source_key,
-                "account": event.get("account"),
-                "category": str(event.get("category") or ""),
-                "instrument": str(event.get("display_instrument") or ""),
-                "record_time": event.get("record_time"),
-                "realized_pnl": realized_pnl,
-                "matched_qty": matched_qty,
-                "entry_avg_price": entry_avg_price,
-                "exit_avg_price": avg_price,
-            }
-        )
+                pending_exits.popleft()
+                source_key = exit_event["source_key"]
+                if event["source_history_record_id"] not in new_record_ids or source_key in used_source_keys:
+                    continue
+                used_source_keys.add(source_key)
+                qty = exit_event["qty"]
+                realized_pnl = qty * exit_event["avg_price"] - entry_cost
+                if exit_event["pnl_mode"] == PNL_SHORT:
+                    realized_pnl = -realized_pnl
+                results.append({
+                    "source_history_record_id": exit_event["source_history_record_id"],
+                    "source_reference": exit_event["source_reference"],
+                    "sources": sources,
+                    "fill_sequence": exit_event["fill_sequence"],
+                    "source_history_order_pnl_key": source_key,
+                    "category": exit_event["category"],
+                    "direction": exit_event["direction"],
+                    "instrument": exit_event["display_instrument"],
+                    "record_time": exit_event["record_time"],
+                    "realized_pnl": realized_pnl,
+                    "matched_qty": qty,
+                    "entry_avg_price": entry_cost / qty,
+                    "exit_avg_price": exit_event["avg_price"],
+                })
 
     return results

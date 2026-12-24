@@ -156,7 +156,6 @@ export function useSoftwareUpdate() {
       }
       const response = await runWithTwoStep('system_upgrade_download', () =>
         api.post(`${endpoint}/download`, payload, { timeout: 55000 }),
-        { checkFirst: target.backend || target.apple_web },
       )
       if (!response) return
       const { data } = response
@@ -190,8 +189,13 @@ export function useSoftwareUpdate() {
   function openMobileDownload() {
     return withBusy(async () => {
       if (isAndroidNative && plan.value?.mobile_update) {
-        const { tag, sha256, size } = plan.value.mobile_update
-        await invoke('open_mobile_update', { tag, sha256, size })
+        const { tag, platform } = plan.value.mobile_update
+        const version = await getVersion()
+        const response = await runWithTwoStep('system_upgrade_download', () =>
+          api.post(`${endpoint}/mobile-download`, { tag, platform, version }, { timeout: 55000 }),
+        )
+        if (!response) return
+        await invoke('open_mobile_update', { tag: response.data.tag })
       }
     })
   }
@@ -209,7 +213,6 @@ export function useSoftwareUpdate() {
       if (desktopFrontend) await invoke('desktop_update_preflight')
       const response = await runWithTwoStep('system_upgrade', () =>
         api.post(`${endpoint}/install`, { id: current.id }),
-        { checkFirst: current.backend || current.apple_web },
       )
       if (!response) return
       job.value = response.data

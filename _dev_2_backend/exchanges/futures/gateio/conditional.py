@@ -6,7 +6,7 @@ from contextvars import ContextVar
 import json
 
 from exchanges.core import extract_execution_identity
-from exchanges.utils import dlog, fmt_price
+from exchanges.utils import align_price_to_tick, dlog
 from exchanges.quantity import coin_to_driver_quantity
 from ._fills import gate_driver_fill_snapshot, gate_driver_to_coin_qty, gate_to_float
 
@@ -42,19 +42,6 @@ def _log_gate_conditional_query_issue(order_id, stage, exc):
         ))
 
 
-def _gate_conditional_align_price(raw_price, raw_tick_size, *, round_mode="floor"):
-    try:
-        tick_dec = Decimal(str(raw_tick_size or "0"))
-        price_dec = Decimal(str(raw_price))
-        if tick_dec <= 0:
-            return float(price_dec)
-        rounding = ROUND_CEILING if str(round_mode).lower() == "ceil" else ROUND_FLOOR
-        step_count = (price_dec / tick_dec).to_integral_value(rounding=rounding)
-        return float(step_count * tick_dec)
-    except Exception:
-        return float(raw_price)
-
-
 class GateIOConditionalMixin:
     async def place_stop_order(self, symbol, side, qty, stop_price, reduce_only=False, trigger_price_ref=None):
         if not self.client:
@@ -66,14 +53,13 @@ class GateIOConditionalMixin:
             raise Exception(fi18n('ui.backend.text.conditional_place_stop_order_002', {'p0': str(market_info['step_size'])}))
 
         rule = 2 if str(side or "").upper() == "SELL" else 1
-        stop_round_mode = "floor" if rule == 2 else "ceil"
-        stop_price = _gate_conditional_align_price(
+        stop_price = align_price_to_tick(
             stop_price,
             market_info.get("tick_size", "0"),
-            round_mode=stop_round_mode,
+            rounding=ROUND_FLOOR if rule == 2 else ROUND_CEILING,
         )
         params = {
-            "stopPrice": fmt_price(stop_price),
+            "stopPrice": stop_price,
             "rule": rule,
             "reduceOnly": reduce_only,
         }
@@ -121,16 +107,15 @@ class GateIOConditionalMixin:
             raise Exception(fi18n('ui.backend.text.conditional_place_conditional_order_008'))
 
         trigger_rule = 1 if cond == ">=" else 2
-        trigger_price = _gate_conditional_align_price(
+        trigger_price = align_price_to_tick(
             trigger_price,
             market_info.get("tick_size", "0"),
-            round_mode="ceil" if trigger_rule == 1 else "floor",
+            rounding=ROUND_CEILING if trigger_rule == 1 else ROUND_FLOOR,
         )
-        trigger_price_text = fmt_price(trigger_price)
         params = {
             "reduceOnly": bool(reduce_only) or str(action or "OPEN").strip().upper() == "CLOSE",
             "price_type": trigger_ref_map[trigger_ref],
-            "stopPrice": trigger_price_text,
+            "stopPrice": trigger_price,
             "rule": trigger_rule,
         }
 
@@ -148,10 +133,9 @@ class GateIOConditionalMixin:
             else:
                 params["timeInForce"] = "gtc"
             try:
-                final_order_price = _gate_conditional_align_price(
+                final_order_price = align_price_to_tick(
                     order_price,
                     market_info.get("tick_size", "0"),
-                    round_mode="floor",
                 )
                 order = await self.client.create_order(symbol, "limit", side_lower, qty, final_order_price, params)
             except Exception as exc:

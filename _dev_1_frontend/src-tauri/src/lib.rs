@@ -12,6 +12,8 @@ mod profile_window;
 #[cfg(desktop)]
 mod software_update;
 mod token_store;
+#[cfg(any(desktop, target_os = "android"))]
+mod update_manifest;
 
 use tauri::Manager;
 

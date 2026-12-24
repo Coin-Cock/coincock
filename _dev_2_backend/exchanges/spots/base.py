@@ -1,6 +1,8 @@
 
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from exchanges.chase_remainder import ChaseRemainder
+from exchanges.chase_timing import LocalChaseTiming
 from exchanges.core import (
     BaseNativeSDKAdapter,
     aggregate_execution_identity,
@@ -8,12 +10,21 @@ from exchanges.core import (
 )
 from exchanges.core.fill_progress import ChaseFillProgress
 from exchanges.order_recovery import confirm_order
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence
+from exchanges.fill_confirmation import (
+    FillEvidenceError, OrderExecutionCancelled, explicit_zero_fill, market_order_status,
+    merge_fill_evidence,
+)
 from exchanges.core.symbol_input import build_position_cache_key
 from exchanges.order_errors import is_post_only_rejection
+from exchanges.quantity import adjust_coin_quantity
 from exchanges.native_clients.base import split_symbol, to_float
 from exchanges.utils import adjust_price, adjust_quantity, dlog
 import asyncio
+from decimal import Decimal
+from math import isfinite
+
+
+_QUOTE_ONLY_SPOT_MARKET_BUY_EXCHANGES = {"gateio", "bitget"}
 
 
 def _extract_order_fill_snapshot(order):
@@ -87,7 +98,7 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
                 params["marketUnit"] = "baseCoin"
             return amount_num, params
 
-        if exchange in {"gateio", "bitget"}:
+        if exchange in _QUOTE_ONLY_SPOT_MARKET_BUY_EXCHANGES:
             if side_upper == "BUY":
                 if quote_amount_num > 0:
                     amount_num = quote_amount_num
@@ -249,6 +260,9 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
         client = await self._ensure_client()
         return await client.cancel_order(str(order_id), symbol)
 
+    async def _cancel_limit_chase_order(self, symbol, order_id):
+        return await self.cancel_order(symbol, order_id)
+
     async def fetch_order(self, order_id, symbol):
         client = await self._ensure_client()
         return await client.fetch_order(str(order_id), symbol)
@@ -364,15 +378,19 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
         cancel_event,
         chase_interval,
         reference_price_provider,
+        cancel_limit_order,
+        order_market_info=None,
         fill_update=None,
     ):
         if not callable(reference_price_provider):
             raise Exception(fi18n('ui.backend.text.base_execute_limit_chase_order_001'))
 
-        remaining_qty = to_float(amount, 0.0)
+        remaining_qty = Decimal(str(to_float(amount, 0.0)))
+        filled_quantity = Decimal(0)
         total_filled = 0.0
         total_value = 0.0
         current_order_id = None
+        finalization_started = False
         current_order_snapshot = 0.0
         current_order_value_snapshot = 0.0
         current_order_priced_qty = 0.0
@@ -381,8 +399,9 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
         fill_progress = ChaseFillProgress(fill_update)
 
         loop = asyncio.get_running_loop()
-        start_ts = loop.time()
         timeout_seconds = max(to_float(timeout, 0.0), 0.0)
+        chase_timing = LocalChaseTiming(timeout_seconds, cancel_event)
+        remainder_order = ChaseRemainder(self, order_market_info, action, market_type="SPOT")
         normalized_timeout_behavior = (
             "TAKER" if str(timeout_behavior or "").strip().upper() == "TAKER" else "CANCEL"
         )
@@ -469,11 +488,12 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
 
         async def _apply_snapshot(snapshot):
             nonlocal remaining_qty, total_filled, total_value, current_order_snapshot, current_order_value_snapshot
-            nonlocal current_order_priced_qty
+            nonlocal current_order_priced_qty, filled_quantity
             status_norm = market_order_status(snapshot)
             filled_now = to_float(snapshot.get("filled"), 0.0)
             avg_now = to_float(snapshot.get("average"), 0.0)
-            delta = filled_now - current_order_snapshot
+            delta_qty = Decimal(str(filled_now)) - Decimal(str(current_order_snapshot))
+            delta = float(delta_qty)
             if delta >= 0 and filled_now > 0 and avg_now > 0:
                 value_now = filled_now * avg_now
                 total_value += value_now - current_order_value_snapshot
@@ -488,8 +508,9 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
                         "execution_identity": execution_identity,
                     }
                 )
-                total_filled += delta
-                remaining_qty = max(remaining_qty - delta, 0.0)
+                filled_quantity += delta_qty
+                total_filled = float(filled_quantity)
+                remaining_qty = max(remaining_qty - delta_qty, Decimal(0))
                 current_order_snapshot = filled_now
                 dlog(task_id, log_message('exchanges_spots_base.apply_snapshot_01', f"{delta:.6f}", f"{remaining_qty:.6f}"))
             fill_progress.update(total_filled, current_order_id, filled_now, avg_now)
@@ -497,15 +518,19 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
 
         async def _reconcile_current_order(*, finalize=False):
             nonlocal current_order_id, current_order_snapshot, current_order_value_snapshot, next_reprice_ts
-            nonlocal current_order_priced_qty
+            nonlocal current_order_priced_qty, finalization_started
             if not current_order_id:
                 return None
+            if finalize:
+                finalization_started = True
             last_avg = (
                 current_order_value_snapshot / current_order_snapshot
                 if current_order_snapshot > 0 and current_order_priced_qty == current_order_snapshot else 0
             )
             async def cancel_snapshot():
-                row = await self.cancel_order(symbol, current_order_id)
+                nonlocal finalization_started
+                finalization_started = True
+                row = await cancel_limit_order(symbol, current_order_id)
                 if isinstance(row, dict) and str(row.get("id")) == str(current_order_id):
                     filled, average = _extract_order_fill_snapshot(row)
                     return dict(row, filled=filled, average=average, zero_confirmed=explicit_zero_fill(row))
@@ -516,6 +541,7 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
                 task_id=task_id, cancel_event=cancel_event, monitor=True, finalize=finalize,
                 cancel=cancel_snapshot, use_cancel_receipt=True,
                 known=(current_order_snapshot, last_avg), zero=lambda row: row["zero_confirmed"],
+                propagate_cancel_before_settlement=True,
             )
             latest_status = await _apply_snapshot(dict(snapshot, filled=qty, average=avg))
             if finalize:
@@ -526,115 +552,170 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
                 next_reprice_ts = 0.0
             return latest_status
 
-        while True:
-            if cancel_event and cancel_event.is_set():
-                break
-            if timeout_seconds > 0 and (loop.time() - start_ts) >= timeout_seconds:
-                break
+        submitting = False
+        try:
+            while True:
+                if chase_timing.stopped:
+                    break
 
-            if current_order_id:
-                try:
-                    status_norm = await _reconcile_current_order()
-                except FillEvidenceError:
-                    raise
-                except Exception as exc:
-                    dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_04', f"{exc}"))
-                    status_norm = None
+                if current_order_id:
+                    try:
+                        status_norm = await _reconcile_current_order()
+                    except FillEvidenceError:
+                        raise
+                    except Exception as exc:
+                        dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_04', f"{exc}"))
+                        status_norm = None
+                    if status_norm == "FILLED":
+                        current_order_id = None
+                        break
+                    if status_norm in {"CANCELLED", "FAILED"}:
+                        current_order_id = None
+                        current_order_snapshot = 0.0
+                        current_order_value_snapshot = 0.0
+                        current_order_priced_qty = 0.0
+                        next_reprice_ts = 0.0
+
                 if remaining_qty <= 0:
                     break
-                if status_norm == "FILLED":
-                    current_order_id = None
+                if current_order_id and loop.time() < next_reprice_ts:
+                    await chase_timing.wait(_loop_wait_seconds())
+                    continue
+
+                raw_price = await chase_timing.read_price(
+                    reference_price_provider, side, log=lambda message: dlog(task_id, message),
+                )
+                if chase_timing.stopped:
                     break
-                if status_norm in {"CANCELLED", "FAILED"}:
-                    current_order_id = None
+                if raw_price <= 0:
+                    await chase_timing.wait(_loop_wait_seconds())
+                    continue
+                price_adj = to_float(adjust_price(raw_price, tick_size), 0.0)
+                if price_adj <= 0:
+                    await chase_timing.wait(_loop_wait_seconds())
+                    continue
+
+                if last_placed_price and remainder_order.below_minimum(adjust_quantity(remaining_qty, step_size), price_adj):
+                    if current_order_id:
+                        await chase_timing.wait(status_poll_interval)
+                        continue
+                    if remainder_order.finish_if_below_minimum(adjust_quantity(remaining_qty, step_size), price_adj, total_filled):
+                        break
+
+                should_place = True
+                if current_order_id:
+                    if last_placed_price and abs(price_adj - last_placed_price) < 1e-10:
+                        should_place = False
+                    else:
+                        await _reconcile_current_order(finalize=True)
+                        if remainder_order.finish_if_below_minimum(adjust_quantity(remaining_qty, step_size), price_adj, total_filled):
+                            break
+
+                if chase_timing.stopped:
+                    break
+                if should_place:
+                    qty_adj = to_float(adjust_quantity(remaining_qty, step_size), 0.0)
+                    if qty_adj <= 0:
+                        break
+                    submitting = True
+                    try:
+                        current_order_id = str(
+                            await self.place_limit_common(
+                                symbol,
+                                side,
+                                qty_adj,
+                                price_adj,
+                                action=action,
+                                postOnly=True,
+                            )
+                        )
+                    except Exception as exc:
+                        if remainder_order.finish_if_rejected(exc, total_filled):
+                            submitting = False
+                            break
+                        if is_post_only_rejection(exc, context="spot_chase"):
+                            submitting = False
+                            dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_03'))
+                            await chase_timing.wait(quick_retry_delay)
+                            continue
+                        raise
+                    submitting = False
+                    finalization_started = False
                     current_order_snapshot = 0.0
                     current_order_value_snapshot = 0.0
                     current_order_priced_qty = 0.0
-                    next_reprice_ts = 0.0
+                    last_placed_price = price_adj
+                    dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_02', f"{price_adj}", f"{qty_adj}"))
+                    next_reprice_ts = loop.time() + reprice_interval
+                    await chase_timing.wait(quick_retry_delay)
+                    continue
 
-            if remaining_qty <= 0:
-                break
-            if current_order_id and loop.time() < next_reprice_ts:
-                await asyncio.sleep(_loop_wait_seconds())
-                continue
+                if current_order_id:
+                    next_reprice_ts = loop.time() + reprice_interval
+                await chase_timing.wait(_loop_wait_seconds())
+        except OrderExecutionCancelled:
+            raise
+        except asyncio.CancelledError as exc:
+            if submitting:
+                raise
+            raise OrderExecutionCancelled() from exc
+        finally:
+            timed_out = chase_timing.expired
+            # A failed final confirmation already carries the order ID and known fills.
+            if current_order_id and not finalization_started:
+                await _reconcile_current_order(finalize=True)
 
-            raw_price = to_float(await reference_price_provider(side), 0.0)
-            if raw_price <= 0:
-                await asyncio.sleep(_loop_wait_seconds())
-                continue
-            price_adj = to_float(adjust_price(raw_price, tick_size), 0.0)
-            if price_adj <= 0:
-                await asyncio.sleep(_loop_wait_seconds())
-                continue
-
-            should_place = True
-            if current_order_id:
-                if last_placed_price and abs(price_adj - last_placed_price) < 1e-10:
-                    should_place = False
-                else:
-                    await _reconcile_current_order(finalize=True)
-
-            if cancel_event and cancel_event.is_set():
-                break
-            if timeout_seconds > 0 and loop.time() - start_ts >= timeout_seconds:
-                break
-            if should_place:
-                qty_adj = to_float(adjust_quantity(remaining_qty, step_size), 0.0)
-                if qty_adj <= 0:
-                    break
-                try:
-                    current_order_id = str(
-                        await self.place_limit_common(
-                            symbol,
-                            side,
-                            qty_adj,
-                            price_adj,
-                            action=action,
-                            postOnly=True,
-                        )
-                    )
-                except Exception as exc:
-                    if is_post_only_rejection(exc, context="spot_chase"):
-                        dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_03'))
-                        await asyncio.sleep(quick_retry_delay)
-                        continue
-                    raise
-                current_order_snapshot = 0.0
-                current_order_value_snapshot = 0.0
-                current_order_priced_qty = 0.0
-                last_placed_price = price_adj
-                dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_02', f"{price_adj}", f"{qty_adj}"))
-                next_reprice_ts = loop.time() + reprice_interval
-                await asyncio.sleep(quick_retry_delay)
-                continue
-
-            if current_order_id:
-                next_reprice_ts = loop.time() + reprice_interval
-            await asyncio.sleep(_loop_wait_seconds())
-
-        if current_order_id:
-            await _reconcile_current_order(finalize=True)
-
+        taker_qty = 0.0
         if (
-            not (cancel_event and cancel_event.is_set())
+            timed_out
+            and not remainder_order.finished
+            and not (cancel_event and cancel_event.is_set())
             and normalized_timeout_behavior == "TAKER"
             and remaining_qty > 0
         ):
-            dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_01', f"{remaining_qty:.6f}"))
-            taker_filled, taker_avg = await self.execute_order(
-                symbol=symbol,
-                side=side,
-                action=action,
-                amount=remaining_qty,
-                mode="MARKET",
-                timeout=timeout,
-                timeout_behavior=timeout_behavior,
-                step_size=step_size,
-                tick_size=tick_size,
-                task_id=task_id,
-                cancel_event=cancel_event,
-                chase_interval=chase_interval,
+            taker_market_info = {"step_size": step_size, **(order_market_info or {})}
+            taker_qty = adjust_coin_quantity(self, remaining_qty, taker_market_info)
+        taker_reference_price = 0.0
+        if (
+            taker_qty > 0
+            and self.exchange_id in _QUOTE_ONLY_SPOT_MARKET_BUY_EXCHANGES
+            and str(side).upper() == "BUY"
+        ):
+            async def read_best_ask(_side):
+                book = await self.fetch_order_book(symbol, limit=5)
+                asks = book.get("asks") or []
+                return asks[0][0] if asks else 0.0
+
+            taker_reference_price = await LocalChaseTiming(5.0, cancel_event).read_price(
+                read_best_ask, side, log=lambda message: dlog(task_id, message),
             )
+            if not isfinite(taker_reference_price) or taker_reference_price <= 0:
+                taker_qty = 0.0
+                if not (cancel_event and cancel_event.is_set()):
+                    dlog(task_id, log_message('exchanges_spots_base.chase_taker_best_ask_unavailable'))
+
+        if taker_qty > 0 and not (cancel_event and cancel_event.is_set()):
+            dlog(task_id, log_message('exchanges_spots_base.execute_limit_chase_order_01', f"{taker_qty:.6f}"))
+            try:
+                taker_filled, taker_avg = await self.execute_order(
+                    symbol=symbol,
+                    side=side,
+                    action=action,
+                    amount=taker_qty,
+                    mode="MARKET",
+                    timeout=timeout,
+                    timeout_behavior=timeout_behavior,
+                    step_size=step_size,
+                    tick_size=tick_size,
+                    task_id=task_id,
+                    cancel_event=cancel_event,
+                    chase_interval=chase_interval,
+                    reference_price=taker_reference_price,
+                )
+            except Exception as exc:
+                if not remainder_order.finish_if_rejected(exc, total_filled):
+                    raise
+                taker_filled, taker_avg = 0.0, 0.0
             taker_filled = to_float(taker_filled, 0.0)
             taker_avg = to_float(taker_avg, 0.0)
             if taker_filled > 0:
@@ -647,7 +728,7 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
                         "execution_identity": taker_identity,
                     }
                 )
-                total_filled += taker_filled
+                total_filled = float(filled_quantity + Decimal(str(taker_filled)))
                 fill_progress.update(total_filled, "taker", taker_filled, taker_avg)
                 if taker_avg > 0:
                     total_value += taker_filled * taker_avg
@@ -677,6 +758,7 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
         reference_price=0.0,
         reference_price_provider=None,
         fill_update=None,
+        order_market_info=None,
     ):
         mode_up = str(mode or "MARKET").strip().upper()
         if mode_up == "LIMIT_CHASE":
@@ -693,6 +775,8 @@ class BaseSpotSDKAdapter(BaseNativeSDKAdapter):
                 cancel_event=cancel_event,
                 chase_interval=chase_interval,
                 reference_price_provider=reference_price_provider,
+                cancel_limit_order=self._cancel_limit_chase_order,
+                order_market_info=order_market_info,
                 fill_update=fill_update,
             )
         if mode_up != "MARKET":

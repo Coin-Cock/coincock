@@ -51,9 +51,9 @@ def installed_version():
     return read_version(ROOT / tag) if tag else None
 
 
-def unpack(package, target):
+def unpack(stream, target):
     target.mkdir()
-    with tarfile.open(package, "r:gz") as archive:
+    with tarfile.open(fileobj=stream, mode="r:gz") as archive:
         members = archive.getmembers()
         if sum(member.size for member in members) > MAX_UNPACKED_SIZE:
             raise ValueError("RELEASE_ARCHIVE_TOO_LARGE")
@@ -71,13 +71,14 @@ def unpack(package, target):
 
 def publish(tag, directory):
     release = ROOT / tag
-    if not release.exists():
-        with TemporaryDirectory(dir=ROOT) as work:
-            staged = Path(work) / "content"
-            shutil.copytree(directory, staged)
-            staged.rename(release)
-    if read_version(release) != read_version(directory):
-        raise ValueError("FRONTEND_VERSION_MISMATCH")
+    if active_tag() == tag:
+        raise ValueError("FRONTEND_ALREADY_ACTIVE")
+    with TemporaryDirectory(dir=ROOT) as work:
+        staged = Path(work) / "content"
+        shutil.copytree(directory, staged)
+        if release.exists():
+            shutil.rmtree(release)
+        staged.rename(release)
     switch(tag)
 
 

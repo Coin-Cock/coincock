@@ -392,33 +392,6 @@ class PolymarketPredictionMarketProvider(PredictionMarketProviderBase):
                 return [str(item or "").strip() for item in parsed if str(item or "").strip()]
         return []
 
-    def _resolve_token_outcome_view(
-        self,
-        *,
-        token_id: str,
-        market_payload: Optional[dict],
-        selected_outcome: object,
-    ) -> Tuple[str, bool]:
-        normalized_outcome = self._normalize_outcome(selected_outcome)
-        token_id_text = str(token_id or "").strip()
-        token_ids = self._parse_json_string_array((market_payload or {}).get("clobTokenIds"))
-        outcomes = self._parse_json_string_array((market_payload or {}).get("outcomes"))
-
-        token_index = -1
-        for idx, candidate_token_id in enumerate(token_ids):
-            if str(candidate_token_id or "").strip() == token_id_text:
-                token_index = idx
-                break
-
-        if token_index >= 0:
-            inferred_outcome = self._normalize_outcome(outcomes[token_index] if token_index < len(outcomes) else "")
-            if inferred_outcome:
-                normalized_outcome = inferred_outcome
-            if len(token_ids) >= 2:
-                return normalized_outcome, token_index == 1
-
-        return normalized_outcome, normalized_outcome == "NO"
-
     def _extract_event_market_slugs_from_url(self, raw_identifier: str) -> Tuple[str, str]:
         parsed = urlparse(raw_identifier)
         host = str(parsed.netloc or "").strip().lower()
@@ -1234,99 +1207,29 @@ class PolymarketPredictionMarketProvider(PredictionMarketProviderBase):
                 "last_trade_price": None,
             }
 
-        market_payload = None
-        if market_slug:
-            try:
-                market_payload = self._fetch_market_by_slug(market_slug, account_id)
-            except Exception as exc:
-                pass
-
-        order_book = None
-        if market_payload is None:
-            order_book = self._normalize_order_book(public_client.get_order_book(token_id), token_id, account_id)
-
-        last_trade_payload = public_client.get_last_trade_price(token_id)
-        last_trade_raw = (
-            last_trade_payload.get("price")
-            if isinstance(last_trade_payload, dict)
-            else last_trade_payload
-        )
-        last_trade_price = None
-        if last_trade_raw not in (None, ""):
-            last_trade_price = _decimal_from_value(last_trade_raw, "last_trade_price")
-
-        selected_best_bid = None
-        selected_best_ask = None
-        selected_last_trade_price = None
-        source_name = ""
-
-        if market_payload is not None:
-            normalized_outcome, should_invert_market_prices = self._resolve_token_outcome_view(
-                token_id=token_id,
-                market_payload=market_payload,
-                selected_outcome=selected_outcome,
-            )
-            base_best_bid = _optional_decimal_from_value(market_payload.get("bestBid"), "bestBid")
-            base_best_ask = _optional_decimal_from_value(market_payload.get("bestAsk"), "bestAsk")
-            base_last_trade_price = _optional_decimal_from_value(
-                market_payload.get("lastTradePrice"),
-                "lastTradePrice",
-            )
-
-            if should_invert_market_prices:
-                selected_best_bid = Decimal("1") - base_best_ask if base_best_ask is not None else None
-                selected_best_ask = Decimal("1") - base_best_bid if base_best_bid is not None else None
-                selected_last_trade_price = (
-                    Decimal("1") - base_last_trade_price if base_last_trade_price is not None else None
-                )
-            else:
-                selected_best_bid = base_best_bid
-                selected_best_ask = base_best_ask
-                selected_last_trade_price = base_last_trade_price
-
-            source_name = "gamma_market"
+        prices = {"best_bid": None, "best_ask": None, "midpoint": None, "last_trade_price": None}
+        if normalized_price_type == "LAST":
+            trade = public_client.get_last_trade_price(token_id)
+            source_name = "last_trade_price"
+            # CLOB returns 0.5 with an empty side before the token has traded.
+            if isinstance(trade, dict) and str(trade.get("side") or "").strip().upper() in {"BUY", "SELL"}:
+                prices[source_name] = _optional_decimal_from_value(trade.get("price"), source_name)
         else:
-            normalized_outcome = self._normalize_outcome(selected_outcome)
-            if normalized_price_type == "LAST":
-                selected_last_trade_price = last_trade_price or order_book["last_trade_price"]
-                source_name = "last_trade_price"
-            elif normalized_price_type == "BEST_BID":
-                selected_best_bid = order_book["best_bid"]
-                source_name = "best_bid"
-            else:
-                selected_best_ask = order_book["best_ask"]
-                source_name = "best_ask"
+            order_book = self._normalize_order_book(public_client.get_order_book(token_id))
+            source_name = "best_bid" if normalized_price_type == "BEST_BID" else "best_ask"
+            for field in ("best_bid", "best_ask", "midpoint"):
+                prices[field] = order_book[field]
 
-        if market_payload is not None:
-            if normalized_price_type == "LAST":
-                reference_price = selected_last_trade_price
-            elif normalized_price_type == "BEST_BID":
-                reference_price = selected_best_bid
-            else:
-                reference_price = selected_best_ask
-        else:
-            reference_price = (
-                selected_last_trade_price
-                if normalized_price_type == "LAST"
-                else selected_best_bid
-                if normalized_price_type == "BEST_BID"
-                else selected_best_ask
-            )
-
+        reference_price = prices[source_name]
         if reference_price is None or reference_price <= DECIMAL_ZERO:
             raise ValueError(fi18n("ui.backend.text.pm_reference_price_unavailable", {"p0": normalized_price_type}))
         return {
             "token_id": token_id,
             "reference_price": float(reference_price),
             "price_type": normalized_price_type,
-            "selected_outcome": normalized_outcome,
+            "selected_outcome": self._normalize_outcome(selected_outcome),
             "selected_source": source_name,
-            "best_bid": _decimal_to_float(selected_best_bid if selected_best_bid is not None else order_book["best_bid"]),
-            "best_ask": _decimal_to_float(selected_best_ask if selected_best_ask is not None else order_book["best_ask"]),
-            "midpoint": _decimal_to_float(order_book["midpoint"]) if order_book is not None else None,
-            "last_trade_price": _decimal_to_float(
-                selected_last_trade_price if selected_last_trade_price is not None else (last_trade_price or order_book["last_trade_price"])
-            ),
+            **{field: _decimal_to_float(value) for field, value in prices.items()},
         }
 
     def build_runtime_snapshot(self, account_id: Optional[str] = None, *, scene: str = "") -> dict:
@@ -2637,7 +2540,16 @@ class PolymarketPredictionMarketProvider(PredictionMarketProviderBase):
             "operation": "unsubscribe",
         }
 
+    def build_market_ws_heartbeat(self):
+        return "PING"
+
+    def is_market_ws_heartbeat_reply(self, payload: object) -> bool:
+        return isinstance(payload, str) and payload.strip().upper() == "PONG"
+
     def parse_market_ws_message(self, payload: object, connection_key: Optional[str] = None) -> list[dict]:
+        if isinstance(payload, list):
+            return [update for message in payload if isinstance(message, dict)
+                    for update in self.parse_market_ws_message(message, connection_key)]
         if isinstance(payload, str):
             text = payload.strip().upper()
             if text in {"PING", "PONG"}:

@@ -1,6 +1,7 @@
 """鉴权失败的分级 IP 封禁及最前置的轻量拦截。"""
 
 from main_app.log_text import log_message
+from contextlib import contextmanager
 import logging
 import sqlite3
 import time
@@ -13,6 +14,8 @@ _store = None
 _BODY = b'{"detail":{"code":"TRADE_IP_BLOCKED"}}'
 PAIR_PATH = "/authorization/pair"
 SESSION_PATH = "/authorization/session"
+API_KEY_NAME = "x-trade-token"
+_API_KEY_HEADER = API_KEY_NAME.encode("ascii")
 
 
 class IPBanStore:
@@ -28,6 +31,9 @@ class IPBanStore:
         now = time.time() if now is None else now
         row = self.db.execute("SELECT until FROM ip_bans WHERE ip=?", (ip,)).fetchone()
         return bool(row and (row[0] == -1 or row[0] > now))
+
+    def unblock(self, ip):
+        self.db.execute("DELETE FROM ip_bans WHERE ip=?", (ip,))
 
     def record_failure(self, ip, now=None):
         now = time.time() if now is None else now
@@ -76,6 +82,15 @@ class _BlockedAccessFilter(logging.Filter):
         return not _silent_rejection.get()
 
 
+@contextmanager
+def suppress_blocked_access_log():
+    marker = _silent_rejection.set(True)
+    try:
+        yield
+    finally:
+        _silent_rejection.reset(marker)
+
+
 class AuthIPGate:
     def __init__(self, app):
         self.app = app
@@ -92,10 +107,19 @@ class AuthIPGate:
         if scope["type"] == "http" and scope.get("path") == SESSION_PATH and scope.get("method") in {"GET", "POST", "OPTIONS"}:
             return await self.app(scope, receive, send)
         client = scope.get("client")
-        if not client or not self.store.is_blocked(client[0]):
+        if not client:
             return await self.app(scope, receive, send)
-        marker = _silent_rejection.set(True)
-        try:
+        blocked = self.store.is_blocked(client[0])
+        scope["coincock.ip_blocked"] = blocked
+        if not blocked:
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        has_token = any(key == _API_KEY_HEADER and 0 < len(value) <= 1024
+                        for key, value in scope.get("headers", ()))
+        if (scope["type"] == "http" and has_token and scope.get("method") != "OPTIONS"
+                and path != "/ready" and path != "/webhooks" and not path.startswith("/webhooks/")):
+            return await self.app(scope, receive, send)
+        with suppress_blocked_access_log():
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
                 return
@@ -106,5 +130,3 @@ class AuthIPGate:
                             (b"connection", b"close")],
             })
             await send({"type": "http.response.body", "body": _BODY})
-        finally:
-            _silent_rejection.reset(marker)

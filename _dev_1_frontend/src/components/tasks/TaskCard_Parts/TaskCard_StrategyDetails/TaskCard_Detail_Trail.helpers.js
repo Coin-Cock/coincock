@@ -14,6 +14,7 @@ import {
   buildProgressMissingValueHtml,
   formatProgressPrice,
   getTaskQuantityUnit,
+  escapeProgressText,
   readPositiveProgressValue,
 } from './TaskCard_Detail_ProgressCommon.helpers'
 import {
@@ -148,7 +149,23 @@ const buildTrailActualTrackingLine = (task, stats = {}) => {
   })
 }
 
+const getTrailStatusWarning = (task) => {
+  const stats = task?.realtime_stats || {}
+  const issue = stats.trail_status_issue
+  if (!issue) return ''
+  const key = {
+    AUTH: 'progress_trail_query_auth',
+    CHILD: 'progress_trail_query_child',
+    UNRECOGNIZED: 'progress_trail_query_unknown',
+    CANCEL_UNCONFIRMED: 'progress_trail_cancel_unconfirmed',
+  }[issue] || 'progress_trail_query_retry'
+  const ids = [stats.order_id, stats.trail_child_order_id].filter(Boolean).map(escapeProgressText)
+  return tGlobal('ui.task_card.text.' + key, { orders: ids.join(' / ') || '--' })
+}
+
 const getTrailExchangeProgressText = (task) => {
+  const warning = getTrailStatusWarning(task)
+  if (warning) return warning
   const status = String(task?.status || '').trim().toUpperCase()
   const phase = String(task?.realtime_stats?.progress_phase || '')
     .trim()
@@ -399,6 +416,8 @@ export const getTrailActivationText = (t) => {
 }
 
 export const getTrailWaitingText = (t) => {
+  const warning = getTrailStatusWarning(t)
+  if (warning) return warning
   if (t?.status === 'EX_WAITING') return tGlobal('ui.formatters.text.ex_waiting')
   const executionVenue = String(t?.params?.executionVenue || '').toUpperCase()
   if (executionVenue === 'EXCHANGE') {
@@ -439,6 +458,8 @@ export const getTrailWaitingText = (t) => {
 export const getTrailStaticText = (t) => {
   if (!t) return '--'
 
+  const warning = getTrailStatusWarning(t)
+  if (warning) return warning
   const terminalText = buildTrailTerminalText(t)
   if (terminalText) return terminalText
   if (isTrailExchangeNative(t)) return getTrailExchangeProgressText(t)

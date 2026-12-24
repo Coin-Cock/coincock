@@ -84,6 +84,7 @@ export const LARGE_TOAST_PREFERENCES = Object.freeze([
   'fund_failure',
   'earn_position_refresh',
   'earn_display_name',
+  'alert_webhook_link_warning',
   'alert_audio_blocked',
   'alert_audio_failed',
   'alert_notification_blocked',

@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
+import { getMonitorCredentialErrorMessage } from '@/components/account/socialAccounts/monitorCredentialErrors'
 import FrontendPollingSettingsPanel from '@/components/user/settings/FrontendPollingSettingsPanel.vue'
 import NoticePopupSettingsPanel from '@/components/user/settings/NoticePopupSettingsPanel.vue'
 import GeneralColorStyleSettingsSection from '@/components/user/settings/GeneralColorStyleSettingsSection.vue'
@@ -195,6 +196,8 @@ const handleTelegramMonitorEnabledChange = async (event) => {
       await ensureTelegramMonitorLogSettingsLoaded()
     }
   } catch (error) {
+    const message = getMonitorCredentialErrorMessage(error)
+    if (message) window.alert(message)
     console.error('[GeneralSettings]', tGlobal('ui.frontend_log.monitor_service_update_failed', { platform: 'Telegram' }), error)
   }
 }

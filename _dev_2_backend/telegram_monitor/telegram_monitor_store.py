@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 from main_modules.monitor_task_group_titles import next_task_group_title, task_group_title_identity
+from main_app.atomic_json import write_json_atomically
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from main_app.monitor_credentials import MonitorCredentialError
 
 
 from copy import deepcopy
@@ -13,10 +15,7 @@ from main_modules.module_id_pool import IdPool
 import threading
 from typing import Any, Dict, List, Optional
 
-from telegram_monitor.telegram_monitor_crypto import (
-    decrypt_telegram_monitor_secret,
-    encrypt_telegram_monitor_secret,
-)
+from telegram_monitor.telegram_monitor_crypto import telegram_monitor_credentials
 from telegram_monitor.telegram_monitor_id import (
     generate_telegram_account_id,
     is_telegram_monitor_task_id,
@@ -316,19 +315,19 @@ class TelegramMonitorStore:
         }
 
     def _load_telegram_payload(self) -> Dict[str, Any]:
-        if not TELEGRAM_MONITOR_DATA_PATH.exists():
+        try:
+            raw_payload = json.loads(TELEGRAM_MONITOR_DATA_PATH.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if getattr(self, "telegram_payload", {}).get("telegram_accounts"):
+                raise MonitorCredentialError("monitor_credentials_storage_changed") from None
             return _telegram_monitor_empty_payload()
-        raw_payload = json.loads(TELEGRAM_MONITOR_DATA_PATH.read_text(encoding="utf-8"))
         if not isinstance(raw_payload, dict) or raw_payload.get("version") != TELEGRAM_MONITOR_DATA_VERSION:
             raise RuntimeError("telegram_monitor_data_version_invalid")
         return raw_payload
 
     def _write_telegram_payload_locked(self) -> None:
         ensure_telegram_monitor_dirs()
-        TELEGRAM_MONITOR_DATA_PATH.write_text(
-            json.dumps(self.telegram_payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        write_json_atomically(TELEGRAM_MONITOR_DATA_PATH, self.telegram_payload)
 
     def reload_telegram_payload(self) -> Dict[str, Any]:
         with self.telegram_store_lock:
@@ -336,6 +335,9 @@ class TelegramMonitorStore:
             self.id_pools["task"].seed(self.telegram_payload["telegram_monitor_tasks"], refill=False)
             self.id_pools["group"].seed((group["telegram_task_group_id"] for group in self.telegram_payload["telegram_monitor_task_groups"]), refill=False)
             return deepcopy(self.telegram_payload)
+
+    def load_telegram_runtime_accounts(self) -> list[tuple[dict, str]]:
+        return telegram_monitor_credentials.read_accounts(self.reload_telegram_payload())
 
     def list_telegram_accounts(self) -> List[Dict[str, Any]]:
         with self.telegram_store_lock:
@@ -361,28 +363,28 @@ class TelegramMonitorStore:
             return self._telegram_account_public_snapshot(account) if isinstance(account, dict) else None
 
     def get_telegram_account_api_hash(self, telegram_account: Dict[str, Any]) -> str:
-        return decrypt_telegram_monitor_secret(telegram_account.get("encrypted_api_hash"))
+        return telegram_monitor_credentials.decrypt(telegram_account.get("encrypted_api_hash"))
 
     def _telegram_account_public_snapshot(self, telegram_account: Dict[str, Any]) -> Dict[str, Any]:
         account = deepcopy(telegram_account)
-        api_hash = decrypt_telegram_monitor_secret(account.get("encrypted_api_hash"))
+        api_hash = telegram_monitor_credentials.decrypt(account.get("encrypted_api_hash"))
         account.pop("encrypted_api_hash", None)
         account["api_hash_masked"] = _telegram_monitor_mask_secret(api_hash)
         return account
 
-    def _replace_telegram_account_id_locked(self, previous_account_id: str, next_account_id: str) -> None:
+    def _replace_telegram_account_id_locked(self, state: dict, previous_account_id: str, next_account_id: str) -> None:
         if previous_account_id == next_account_id:
             return
-        for row in self.telegram_payload["telegram_account_layout_rows"]:
+        for row in state["telegram_account_layout_rows"]:
             row["items"] = [
                 next_account_id if normalize_telegram_monitor_id(item) == previous_account_id else item
                 for item in row.get("items") or []
             ]
-        for bucket in self.telegram_payload["telegram_monitor_cards"].values():
+        for bucket in state["telegram_monitor_cards"].values():
             for card in bucket.values():
                 if normalize_telegram_monitor_id(card.get("telegram_account_id")) == previous_account_id:
                     card["telegram_account_id"] = next_account_id
-        for task in self.telegram_payload["telegram_monitor_tasks"].values():
+        for task in state["telegram_monitor_tasks"].values():
             if normalize_telegram_monitor_id(task.get("telegram_account_id")) == previous_account_id:
                 task["telegram_account_id"] = next_account_id
 
@@ -393,7 +395,9 @@ class TelegramMonitorStore:
             telegram_account = {
                 "telegram_account_id": telegram_account_id,
                 "api_id": int(payload.get("api_id") or 0),
-                "encrypted_api_hash": encrypt_telegram_monitor_secret(payload.get("api_hash") or ""),
+                "encrypted_api_hash": telegram_monitor_credentials.encrypt(
+                    payload.get("api_hash"), self.telegram_payload, self._load_telegram_payload,
+                ),
                 "phone": str(payload.get("phone") or "").strip(),
                 "label": str(payload.get("label") or "").strip(),
                 "enabled": bool(payload.get("enabled", True)),
@@ -405,17 +409,19 @@ class TelegramMonitorStore:
                 "created_at": now,
                 "updated_at": now,
             }
-            self.telegram_payload["telegram_accounts"][telegram_account_id] = telegram_account
-            self._write_telegram_payload_locked()
-            return self._telegram_account_public_snapshot(telegram_account)
+            snapshot = self._telegram_account_public_snapshot(telegram_account)
+            telegram_monitor_credentials.save_account(TELEGRAM_MONITOR_DATA_PATH, self.telegram_payload, telegram_account_id, telegram_account)
+            return snapshot
 
     def delete_telegram_account(self, telegram_account_id: str) -> Dict[str, Any]:
         normalized_id = normalize_telegram_monitor_id(telegram_account_id)
         with self.telegram_store_lock:
-            removed = self.telegram_payload["telegram_accounts"].pop(normalized_id, None)
+            accounts = dict(self.telegram_payload["telegram_accounts"])
+            removed = accounts.pop(normalized_id, None)
             if not isinstance(removed, dict):
                 raise KeyError("telegram_account_not_found")
-            self.telegram_payload["telegram_account_layout_rows"] = [
+            snapshot = self._telegram_account_public_snapshot(removed)
+            rows = [
                 {
                     **row,
                     "items": [
@@ -426,8 +432,10 @@ class TelegramMonitorStore:
                 for row in self.telegram_payload["telegram_account_layout_rows"]
                 if isinstance(row, dict)
             ]
-            self._write_telegram_payload_locked()
-            return self._telegram_account_public_snapshot(removed)
+            telegram_monitor_credentials.save_state(TELEGRAM_MONITOR_DATA_PATH, self.telegram_payload, {
+                "telegram_accounts": accounts, "telegram_account_layout_rows": rows,
+            })
+            return snapshot
 
     def save_telegram_account_layout_rows(self, rows: Any) -> List[Dict[str, Any]]:
         with self.telegram_store_lock:
@@ -655,10 +663,13 @@ class TelegramMonitorStore:
             telegram_account = self.telegram_payload["telegram_accounts"].get(normalized_id)
             if not isinstance(telegram_account, dict):
                 raise KeyError("telegram_account_not_found")
+            telegram_account = dict(telegram_account)
             if payload.get("api_id") is not None:
                 telegram_account["api_id"] = int(payload.get("api_id") or 0)
             if payload.get("api_hash") is not None:
-                telegram_account["encrypted_api_hash"] = encrypt_telegram_monitor_secret(payload.get("api_hash") or "")
+                telegram_account["encrypted_api_hash"] = telegram_monitor_credentials.encrypt(
+                    payload["api_hash"], self.telegram_payload, self._load_telegram_payload,
+                )
                 telegram_account["authorized"] = False
             for key in ("phone", "label"):
                 if payload.get(key) is not None:
@@ -668,8 +679,9 @@ class TelegramMonitorStore:
             if payload.get("proxy") is not None:
                 telegram_account["proxy"] = self._normalize_telegram_proxy(payload.get("proxy"))
             telegram_account["updated_at"] = telegram_monitor_utc_now_iso()
-            self._write_telegram_payload_locked()
-            return self._telegram_account_public_snapshot(telegram_account)
+            snapshot = self._telegram_account_public_snapshot(telegram_account)
+            telegram_monitor_credentials.save_account(TELEGRAM_MONITOR_DATA_PATH, self.telegram_payload, normalized_id, telegram_account)
+            return snapshot
 
     def mark_telegram_account_authorized(
         self,
@@ -684,24 +696,27 @@ class TelegramMonitorStore:
         if not authorized_account_id:
             raise ValueError("telegram_user_id_required")
         with self.telegram_store_lock:
-            telegram_account = self.telegram_payload["telegram_accounts"].get(normalized_id)
+            next_state = deepcopy(self.telegram_payload)
+            accounts = next_state["telegram_accounts"]
+            telegram_account = accounts.get(normalized_id)
             if not isinstance(telegram_account, dict):
                 raise KeyError("telegram_account_not_found")
             if authorized_account_id != normalized_id:
-                existing_account = self.telegram_payload["telegram_accounts"].get(authorized_account_id)
+                existing_account = accounts.get(authorized_account_id)
                 if isinstance(existing_account, dict):
                     raise ValueError("telegram_account_user_id_already_exists")
-                self.telegram_payload["telegram_accounts"].pop(normalized_id, None)
+                accounts.pop(normalized_id)
                 telegram_account["telegram_account_id"] = authorized_account_id
-                self.telegram_payload["telegram_accounts"][authorized_account_id] = telegram_account
-                self._replace_telegram_account_id_locked(normalized_id, authorized_account_id)
+                accounts[authorized_account_id] = telegram_account
+                self._replace_telegram_account_id_locked(next_state, normalized_id, authorized_account_id)
             telegram_account["authorized"] = True
             telegram_account["authorized_user_id"] = telegram_user_id
             telegram_account["authorized_username"] = str(telegram_username or "").strip()
             telegram_account["authorized_display_name"] = str(telegram_display_name or "").strip()
             telegram_account["updated_at"] = telegram_monitor_utc_now_iso()
-            self._write_telegram_payload_locked()
-            return self._telegram_account_public_snapshot(telegram_account)
+            snapshot = self._telegram_account_public_snapshot(telegram_account)
+            telegram_monitor_credentials.save_state(TELEGRAM_MONITOR_DATA_PATH, self.telegram_payload, next_state)
+            return snapshot
 
     def mark_telegram_account_logged_out(self, telegram_account_id: str) -> Dict[str, Any]:
         normalized_id = normalize_telegram_monitor_id(telegram_account_id)
@@ -709,13 +724,17 @@ class TelegramMonitorStore:
             telegram_account = self.telegram_payload["telegram_accounts"].get(normalized_id)
             if not isinstance(telegram_account, dict):
                 raise KeyError("telegram_account_not_found")
+            telegram_account = dict(telegram_account)
             telegram_account["authorized"] = False
             telegram_account["authorized_user_id"] = None
             telegram_account["authorized_username"] = ""
             telegram_account["authorized_display_name"] = ""
             telegram_account["updated_at"] = telegram_monitor_utc_now_iso()
-            self._write_telegram_payload_locked()
-            return self._telegram_account_public_snapshot(telegram_account)
+            snapshot = self._telegram_account_public_snapshot(telegram_account)
+            telegram_monitor_credentials.save_account(
+                TELEGRAM_MONITOR_DATA_PATH, self.telegram_payload, normalized_id, telegram_account,
+            )
+            return snapshot
 
     def _normalize_telegram_proxy(self, proxy_payload: Any) -> Dict[str, Any]:
         if not isinstance(proxy_payload, dict):
@@ -956,10 +975,10 @@ class TelegramMonitorStore:
 
     def set_telegram_runtime_enabled(self, enabled: bool) -> Dict[str, Any]:
         with self.telegram_store_lock:
-            service_state = self.telegram_payload["telegram_monitor_service_state"]
+            service_state = dict(self.telegram_payload["telegram_monitor_service_state"])
             service_state["runtime_enabled"] = bool(enabled)
             service_state["updated_at"] = telegram_monitor_utc_now_iso()
-            self._write_telegram_payload_locked()
+            telegram_monitor_credentials.save_state(TELEGRAM_MONITOR_DATA_PATH, self.telegram_payload, {"telegram_monitor_service_state": service_state})
             return deepcopy(service_state)
 
     def get_telegram_service_state(self) -> Dict[str, Any]:

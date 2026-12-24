@@ -326,13 +326,16 @@ async def _wait_for_trigger(
             scene="PM_WICK_TRIGGER",
             context_label="PM_WICK",
             price_type=activation_price_type,
-            fallback=stats.get("current_price") or 0.0,
         )
         stats["current"] = price
         stats["current_price"] = price
         stats["activation_price_type"] = activation_price_type
         stats["trigger_price_type"] = activation_price_type
         task["fs"] = await prediction_market_feed.resolve_task_actual_source(task_id)
+        if price <= 0:
+            task["progress"] = fi18n("ui.backend.text.waiting_market_data")
+        elif task.get("progress") == fi18n("ui.backend.text.waiting_market_data"):
+            task["progress"] = ""
         pm_touch(task)
         if price > 0 and (price >= trigger_price if trigger_condition == ">=" else price <= trigger_price):
             dlog(

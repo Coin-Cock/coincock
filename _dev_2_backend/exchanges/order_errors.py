@@ -1,4 +1,6 @@
 """Central order-error recognition with shared markers and context-specific rules."""
+import re
+
 from main_app.frontend_i18n import frontend_i18n as fi18n, frontend_i18n_keys, frontend_i18n_error_text
 
 
@@ -71,6 +73,40 @@ def immediate_order_rejection_message(error, time_in_force):
             return fi18n("ui.backend.text.ioc_not_filled_auto_cancelled")
         return fi18n("ui.backend.text.tif_order_not_immediate_cancelled")
     return ""
+
+
+_ORDER_MINIMUM_CODES = {
+    "-4004", "-4164", "110094", "170136", "51020", "51120",
+    "ORDER_SIZE_TOO_SMALL", "AMOUNT_TOO_LITTLE", "ORDER_AMOUNT_TOO_SMALL",
+}
+_ORDER_MINIMUM_KEYS = {
+    "ui.backend.text.order_qty_below_exchange_min",
+    "ui.backend.text.quantity_below_min_precision",
+    "ui.backend.text.pm_single_notional_below_min",
+    "ui.backend.text.min_order_base_below_min_notional",
+    "ui.backend.text.min_order_quote_below_min_notional",
+    "ui.backend.text.min_order_base_below_min_size",
+    "ui.backend.text.min_order_quote_below_min_size",
+}
+_ORDER_MINIMUM_TEXT = re.compile(
+    r"\b(?:order|trade) (?:size|quantity|value|amount|notional)(?: value)?"
+    r" (?:is |must be |should be )?(?:too small|below (?:the )?(?:lower limit|minimum)|lower than (?:the )?minimum)"
+    r"|\b(?:order must have minimum value|filter failure: min_notional)\b"
+    r"|\bsize(?: \([0-9.]+\))? lower than the minimum\b"
+    r"|\bnotional (?:must be no smaller than|cannot be less than) (?:the )?(?:minimum|\d)"
+    r"|\border (?:amount|quantity) (?:is |can't be |cannot be )?less than (?:the )?(?:minimum|\d)",
+)
+
+
+def is_order_minimum_rejection(error):
+    field_value = error.get if isinstance(error, dict) else lambda field: getattr(error, field, None)
+    if any(str(field_value(field)) in _ORDER_MINIMUM_CODES for field in ("code", "label", "error_code", "retCode", "sCode")):
+        return True
+    if frontend_i18n_keys(error) & _ORDER_MINIMUM_KEYS:
+        return True
+    text = frontend_i18n_error_text(error)
+    codes = re.findall(r"\b(?:code|retCode|sCode|label)[\"']?\s*[:=]\s*[\"']?(-?\d+|[A-Z][A-Z_]+)", text)
+    return bool(_ORDER_MINIMUM_CODES.intersection(codes) or _ORDER_MINIMUM_TEXT.search(text.lower()))
 
 
 def is_insufficient_funds_error(error, normalized_text="", *, context, normalize=None) -> bool:

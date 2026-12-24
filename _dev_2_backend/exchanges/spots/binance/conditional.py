@@ -4,7 +4,7 @@ from decimal import Decimal, ROUND_FLOOR
 
 from exchanges.core import extract_execution_identity
 from exchanges.native_clients.base import clean_decimal_str
-from exchanges.utils import adjust_price, adjust_quantity
+from exchanges.utils import adjust_quantity, align_price_to_tick
 
 
 def _binance_spot_conditional_to_float(value, default=0.0):
@@ -29,18 +29,16 @@ class SpotBinanceConditionalMixin:
             await self.init_client()
 
         market_info = await self.get_market_info(symbol)
-        tick_dec = Decimal(str(market_info["tick_size"])).normalize()
         step_dec = Decimal(str(market_info["step_size"])).normalize()
 
         qty_num = float(adjust_quantity(qty, market_info["step_size"]))
-        price_num = float(adjust_price(stop_price, market_info["tick_size"]))
+        price_dec = align_price_to_tick(stop_price, market_info["tick_size"])
         if qty_num <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_conditional_order_002'))
-        if price_num <= 0:
+        if not price_dec.is_finite() or price_dec <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_stop_order_003'))
 
         qty_dec = Decimal(str(qty_num)).quantize(step_dec, rounding=ROUND_FLOOR)
-        price_dec = Decimal(str(price_num)).quantize(tick_dec, rounding=ROUND_FLOOR)
         params = {
             "symbol": symbol,
             "side": str(side or "").strip().upper(),
@@ -70,17 +68,15 @@ class SpotBinanceConditionalMixin:
             await self.init_client()
 
         market_info = await self.get_market_info(symbol)
-        tick_dec = Decimal(str(market_info["tick_size"])).normalize()
         step_dec = Decimal(str(market_info["step_size"])).normalize()
         qty_num = float(adjust_quantity(qty, market_info["step_size"]))
-        trigger_price_num = float(adjust_price(trigger_price, market_info["tick_size"]))
+        trigger_dec = align_price_to_tick(trigger_price, market_info["tick_size"])
         if qty_num <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_conditional_order_002'))
-        if trigger_price_num <= 0:
+        if not trigger_dec.is_finite() or trigger_dec <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_stop_order_003'))
 
         qty_dec = Decimal(str(qty_num)).quantize(step_dec, rounding=ROUND_FLOOR)
-        trigger_dec = Decimal(str(trigger_price_num)).quantize(tick_dec, rounding=ROUND_FLOOR)
         conditional_type = self._resolve_spot_conditional_order_type(side, trigger_condition, order_type)
         params = {
             "symbol": symbol,
@@ -92,10 +88,9 @@ class SpotBinanceConditionalMixin:
         }
 
         if conditional_type.endswith("_LIMIT"):
-            order_price_num = float(adjust_price(order_price, market_info["tick_size"]))
-            if order_price_num <= 0:
+            price_dec = align_price_to_tick(order_price or 0, market_info["tick_size"])
+            if not price_dec.is_finite() or price_dec <= 0:
                 raise Exception(fi18n('ui.backend.text.conditional_place_conditional_order_003'))
-            price_dec = Decimal(str(order_price_num)).quantize(tick_dec, rounding=ROUND_FLOOR)
             tif = str(time_in_force or "GTC").strip().upper()
             if tif not in {"GTC", "IOC", "FOK"}:
                 tif = "GTC"

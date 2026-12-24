@@ -4,6 +4,7 @@ from exchanges.order_errors import is_insufficient_funds_error
 import asyncio
 from strategies.market_rules import get_task_market_info, prepare_exchange_market_rules as prepare_market_rules
 from exchanges.fill_confirmation import FillEvidenceError
+from exchanges.chase_timing import LocalChaseTiming
 from exchanges.core.fill_progress import add_priced_execution, add_priced_fill, complete_fill_average
 import traceback
 import math
@@ -13,6 +14,7 @@ from decimal import Decimal, getcontext
 import order_driver
 from exchanges.order_recovery import wait_for_confirmations
 from market_feed import feed
+from market_feed_refresh import REST_REFRESH_WINDOW_SECONDS
 from exchanges.core.symbol_input import build_exchange_symbol_input
 from exchanges.utils import get_exchange_adapter, dlog, format_log_time_utc
 from exchanges.quantity import adjust_coin_quantity_dec, get_driver_unit
@@ -147,6 +149,8 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
     stop_reason = None
     terminal_end_reason = ""
     force_fill_remaining_requested = False
+    current_price = 0.0
+    last_valid_price = 0.0
     insufficient_funds_stop_event = asyncio.Event()
     insufficient_funds_error_text = ""
     orders_launched = 0
@@ -354,7 +358,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
     last_remainder_check_at = 0.0
 
     async def twap_check_unexecutable_remainder(*, force: bool = False) -> bool:
-        nonlocal terminal_end_reason, last_remainder_check_at
+        nonlocal terminal_end_reason, last_remainder_check_at, last_valid_price
         if terminal_end_reason or force_fill_remaining_requested or cancel_event.is_set() or fill_errors:
             return terminal_end_reason == "BELOW_MIN_ORDER"
         if REAL_EXECUTION_LEDGER['filled_qty'] <= 0:
@@ -364,8 +368,9 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             return False
         last_remainder_check_at = now_seconds
         price = await feed.get_price(exchange_id, full_symbol_input, task_id=task_id)
-        if price <= 0:
+        if not math.isfinite(price) or price <= 0:
             return False
+        last_valid_price = price
         result = build_twap_terminal_result(
             strategy_label="TWAP", order_mode=order_mode,
             target_amount=total_amount_param,
@@ -384,14 +389,27 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         ))
         return True
 
-    async def twap_wait_with_interrupt(timeout_seconds: float, reason_label: str) -> str:
-        return await wait_for_exchange_slice(
+    async def twap_wait_with_interrupt(timeout_seconds: float, reason_label: str, *, deadline=None) -> str:
+        wait = wait_for_exchange_slice(
             timeout_seconds, reason_label,
             cancel_event=cancel_event,
             insufficient_funds_stop_event=insufficient_funds_stop_event,
             check_unexecutable_remainder=twap_check_unexecutable_remainder,
             handle_force_fill_remaining=twap_handle_force_fill_remaining,
         )
+        if deadline is None:
+            return await wait
+        try:
+            return await asyncio.wait_for(wait, max(0.0, (deadline - datetime.now(timezone.utc)).total_seconds()))
+        except TimeoutError:
+            return "timeout"
+
+    async def twap_read_price(timing):
+        async def read(_side):
+            return await feed.get_price(exchange_id, full_symbol_input, task_id=task_id)
+
+        price = await timing.read_price(read, side, log=lambda message: twap_log(task_id, message))
+        return price if math.isfinite(price) and price > 0 else 0.0
 
     def twap_estimate_dynamic_total(launched_amount: Decimal, current_count: int) -> int:
         if current_count <= 0:
@@ -607,6 +625,16 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             ),
         )
         fill_target_rule = resolve_fill_target_rule(exchange_id, market_type, action)
+        needs_notional_price = not is_close_order and fill_target_rule.get("need_min_notional") and min_notional > 0
+
+        def twap_hard_floor_qty(price):
+            floor_qty = Decimal(str(step_size))
+            if not is_close_order and fill_target_rule.get("need_min_size") and min_size > 0:
+                floor_qty = max(floor_qty, Decimal(str(min_size)))
+            if needs_notional_price and price > 0:
+                notional_qty = Decimal(str(min_notional)) * MIN_NOTIONAL_SAFETY_RATIO / Decimal(str(price))
+                floor_qty = max(floor_qty, twap_normalize_coin_qty(notional_qty, round_mode="ceil"))
+            return floor_qty
 
         if is_close_order:
             long_amt, short_amt = await adapter.fetch_position(full_symbol, position_side=side)
@@ -644,9 +672,11 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 now = datetime.now(timezone.utc)
                 time_ok = now >= target_wait
                 
-                price_ok = True; current_price = 0.0
+                price_ok = True
                 if trigger_price > 0 and trigger_condition:
-                    current_price = await feed.get_price(exchange_id, full_symbol_input, task_id=task_id)
+                    current_price = await twap_read_price(LocalChaseTiming(REST_REFRESH_WINDOW_SECONDS, cancel_event))
+                    if current_price > 0:
+                        last_valid_price = current_price
                     if current_price <= 0: price_ok = False
                     else:
                         if trigger_condition == '>=': price_ok = current_price >= trigger_price
@@ -695,10 +725,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         
         twap_log(task_id, log_message('strategies_twap.run_15', f"{target_total_amount}", f"{order_mode}"))
 
-        while True:
-            await wait_for_confirmations(cancel_event)
-            if await twap_check_unexecutable_remainder(force=True):
-                break
+        while datetime.now(timezone.utc) < end_time:
             if terminal_end_reason:
                 break
             if force_fill_remaining_requested:
@@ -711,26 +738,29 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             if twap_handle_force_fill_remaining(fi18n('ui.backend.text.twap_run_009')):
                 break
             
+            time_left = (end_time - datetime.now(timezone.utc)).total_seconds()
+            if time_left <= 0:
+                break
+            try:
+                async with asyncio.timeout(time_left):
+                    await wait_for_confirmations(cancel_event)
+                    if await twap_check_unexecutable_remainder(force=True):
+                        break
+            except TimeoutError:
+                break
+            time_left = (end_time - datetime.now(timezone.utc)).total_seconds()
+            if time_left <= 0 or cancel_event.is_set():
+                break
+            current_price = await twap_read_price(LocalChaseTiming(time_left, cancel_event))
             now = datetime.now(timezone.utc)
             time_left = (end_time - now).total_seconds()
-            
-            current_price = await feed.get_price(exchange_id, full_symbol_input, task_id=task_id)
-            if current_price <= 0: await asyncio.sleep(0.5); continue
-
-            # Calculate minimum order quantity in base units.
-            step_floor_qty = Decimal(str(step_size))
-            if is_close_order:
-                # Closing orders obey quantity steps, without minimum-notional enforcement.
-                hard_floor_qty = step_floor_qty
-            else:
-                hard_floor_qty = step_floor_qty
-                if fill_target_rule.get("need_min_size") and min_size > 0:
-                    hard_floor_qty = max(hard_floor_qty, Decimal(str(min_size)))
-                if fill_target_rule.get("need_min_notional") and min_notional > 0:
-                    buffered_min_notional_dec = Decimal(str(min_notional)) * MIN_NOTIONAL_SAFETY_RATIO
-                    raw_notional_qty = buffered_min_notional_dec / Decimal(str(current_price))
-                    ceil_notional_qty = twap_normalize_coin_qty(raw_notional_qty, round_mode="ceil")
-                    hard_floor_qty = max(hard_floor_qty, ceil_notional_qty)
+            if time_left <= 0 or cancel_event.is_set():
+                break
+            if current_price <= 0:
+                await twap_wait_with_interrupt(min(0.5, time_left), fi18n('ui.backend.text.twap_run_028'), deadline=end_time)
+                continue
+            last_valid_price = current_price
+            hard_floor_qty = twap_hard_floor_qty(current_price)
 
             # Calculate the remaining quantity from the theoretical ledger.
             qty_remaining = Decimal("0")
@@ -776,13 +806,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             
             next_manual_wake_offset = None
             manual_randomization_log_line = ""
-            if time_left <= 0:
-                if skip_tail_cleanup:
-                    twap_log(task_id, log_message('strategies_twap.run_13'))
-                    break
-                twap_log(task_id, log_message('strategies_twap.run_12'))
-                break
-
             if is_smart_split:
                 dynamic_buffer = SMART_SPLIT_DYNAMIC_BUFFER + (Decimal("0.05") * consecutive_failures)
                 slice_qty = hard_floor_qty * dynamic_buffer
@@ -895,12 +918,13 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 wait_result = await twap_wait_with_interrupt(
                     min(sleep_interval, 1.0),
                     fi18n('ui.backend.text.twap_run_018'),
+                    deadline=end_time,
                 )
                 if wait_result in {'cancel', 'force_fill_remaining', 'insufficient_funds'}:
                     break
                 continue
 
-            if twap_handle_force_fill_remaining(fi18n('ui.backend.text.twap_run_019')):
+            if datetime.now(timezone.utc) >= end_time or twap_handle_force_fill_remaining(fi18n('ui.backend.text.twap_run_019')):
                 break
             
             if is_close_order:
@@ -1003,7 +1027,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 real_sleep = 0.0
             
             if real_sleep > 0:
-                wait_result = await twap_wait_with_interrupt(real_sleep, fi18n('ui.backend.text.twap_run_028'))
+                wait_result = await twap_wait_with_interrupt(real_sleep, fi18n('ui.backend.text.twap_run_028'), deadline=end_time)
                 if wait_result in {'cancel', 'force_fill_remaining', 'insufficient_funds'}:
                     break
 
@@ -1014,7 +1038,12 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                  tasks_db[task_id]['progress'] = ""
                  tasks_db[task_id].setdefault('realtime_stats', {})['progress_phase'] = 'WAITING_TAIL_WINDOW'
                  twap_log(task_id, log_message('strategies_twap.run_08', f"{wait_seconds:.2f}"))
-                 await twap_wait_with_interrupt(wait_seconds, fi18n('ui.backend.text.twap_run_031'))
+                 await twap_wait_with_interrupt(wait_seconds, fi18n('ui.backend.text.twap_run_031'), deadline=end_time)
+
+        if not cancel_event.is_set() and not terminal_end_reason:
+            twap_handle_force_fill_remaining(fi18n('ui.backend.text.twap_run_031'))
+        if datetime.now(timezone.utc) >= end_time and not force_fill_remaining_requested:
+            twap_log(task_id, log_message('strategies_twap.run_13' if skip_tail_cleanup else 'strategies_twap.run_12'))
 
         if cancel_event.is_set() and not terminal_end_reason:
             terminal_end_reason = "MANUAL"
@@ -1055,19 +1084,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
             
             gap = target_val - real_filled
             
-            # Simple threshold check
-            min_gap_value_threshold = Decimal("0")
-            if (not is_close_order) and fill_target_rule.get("need_min_notional") and min_notional > 0:
-                if order_mode == 'BY_QUOTE':
-                    min_gap_value_threshold = Decimal(str(min_notional)) * Decimal("0.9")
-                else:
-                    min_gap_value_threshold = (Decimal(str(min_notional)) / Decimal(str(current_price))) * Decimal("0.9")
-            else:
-                if order_mode == 'BY_QUOTE':
-                    min_gap_value_threshold = hard_floor_qty * Decimal(str(current_price)) * Decimal("0.5")
-                else:
-                    min_gap_value_threshold = hard_floor_qty * Decimal("0.5")
-
             force_fill_overrides_ignore_remaining = (
                 force_fill_remaining_requested and skip_tail_cleanup
             )
@@ -1081,8 +1097,39 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
 
             if effective_skip_tail_cleanup:
                 twap_log(task_id, log_message('strategies_twap.run_06', f"{target_val:.6f}", f"{real_filled:.6f}", f"{gap:.6f}"))
-            else:
-                if gap > min_gap_value_threshold:
+            elif gap > 0 and not cancel_event.is_set():
+                needs_tail_price = (
+                    order_mode == 'BY_QUOTE' or needs_notional_price
+                    or (market_type == 'SPOT' and side == 'BUY' and exchange_id in {'gateio', 'bitget'})
+                )
+                tail_ref_price = last_valid_price
+                if needs_tail_price:
+                    tail_ref_price = 0.0
+                    tail_timing = LocalChaseTiming(REST_REFRESH_WINDOW_SECONDS, cancel_event)
+                    while not tail_timing.stopped:
+                        tail_ref_price = await twap_read_price(tail_timing)
+                        if tail_ref_price > 0:
+                            last_valid_price = tail_ref_price
+                            break
+                        await tail_timing.wait(0.5)
+
+                min_gap_value_threshold = Decimal("0")
+                if cancel_event.is_set():
+                    terminal_end_reason = terminal_end_reason or "MANUAL"
+                elif needs_tail_price and tail_ref_price <= 0:
+                    stop_reason = fi18n("ui.backend.text.twap_tail_price_unavailable")
+                    twap_log(task_id, log_message("strategies_twap.tail_price_unavailable"))
+                elif needs_notional_price:
+                    min_gap_value_threshold = Decimal(str(min_notional)) * Decimal("0.9")
+                    if order_mode != 'BY_QUOTE':
+                        min_gap_value_threshold /= Decimal(str(tail_ref_price))
+                else:
+                    min_gap_value_threshold = twap_hard_floor_qty(tail_ref_price) * Decimal("0.5")
+                    if order_mode == 'BY_QUOTE':
+                        min_gap_value_threshold *= Decimal(str(tail_ref_price))
+
+                can_submit_tail = not cancel_event.is_set() and (not needs_tail_price or tail_ref_price > 0)
+                if can_submit_tail and gap > min_gap_value_threshold:
                     twap_log(task_id, log_message(
                         'strategies_twap.run_05',
                         f"{target_val:.6f}",
@@ -1091,10 +1138,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                         f"{min_gap_value_threshold:.6f}",
                     ))
                     
-                    qty_dump = gap
-                    if order_mode == 'BY_QUOTE':
-                        curr_p = await feed.get_price(exchange_id, full_symbol_input, task_id=task_id)
-                        if curr_p > 0: qty_dump = gap / Decimal(str(curr_p))
+                    qty_dump = gap / Decimal(str(tail_ref_price)) if order_mode == 'BY_QUOTE' else gap
 
                     if is_close_order and qty_dump > local_position_ledger:
                         qty_dump = local_position_ledger
@@ -1106,7 +1150,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                         try:
                             tail_segment_no = len(PROGRESS_SEGMENT_LEDGER['entries']) + 1
                             tail_qty_coin_dec = qty_submit_final_dec
-                            tail_ref_price = curr_p if order_mode == 'BY_QUOTE' and curr_p > 0 else current_price
                             tail_estimated_value = tail_qty_coin_dec * Decimal(str(tail_ref_price))
                             twap_register_progress_segment(
                                 tail_segment_no,
@@ -1128,7 +1171,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                     side,
                                     float(gap),
                                 ),
-                                reference_price=curr_p if order_mode == 'BY_QUOTE' and curr_p > 0 else current_price,
+                                reference_price=tail_ref_price,
                                 feed_task_id=task_id,
                                 account_name=account,
                                 reference_symbol=full_symbol_input,
@@ -1170,7 +1213,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                                 if not continue_on_insufficient_funds:
                                     insufficient_funds_stop_event.set()
                             twap_log(task_id, log_message('strategies_twap.run_03', f"{e}"))
-                else:
+                elif can_submit_tail:
                     twap_log(task_id, log_message('strategies_twap.run_02', f"{gap:.6f}", f"{min_gap_value_threshold:.6f}"))
 
             if insufficient_funds_stop_event.is_set():
@@ -1189,16 +1232,15 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 task['realtime_stats']['real_filled'] = None
             return
 
-        latest_price_for_terminal = await feed.get_price(exchange_id, full_symbol_input, task_id=task_id)
-        if latest_price_for_terminal <= 0:
-            latest_price_for_terminal = current_price if 'current_price' in locals() else 0.0
+        if cancel_event.is_set() and not terminal_end_reason:
+            terminal_end_reason = "MANUAL"
         terminal_result = build_twap_terminal_result(
             strategy_label="TWAP",
             order_mode=order_mode,
             target_amount=target_total_amount,
             filled_qty=REAL_EXECUTION_LEDGER['filled_qty'],
             filled_value=REAL_EXECUTION_LEDGER['filled_value'],
-            latest_price=latest_price_for_terminal,
+            latest_price=last_valid_price,
             cancelled_end_reason=is_cancelled_end_reason(terminal_end_reason),
             adapter=adapter,
             exchange_id=exchange_id,

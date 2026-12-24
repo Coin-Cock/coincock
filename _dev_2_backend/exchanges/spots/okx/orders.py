@@ -37,6 +37,10 @@ class SpotOKXOrdersMixin:
             "execution_identity": execution_identity,
         }
 
+    async def _cancel_limit_chase_order(self, symbol, order_id):
+        client = await self._ensure_client()
+        return await client.cancel_order(str(order_id), symbol)
+
     async def cancel_order(self, symbol, order_id):
         if not self.client:
             await self.init_client()

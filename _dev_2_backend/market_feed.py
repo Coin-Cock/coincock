@@ -16,6 +16,8 @@ from typing import Any, Dict, Optional
 import websockets
 
 import exchanges.utils as exchange_utils
+from exchanges.core.account import load_account_details
+from exchanges.core.constants import LOCAL_DEMO_FLAG
 from exchanges.utils import dlog, get_exchange_adapter
 from main_modules import module_subscription_data
 from main_modules.module_market_data_id import market_data_ids
@@ -292,6 +294,7 @@ class MarketFeed(SubscriptionRefreshMixin):
         # key = f"{exchange}|{market_type}|{price_type}|{symbol}"
         self.streams: Dict[str, Dict[str, Any]] = {}
         self.owner_to_streams = defaultdict(set)  # owner_token -> set(stream_key)
+        self.binance_retired_bindings: Dict[str, Dict[str, set[str]]] = {}
         self.ws_stream_memberships = {}
         self.ws_symbol_counts = {}
         self.ws_symbol_snapshots = {}
@@ -312,7 +315,6 @@ class MarketFeed(SubscriptionRefreshMixin):
 
         # Funding-rate cache
         self.funding_cache = {}
-        self.account_price_env_cache: Dict[str, str] = {}
 
     async def start(self):
         if self.ws_connection_tasks or self.rest_poll_task or self.temp_subscription_gc_task:
@@ -363,6 +365,7 @@ class MarketFeed(SubscriptionRefreshMixin):
             self.stream_switch_tasks.clear()
             self.streams.clear()
             self.owner_to_streams.clear()
+            self.binance_retired_bindings.clear()
             self.ws_stream_memberships.clear()
             self.ws_symbol_counts.clear()
             self.ws_symbol_snapshots.clear()
@@ -438,7 +441,7 @@ class MarketFeed(SubscriptionRefreshMixin):
         except Exception:
             return fallback
 
-    async def _resolve_price_env(self, exchange: str, account_name: Optional[str], preset: Any = None) -> str:
+    def _resolve_price_env(self, exchange: str, account_name: Optional[str], preset: Any = None) -> str:
         preset_env = _parse_price_env(preset)
         if preset_env:
             return preset_env
@@ -451,20 +454,76 @@ class MarketFeed(SubscriptionRefreshMixin):
         if not account_norm:
             return "LIVE"
 
-        cache_key = f"{exchange_norm}|{account_norm}"
-        cached = self.account_price_env_cache.get(cache_key)
-        if cached:
-            return cached
-
-        resolved = "LIVE"
         try:
-            adapter = await get_exchange_adapter(exchange_norm, account_norm, market_type=DEFAULT_MARKET_TYPE)
-            resolved = "DEMO" if bool(getattr(adapter, "is_testnet", False)) else "LIVE"
-        except Exception:
-            resolved = "LIVE"
+            details = load_account_details(exchange_norm, account_norm)
+        except Exception as exc:
+            raise ValueError(fi18n("ui.backend.text.market_feed_binance_account_environment_unavailable",
+                                   {"p0": account_norm})) from exc
+        if not details:
+            raise ValueError(fi18n("ui.backend.text.market_feed_binance_account_environment_unavailable",
+                                   {"p0": account_norm}))
+        return "DEMO" if details.get(LOCAL_DEMO_FLAG) else "LIVE"
 
-        self.account_price_env_cache[cache_key] = resolved
-        return resolved
+    def _price_env_candidates(self, exchange, preset):
+        explicit = _parse_price_env(preset)
+        if explicit:
+            return (explicit,)
+        return ("LIVE", "DEMO") if exchange == "binance" else ("LIVE",)
+
+    def _find_subscriptions_no_lock(self, exchange, market_type, symbol, price_type, owner_token, account, preset):
+        matches = []
+        for candidate in self._price_env_candidates(exchange, preset):
+            key = self._build_stream_key(exchange, market_type, symbol, candidate, price_type)
+            stream = self.streams.get(key)
+            owner_data = stream["persistent_refs"].get(owner_token) if stream else None
+            accounts = set(self.binance_retired_bindings.get(owner_token, {}).get(key, ()))
+            if owner_data:
+                accounts.update(owner_data["account_counts"])
+            if account in accounts:
+                matches.append((key, account, candidate))
+            elif not account and len(accounts) == 1:
+                matches.append((key, next(iter(accounts)), candidate))
+        return matches
+
+    def _subscription_environment_no_lock(self, exchange, market_type, symbol, price_type, owner_token, account, preset):
+        matches = self._find_subscriptions_no_lock(exchange, market_type, symbol, price_type, owner_token, account, preset)
+        if len(matches) > 1:
+            raise ValueError(fi18n("ui.backend.text.market_feed_binance_account_environment_ambiguous"))
+        if matches:
+            _, resolved_account, environment = matches[0]
+            return environment, resolved_account
+        if exchange == "binance" and owner_token and not _parse_price_env(preset):
+            environments = set()
+            for key in self.owner_to_streams.get(owner_token, ()):
+                stream = self.streams[key]
+                if stream["exchange"] == "binance" and account in stream["persistent_refs"][owner_token]["account_counts"]:
+                    environments.add(stream["price_env"])
+            for key, accounts in self.binance_retired_bindings.get(owner_token, {}).items():
+                if account in accounts:
+                    environments.add(key.split("|", 3)[2])
+            if len(environments) > 1:
+                raise ValueError(fi18n("ui.backend.text.market_feed_binance_account_environment_ambiguous"))
+            if environments:
+                return environments.pop(), account
+        return self._resolve_price_env(exchange, account, preset), account
+
+    def _remember_retired_binance_bindings_no_lock(self, stream):
+        if stream["exchange"] != "binance" or not stream["persistent_refs"]:
+            return
+        for owner_token, owner_data in stream["persistent_refs"].items():
+            bindings = self.binance_retired_bindings.setdefault(owner_token, {})
+            bindings.setdefault(stream["key"], set()).update(owner_data["account_counts"])
+
+    def _forget_retired_binance_binding_no_lock(self, key, owner_token, account):
+        bindings = self.binance_retired_bindings.get(owner_token)
+        if not bindings or key not in bindings:
+            return
+        accounts = bindings[key]
+        accounts.discard(account)
+        if not accounts:
+            bindings.pop(key)
+        if not bindings:
+            self.binance_retired_bindings.pop(owner_token)
 
     def _resolve_subscriber(self):
         try:
@@ -903,6 +962,7 @@ class MarketFeed(SubscriptionRefreshMixin):
         )
         target_key = str(target_stream.get("key") or "").strip()
         source_key = str(source_stream.get("key") or "").strip()
+        moved_accounts = owner_data["account_counts"]
 
         if target_key == source_key:
             target_owner_data = target_stream["persistent_refs"].get(owner_token)
@@ -912,6 +972,9 @@ class MarketFeed(SubscriptionRefreshMixin):
                     target_owner_data["task_id"] = target_task_id
                 else:
                     target_owner_data["count"] = int(target_owner_data.get("count", 0) or 0) + move_count
+                    for account, count in moved_accounts.items():
+                        accounts = target_owner_data["account_counts"]
+                        accounts[account] = accounts.get(account, 0) + count
                     target_owner_data["intent"] = target_intent
                     target_owner_data["task_id"] = target_task_id
             else:
@@ -919,6 +982,7 @@ class MarketFeed(SubscriptionRefreshMixin):
                     "count": move_count,
                     "intent": target_intent,
                     "task_id": target_task_id,
+                    "account_counts": dict(moved_accounts),
                 }
                 target_stream["persistent_refs"][owner_token] = target_owner_data
             self.owner_to_streams[owner_token].add(source_key)
@@ -932,10 +996,14 @@ class MarketFeed(SubscriptionRefreshMixin):
                 "count": 0,
                 "intent": target_intent,
                 "task_id": target_task_id,
+                "account_counts": {},
             }
             target_stream["persistent_refs"][owner_token] = target_owner_data
 
         target_owner_data["count"] = int(target_owner_data.get("count", 0) or 0) + move_count
+        for account, count in moved_accounts.items():
+            accounts = target_owner_data["account_counts"]
+            accounts[account] = accounts.get(account, 0) + count
         target_owner_data["intent"] = target_intent
         target_owner_data["task_id"] = target_task_id
         target_owner_data["price_type_explicit"] = explicit_price_type
@@ -1141,20 +1209,16 @@ class MarketFeed(SubscriptionRefreshMixin):
         )
         intent_norm = _resolve_subscription_intent(exchange_norm, target_price_type, intent_norm)
         resolved_account_name = str(account_name or profile.get("account_name") or "").strip()
-        price_env = await self._resolve_price_env(exchange_norm, resolved_account_name, preset=price_env)
+        account_binding = resolved_account_name.lower() if exchange_norm == "binance" else ""
         initial_mode = _mode_to_channel(intent_norm)
 
-        stream_key = self._build_stream_key(
-            exchange_norm,
-            market_type_norm,
-            symbol_norm,
-            price_env,
-            target_price_type,
-        )
         before = 0
         after = 0
         stream_snapshot = None
         async with self.lock:
+            price_env, account_binding = self._subscription_environment_no_lock(
+                exchange_norm, market_type_norm, symbol_norm, target_price_type, owner_token, account_binding, price_env,
+            )
             stream = self._ensure_stream_no_lock(
                 exchange=exchange_norm,
                 market_type=market_type_norm,
@@ -1169,14 +1233,18 @@ class MarketFeed(SubscriptionRefreshMixin):
 
             owner_data = stream["persistent_refs"].get(owner_token)
             if not owner_data:
-                owner_data = {"count": 0, "intent": intent_norm, "task_id": parsed_task_id}
+                owner_data = {"count": 0, "intent": intent_norm, "task_id": parsed_task_id, "account_counts": {}}
                 stream["persistent_refs"][owner_token] = owner_data
             owner_data["count"] = int(owner_data.get("count", 0)) + 1
+            accounts = owner_data["account_counts"]
+            accounts[account_binding] = accounts.get(account_binding, 0) + 1
             owner_data["intent"] = intent_norm
             owner_data["task_id"] = parsed_task_id
             owner_data["price_type_explicit"] = bool(owner_data.get("price_type_explicit")) or explicit_price_type
 
+            stream_key = stream["key"]
             self.owner_to_streams[owner_token].add(stream_key)
+            self._forget_retired_binance_binding_no_lock(stream_key, owner_token, account_binding)
             self._enforce_fast_rest_fallback_no_lock(stream)
             after = self._total_ref_count_no_lock(stream)
             self._sync_ws_membership_no_lock(stream)
@@ -1223,52 +1291,36 @@ class MarketFeed(SubscriptionRefreshMixin):
             intent=profile["intent"],
         )
         resolved_account_name = str(account_name or profile.get("account_name") or "").strip()
-        price_env = await self._resolve_price_env(exchange_norm, resolved_account_name, preset=price_env)
-        stream_key = self._build_stream_key(
-            exchange_norm,
-            market_type_norm,
-            symbol_norm,
-            price_env,
-            target_price_type,
-        )
-
-        before = 0
-        after = 0
-        stream_snapshot = None
+        account_binding = resolved_account_name.lower() if exchange_norm == "binance" else ""
+        changes = []
         async with self.lock:
-            stream = self.streams.get(stream_key)
-            if not stream:
-                return
-            before = self._total_ref_count_no_lock(stream)
-
-            owner_data = stream["persistent_refs"].get(owner_token)
-            if owner_data:
-                next_count = int(owner_data.get("count", 0)) - 1
-                if next_count > 0:
-                    owner_data["count"] = next_count
-                else:
+            matches = self._find_subscriptions_no_lock(
+                exchange_norm, market_type_norm, symbol_norm, target_price_type, owner_token, account_binding, price_env,
+            )
+            for stream_key, bound_account, _ in matches:
+                self._forget_retired_binance_binding_no_lock(stream_key, owner_token, bound_account)
+                stream = self.streams.get(stream_key)
+                owner_data = stream["persistent_refs"].get(owner_token) if stream else None
+                if not owner_data or bound_account not in owner_data["account_counts"]:
+                    continue
+                before = self._total_ref_count_no_lock(stream)
+                accounts = owner_data["account_counts"]
+                accounts[bound_account] -= 1
+                if accounts[bound_account] == 0:
+                    accounts.pop(bound_account)
+                owner_data["count"] -= 1
+                if owner_data["count"] == 0:
                     stream["persistent_refs"].pop(owner_token, None)
-                    keys = self.owner_to_streams.get(owner_token)
-                    if keys is not None:
-                        keys.discard(stream_key)
-                        if not keys:
-                            self.owner_to_streams.pop(owner_token, None)
+                    keys = self.owner_to_streams[owner_token]
+                    keys.discard(stream_key)
+                    if not keys:
+                        self.owner_to_streams.pop(owner_token)
+                self._sync_ws_membership_no_lock(stream)
+                changes.append((stream_key, dict(stream), before, self._total_ref_count_no_lock(stream)))
 
-            after = self._total_ref_count_no_lock(stream)
-            self._sync_ws_membership_no_lock(stream)
-            stream_snapshot = {
-                "feed_id": stream["feed_id"],
-                "symbol_display": stream["symbol_display"],
-                "exchange": stream["exchange"],
-                "market_type": stream["market_type"],
-                "target_price_type": stream["target_price_type"],
-                "price_env": stream.get("price_env"),
-                "effective_mode": stream["effective_mode"],
-            }
-
-        if stream_snapshot:
+        for stream_key, stream_snapshot, before, after in changes:
             self._log_ref_change(stream_snapshot, before, after)
-        await self._reconcile_stream(stream_key)
+            await self._reconcile_stream(stream_key)
 
     async def touch_temporary_subscription(
         self,
@@ -1298,7 +1350,7 @@ class MarketFeed(SubscriptionRefreshMixin):
             intent=intent_norm,
         )
         intent_norm = _resolve_subscription_intent(exchange_norm, target_price_type, intent_norm)
-        price_env = await self._resolve_price_env(exchange_norm, resolved_account_name, preset=price_env)
+        price_env = self._resolve_price_env(exchange_norm, resolved_account_name, preset=price_env)
 
         try:
             ttl = TEMP_SUB_DEFAULT_TTL if ttl_seconds is None else max(1.0, float(ttl_seconds))
@@ -1368,7 +1420,6 @@ class MarketFeed(SubscriptionRefreshMixin):
         parsed_task_id = self._extract_task_id_from_text(owner_text) or self._extract_task_id_from_text(self._resolve_subscriber())
         profile = await self._resolve_task_profile(parsed_task_id)
         market_type_norm = _normalize_market_type(market_type, profile["market_type"])
-        resolved_account_name = str(account_name or profile.get("account_name") or "").strip()
         target_price_type, _ = _resolve_profile_subscription_price_type(
             exchange_norm,
             explicit_price_type=price_type,
@@ -1376,42 +1427,21 @@ class MarketFeed(SubscriptionRefreshMixin):
             profile_price_type_explicit=profile.get("price_type_explicit"),
             intent=profile["intent"],
         )
-        price_env = await self._resolve_price_env(exchange_norm, resolved_account_name, preset=price_env)
-        stream_key = self._build_stream_key(
-            exchange_norm,
-            market_type_norm,
-            symbol_norm,
-            price_env,
-            target_price_type,
-        )
-
-        before = 0
-        after = 0
-        changed = False
-        stream_snapshot = None
+        changes = []
         async with self.lock:
-            stream = self.streams.get(stream_key)
-            if not stream:
-                return
-            before = self._total_ref_count_no_lock(stream)
-            if owner_text in stream["temp_refs"]:
-                stream["temp_refs"].pop(owner_text, None)
-                changed = True
-            after = self._total_ref_count_no_lock(stream)
-            self._sync_ws_membership_no_lock(stream)
-            stream_snapshot = {
-                "feed_id": stream["feed_id"],
-                "symbol_display": stream["symbol_display"],
-                "exchange": stream["exchange"],
-                "market_type": stream["market_type"],
-                "target_price_type": stream["target_price_type"],
-                "price_env": stream.get("price_env"),
-                "effective_mode": stream["effective_mode"],
-            }
+            for candidate in self._price_env_candidates(exchange_norm, price_env):
+                key = self._build_stream_key(exchange_norm, market_type_norm, symbol_norm, candidate, target_price_type)
+                stream = self.streams.get(key)
+                if stream is None or owner_text not in stream["temp_refs"]:
+                    continue
+                before = self._total_ref_count_no_lock(stream)
+                stream["temp_refs"].pop(owner_text)
+                self._sync_ws_membership_no_lock(stream)
+                changes.append((key, dict(stream), before, self._total_ref_count_no_lock(stream)))
 
-        if changed and stream_snapshot:
+        for stream_key, stream_snapshot, before, after in changes:
             self._log_ref_change(stream_snapshot, before, after)
-        await self._reconcile_stream(stream_key)
+            await self._reconcile_stream(stream_key)
 
     async def _fetch_rest_price_types(
         self,
@@ -1425,15 +1455,13 @@ class MarketFeed(SubscriptionRefreshMixin):
         try:
             adapter = await get_exchange_adapter(
                 exchange,
-                account_name or None,
+                None if exchange == "binance" else account_name or None,
                 market_type=market_type,
             )
             rest_price_type = _normalize_price_type(adapter.rest_price_type)
-            if exchange == "binance" and _normalize_price_env(price_env, "LIVE") == "DEMO":
-                try:
-                    adapter.is_testnet = True
-                except Exception:
-                    pass
+            if exchange == "binance":
+                adapter.is_demo = _normalize_price_env(price_env) == "DEMO"
+                adapter.is_testnet = adapter.is_demo and _normalize_market_type(market_type) == "FUTURES"
             try:
                 if hasattr(adapter, "get_price_types"):
                     price_map = await adapter.get_price_types(symbol)
@@ -1618,21 +1646,19 @@ class MarketFeed(SubscriptionRefreshMixin):
             intent=intent_norm,
         )
         intent_norm = _resolve_subscription_intent(exchange_norm, target_price_type, intent_norm)
-        price_env = await self._resolve_price_env(exchange_norm, resolved_account_name, preset=price_env)
-        stream_key = self._build_stream_key(
-            exchange_norm,
-            market_type_norm,
-            symbol_norm,
-            price_env,
-            target_price_type,
-        )
+        account_binding = resolved_account_name.lower() if exchange_norm == "binance" else ""
+        owner_token = f"TASK:{task_id}" if task_id else ""
 
         created = False
         reference_added = False
         async with self.lock:
-            stream = self.streams.get(stream_key)
             if not self.running:
                 return 0.0
+            price_env, account_binding = self._subscription_environment_no_lock(
+                exchange_norm, market_type_norm, symbol_norm, target_price_type, owner_token, account_binding, price_env,
+            )
+            stream_key = self._build_stream_key(exchange_norm, market_type_norm, symbol_norm, price_env, target_price_type)
+            stream = self.streams.get(stream_key)
             if stream is None:
                 stream = self._ensure_stream_no_lock(
                     exchange_norm, market_type_norm, symbol_norm,
@@ -1641,15 +1667,18 @@ class MarketFeed(SubscriptionRefreshMixin):
                 )
                 created = True
             if task_id:
-                owner_token = f"TASK:{task_id}"
-                if owner_token not in stream["persistent_refs"]:
-                    stream["persistent_refs"][owner_token] = {
-                        "count": 1, "intent": intent_norm, "task_id": task_id,
-                        "price_type_explicit": explicit_price_type,
-                    }
+                owner_data = stream["persistent_refs"].setdefault(owner_token, {
+                    "count": 0, "intent": intent_norm, "task_id": task_id,
+                    "price_type_explicit": explicit_price_type, "account_counts": {},
+                })
+                accounts = owner_data["account_counts"]
+                if account_binding not in accounts:
+                    accounts[account_binding] = 1
+                    owner_data["count"] += 1
                     self.owner_to_streams[owner_token].add(stream_key)
                     self._sync_ws_membership_no_lock(stream)
                     reference_added = True
+                self._forget_retired_binance_binding_no_lock(stream_key, owner_token, account_binding)
             elif created or "PRICE_READ" in stream["temp_refs"]:
                 stream["temp_refs"]["PRICE_READ"] = {
                     "expire_ts": time.time() + TEMP_SUB_DEFAULT_TTL, "intent": intent_norm,
@@ -1824,6 +1853,7 @@ class MarketFeed(SubscriptionRefreshMixin):
                             "intent": target_intent,
                             "task_id": dst_task,
                             "price_type_explicit": bool(source_owner_data.get("price_type_explicit")),
+                            "account_counts": source_owner_data["account_counts"],
                         },
                     )
                 )

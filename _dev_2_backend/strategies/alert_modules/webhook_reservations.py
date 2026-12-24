@@ -1,43 +1,25 @@
 """Short-lived task-ID reservations for Webhook Alert forms."""
 
 import asyncio
-import ipaddress
+import sqlite3
 import time
 import uuid
 
-import aiohttp
-
 from main_app.log_text import log_message
+from main_app.state import ACTIVE_TASKS, get_system_shutdown_flag
 from main_modules.module_record_id import (
     consume_requested_record_id, reserve_draft_record_id, return_reserved_record_id,
 )
 from strategies.alert_modules.runtime_helpers import alert_log
 from strategies.alert_modules.webhook import (
-    is_webhook_alert, public_ip_url, validate_webhook_params, webhook_error,
+    is_webhook_alert, validate_webhook_params, webhook_error,
+)
+from strategies.alert_modules.webhook_credentials import (
+    CREDENTIAL_REF, active_credential, new_token, revoke_all_credentials, save_credential, webhook_origin, webhook_url,
 )
 
 _RESERVATIONS = {}
-_PUBLIC_IP = None
-_PUBLIC_IP_TS = 0
-_IP_LOCK = asyncio.Lock()
 LEASE_SECONDS = 300
-
-
-async def discover_public_ip():
-    global _PUBLIC_IP, _PUBLIC_IP_TS
-    async with _IP_LOCK:
-        if _PUBLIC_IP is not None and time.monotonic() - _PUBLIC_IP_TS < 300:
-            return _PUBLIC_IP
-        try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5), trust_env=False) as session:
-                async with session.get("https://api64.ipify.org") as response:
-                    response.raise_for_status()
-                    address = str(ipaddress.ip_address((await response.text()).strip()))
-            public_ip_url(address, 1, "probe")
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
-            raise webhook_error("public_ip_unavailable", 503) from exc
-        _PUBLIC_IP, _PUBLIC_IP_TS = address, time.monotonic()
-        return address
 
 
 def release_reservation(key):
@@ -50,7 +32,22 @@ def release_reservation(key):
     alert_log(item["task_id"], log_message("webhook.reservation_released"))
 
 
-async def reserve_url(key, port, existing_task=None, previous_key=None):
+def clear_webhook_links():
+    for key in list(_RESERVATIONS):
+        release_reservation(key)
+    revoke_all_credentials()
+
+
+def clear_webhook_links_on_shutdown():
+    try:
+        clear_webhook_links()
+    except (OSError, sqlite3.Error) as exc:
+        print(log_message("webhook.shutdown_cleanup_failed", type(exc).__name__))
+
+
+def reserve_url(key, port, existing_task=None, previous_key=None):
+    if get_system_shutdown_flag():
+        raise webhook_error("reservation_expired", 409)
     try:
         key = str(uuid.UUID(key))
         if previous_key is not None:
@@ -62,46 +59,66 @@ async def reserve_url(key, port, existing_task=None, previous_key=None):
     release_reservation(key)
     local_key = f"webhook:{key}" if existing_task is None else None
     try:
+        origin = webhook_origin()
         if existing_task is None:
             task_id, _ = reserve_draft_record_id(local_key, suffix="t")
         else:
             task_id = existing_task["task_id"]
+        reuse_credential = existing_task is not None and is_webhook_alert(
+            existing_task.get("strategy_name"), existing_task.get("params") or {},
+        )
+        if reuse_credential:
+            credential_id, token = active_credential(existing_task)
+        else:
+            credential_id, token = uuid.uuid4().hex, new_token()
         expires = time.time() + LEASE_SECONDS
         timer = asyncio.get_running_loop().call_later(LEASE_SECONDS, release_reservation, key)
         item = {
             "task_id": task_id, "local_key": local_key, "expires": expires, "timer": timer,
+            "credential_id": credential_id, "token": token,
+            "reuse_credential": reuse_credential,
         }
         _RESERVATIONS[key] = item
         alert_log(task_id, log_message("webhook.reservation_acquired", LEASE_SECONDS // 60))
+        return {"task_id": task_id, "url": webhook_url(origin, port, task_id, token),
+                "expires_at": expires, "lease_seconds": LEASE_SECONDS}
     finally:
         if previous_key is not None:
             release_reservation(previous_key)
-    try:
-        address = await discover_public_ip()
-        if _RESERVATIONS.get(key) is not item or time.time() >= expires:
-            raise webhook_error("reservation_expired", 409)
-        return {"task_id": task_id, "url": public_ip_url(address, port, task_id),
-                "expires_at": expires, "lease_seconds": LEASE_SECONDS}
-    except BaseException:
-        if _RESERVATIONS.get(key) is item:
-            release_reservation(key)
-        raise
 
 
 def validate_reservation(params, requested_id):
     key = params.get("webhookReservationKey")
     item = _RESERVATIONS.get(key)
-    if not item or item["task_id"] != requested_id or time.time() >= item["expires"]:
+    if get_system_shutdown_flag() or not item or item["task_id"] != requested_id or time.time() >= item["expires"]:
         raise webhook_error("reservation_expired", 409)
 
 
 def consume_reservation(params):
-    item = _RESERVATIONS.pop(params.pop("webhookReservationKey"))
+    key = params["webhookReservationKey"]
+    item = _RESERVATIONS.get(key)
+    if get_system_shutdown_flag() or item is None or time.time() >= item["expires"]:
+        raise webhook_error("reservation_expired", 409)
+    current_task = ACTIVE_TASKS.get(item["task_id"])
+    current_ref = (current_task.get("params") or {}).get(CREDENTIAL_REF) if current_task else None
+    if item["reuse_credential"]:
+        if current_ref != item["credential_id"]:
+            raise webhook_error("reservation_expired", 409)
+        active_credential(current_task)
+    else:
+        if current_ref:
+            raise webhook_error("reservation_expired", 409)
+        save_credential(item["task_id"], item["credential_id"], item["token"])
+    params[CREDENTIAL_REF] = item["credential_id"]
+    params.pop("webhookReservationKey")
+    _RESERVATIONS.pop(key)
     item["timer"].cancel()
 
 
 def prepare_submission(strategy_name, params, requested_id):
     if is_webhook_alert(strategy_name, params):
+        params.pop(CREDENTIAL_REF, None)
+        params.pop("webhookUrl", None)
         validate_webhook_params(params)
         validate_reservation(params, requested_id)
 
@@ -112,11 +129,14 @@ def finish_submission(strategy_name, params):
 
 
 def prepare_plan_submission(strategy_name, params, existing_id):
+    params.pop(CREDENTIAL_REF, None)
+    params.pop("webhookUrl", None)
     if not is_webhook_alert(strategy_name, params):
         return existing_id
     validate_webhook_params(params)
     if not params.get("webhookReservationKey"):
         if existing_id:
+            params[CREDENTIAL_REF], _ = active_credential(ACTIVE_TASKS.get(existing_id))
             return existing_id
         raise webhook_error("reservation_expired", 409)
     requested_id = params.get("requested_task_id")

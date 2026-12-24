@@ -57,22 +57,23 @@ pub(super) fn preflight() -> Result<(), String> {
     }
 }
 
-pub(super) fn launch_install(root: &Path, installer: &Path) -> Result<(), String> {
-    launch("install", root, installer)
+pub(super) fn launch_install(root: &Path, installer: &Path, sha256: &str) -> Result<(), String> {
+    launch("install", root, installer, sha256)
 }
 
 pub(super) fn launch_rollback(root: &Path) -> Result<(), String> {
     if !root.join("previous-app").exists() {
         return Err("UPDATE_ROLLBACK_UNAVAILABLE".into());
     }
-    launch("rollback", root, Path::new(""))
+    launch("rollback", root, Path::new(""), "")
 }
 
-fn launch(action: &str, root: &Path, installer: &Path) -> Result<(), String> {
+fn launch(action: &str, root: &Path, installer: &Path, sha256: &str) -> Result<(), String> {
     helper(action, &installed_app()?)
         .arg(root)
         .arg(installer)
         .arg(std::process::id().to_string())
+        .arg(sha256)
         .spawn()
         .map(|_| ())
         .map_err(|_| "UPDATE_INSTALL_FAILED".into())

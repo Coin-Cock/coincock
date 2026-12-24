@@ -4,6 +4,7 @@ import { browserCredential, browserDevice } from './browserCredential'
 import { authorizationClientId } from './authorizationClient'
 import { isWebsiteDemo } from '@/websiteDemo/mode'
 import { isAppleWebBuild, isNative } from './clientPlatform'
+import { clearTwoStepWindow } from './twoStepWindow'
 
 export const serverAddress = shallowRef('')
 export const authorizationState = shallowRef(isWebsiteDemo ? 'unauthenticated' : 'checking')
@@ -57,6 +58,7 @@ export function getBrowserToken() {
 export function clearConnectionCredential(state = 'unauthenticated') {
   if (isWebsiteDemo) return Promise.resolve()
   credentialVersion++
+  clearTwoStepWindow()
   const token = browserToken
   browserToken = ''
   credentialRemoval = isNative
@@ -110,6 +112,7 @@ export async function pairConnection(address, code, confirmReplacement, trustDia
       })
     if (!origin) return false
     credentialVersion++
+    clearTwoStepWindow()
     serverAddress.value = origin
     return true
   }
@@ -117,6 +120,7 @@ export async function pairConnection(address, code, confirmReplacement, trustDia
     const previous = await readBrowserConnection()
     if (previous?.token && !confirmReplacement()) return false
     await pairBrowserConnection(address, code, previous)
+    clearTwoStepWindow()
     return true
   })
 }

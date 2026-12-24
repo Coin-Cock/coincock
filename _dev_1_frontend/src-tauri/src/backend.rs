@@ -159,6 +159,13 @@ impl Backend {
             .request(method, url)
             .header("x-trade-token", token);
         for (name, value) in input.headers {
+            if name.eq_ignore_ascii_case("x-two-step-window") {
+                let mut value =
+                    HeaderValue::from_str(&value).map_err(|_| "BACKEND_REQUEST_FAILED")?;
+                value.set_sensitive(true);
+                request = request.header("x-two-step-window", value);
+                continue;
+            }
             if matches!(
                 name.to_ascii_lowercase().as_str(),
                 "accept" | "content-type" | "x-api-account-session-key"

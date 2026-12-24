@@ -1,4 +1,5 @@
 import asyncio
+from math import isfinite
 from typing import Any, Dict
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
@@ -8,6 +9,7 @@ from plans.grid_plan_common import (
     _is_post_only_terminal_reject,
     _to_float,
 )
+from plans.grid_runtime_intervals import _defer_directional_entry
 
 
 async def run_grid_order_cycle(
@@ -35,8 +37,10 @@ async def run_grid_order_cycle(
     pending_price_exit = None
     while True:
         last_price = runtime.get("last_price", current_price)
-        current_price = await read_price()
-        if current_price > 0:
+        quoted_price = await read_price()
+        has_fresh_price = isfinite(quoted_price) and quoted_price > 0
+        if has_fresh_price:
+            current_price = quoted_price
             runtime["last_price"] = current_price
             runtime["running_price"] = current_price
         else:
@@ -55,11 +59,13 @@ async def run_grid_order_cycle(
 
         terminal_orders, poll_error = await poll_terminal_orders(ctx, current_price, last_price)
         awaiting_fill = any((interval.get("active_order") or {}).get("fill_evidence_checks") for interval in runtime["intervals"])
-        if awaiting_fill and ctx["grid_type"] == "NEUTRAL" and pending_price_exit is None:
+        if has_fresh_price and awaiting_fill and ctx["grid_type"] == "NEUTRAL" and pending_price_exit is None:
             pending_price_exit = check_take_profit_stop_loss(ctx, current_price, last_price, price_only=True)
         triggered_exit = None
         if not awaiting_fill:
-            triggered_exit = pending_price_exit or check_take_profit_stop_loss(ctx, current_price, last_price)
+            triggered_exit = pending_price_exit
+            if triggered_exit is None and has_fresh_price:
+                triggered_exit = check_take_profit_stop_loss(ctx, current_price, last_price)
         if triggered_exit:
             reason_kind, reason_text = triggered_exit
             await settle(
@@ -102,6 +108,8 @@ async def run_grid_order_cycle(
             if snapshot["status"] in {"CANCELLED", "FAILED"}:
                 if _is_post_only_terminal_reject(order_meta, snapshot):
                     try:
+                        if not has_fresh_price and _defer_directional_entry(runtime, interval, quoted_price):
+                            continue
                         await recover_post_only(ctx, interval, order_meta, snapshot)
                         continue
                     except Exception as exc:
@@ -122,6 +130,8 @@ async def run_grid_order_cycle(
                 return
 
             try:
+                if not has_fresh_price and _defer_directional_entry(runtime, interval, quoted_price):
+                    continue
                 await replace_order(ctx, interval)
             except Exception as exc:
                 await settle(
@@ -133,11 +143,12 @@ async def run_grid_order_cycle(
                 return
 
         try:
-            await activate_intervals(
-                ctx,
-                last_price=last_price,
-                current_price=current_price,
-            )
+            if has_fresh_price:
+                await activate_intervals(
+                    ctx,
+                    last_price=last_price,
+                    current_price=current_price,
+                )
         except Exception as exc:
             await settle(
                 ctx,

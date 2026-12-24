@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 
 from main_app import apple_web_release as web
+from main_app import server_update
 
 ROOT = Path(os.environ["COINCOCK_UPDATE_ROOT"]) if "COINCOCK_UPDATE_ROOT" in os.environ else None
 METADATA = Path(os.environ["COINCOCK_VERSION_RELEASE_FILE"]) if ROOT else None
@@ -82,6 +83,13 @@ def restore_apple_web(current):
             os.replace(backup, METADATA)
 
 
+def restore_server(current):
+    events = []
+    server_update.request("rollback", current, events.append)
+    if events:
+        update_job(server_recovery_events=events)
+
+
 def select_backend(base):
     """Select the validated release, or go back if its first startup failed."""
     if ROOT is None:
@@ -91,20 +99,26 @@ def select_backend(base):
     current = job()
     event = None
     if current.get("status") == "rolling_back":
+        restore_server(current)
         event = "frontend_rollback"
         previous = current.get("previous")
         active = {"tag": previous} if previous else {}
         write_json(pointer, active)
         remove_release(current["tag"])
         downloads = ROOT / "download"
+        backup = downloads / "previous-version-release"
+        if backup.exists():
+            os.replace(backup, METADATA)
         if downloads.exists():
             shutil.rmtree(downloads)
         write_status("failed", 0, error="BACKEND_ROLLED_BACK")
     if active.get("trial") == "started":
-        if current.get("apple_web") and current.get("status") == "finished" and current["tag"] == active["tag"]:
+        if current["tag"] == active["tag"] and server_update.request("status", current):
+            write_status("finished", 100)
             write_json(pointer, {"tag": active["tag"]})
             return release_directory(active["tag"]), None
         restore_apple_web(current)
+        restore_server(current)
         remove_release(active["tag"])
         previous = active["previous"]
         write_json(pointer, {"tag": previous} if previous else {})
@@ -120,6 +134,7 @@ def select_backend(base):
         write_json(pointer, {**active, "trial": "started"})
         event = "updated"
     elif current.get("status") == "installing" and current.get("backend"):
+        restore_server(current)
         event = "interrupted"
         remove_release(current["tag"])
         downloads = ROOT / "download"

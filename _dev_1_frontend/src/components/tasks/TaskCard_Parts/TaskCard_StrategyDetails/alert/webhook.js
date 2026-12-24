@@ -1,14 +1,18 @@
 import { singleCard } from './price'
 import { tGlobal } from '@/i18n'
 import { webhookText } from '@/components/strategies/alert/objects/webhook/webhookDisplay'
+import WebhookLinkActions from './WebhookLinkActions.vue'
+
+const terminalStatuses = new Set(['COMPLETED', 'CANCELLED', 'FAILED', 'PARTIAL', 'EXPIRED'])
 
 export const webhookCard = {
   ...singleCard,
   primary: (task) => ({
     label: webhookText('card_url_label'),
-    value: task.params.webhookUrl,
-    copyLink: task.params.webhookUrl,
-    copyTitleKey: 'strategy.strategy_alert.webhook.copy_url',
+    value: '',
+    actions: task.params.webhookCredentialId && !terminalStatuses.has(task.status)
+      ? { component: WebhookLinkActions, props: { taskId: task.task_id } }
+      : null,
     subtext: '',
   }),
   monitor: () => ({

@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 from main_modules.monitor_task_group_titles import next_task_group_title, task_group_title_identity
+from main_app.atomic_json import write_json_atomically
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from main_app.monitor_credentials import MonitorCredentialError
 
 
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
-import os
 import re
 from main_modules.module_id_pool import IdPool
-import tempfile
 import threading
 from typing import Any, Dict, List, Optional
 
-from discord_monitor.discord_monitor_crypto import (
-    decrypt_discord_monitor_secret,
-    encrypt_discord_monitor_secret,
-)
+from discord_monitor.discord_monitor_crypto import discord_monitor_credentials
 from discord_monitor.discord_monitor_id import (
     generate_discord_account_id,
     is_discord_monitor_task_id,
@@ -152,9 +149,12 @@ class DiscordMonitorStore:
         }
 
     def _load_discord_payload(self) -> Dict[str, Any]:
-        if not DISCORD_MONITOR_DATA_PATH.exists():
+        try:
+            payload = json.loads(DISCORD_MONITOR_DATA_PATH.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if getattr(self, "discord_payload", {}).get("discord_accounts"):
+                raise MonitorCredentialError("monitor_credentials_storage_changed") from None
             return _empty_payload()
-        payload = json.loads(DISCORD_MONITOR_DATA_PATH.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or payload.get("version") != DISCORD_MONITOR_DATA_VERSION:
             raise RuntimeError("discord_monitor_data_version_invalid")
         accounts = payload.get("discord_accounts")
@@ -167,29 +167,7 @@ class DiscordMonitorStore:
 
     def _write_discord_payload_locked(self) -> None:
         ensure_discord_monitor_dirs()
-        serialized_payload = json.dumps(self.discord_payload, ensure_ascii=False, indent=2)
-        temporary_path = ""
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=DISCORD_MONITOR_DATA_PATH.parent,
-                prefix=f".{DISCORD_MONITOR_DATA_PATH.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as temporary_file:
-                temporary_file.write(serialized_payload)
-                temporary_file.flush()
-                os.fsync(temporary_file.fileno())
-                temporary_path = temporary_file.name
-            os.replace(temporary_path, DISCORD_MONITOR_DATA_PATH)
-            temporary_path = ""
-        finally:
-            if temporary_path:
-                try:
-                    os.unlink(temporary_path)
-                except OSError:
-                    pass
+        write_json_atomically(DISCORD_MONITOR_DATA_PATH, self.discord_payload)
 
     def reload_discord_payload(self) -> Dict[str, Any]:
         with self.discord_store_lock:
@@ -200,9 +178,12 @@ class DiscordMonitorStore:
 
     def _account_public(self, account: Dict[str, Any]) -> Dict[str, Any]:
         snapshot = deepcopy(account)
-        token = decrypt_discord_monitor_secret(snapshot.pop("encrypted_bot_token", None))
+        token = discord_monitor_credentials.decrypt(snapshot.pop("encrypted_bot_token", None))
         snapshot["bot_token_masked"] = _mask_secret(token)
         return snapshot
+
+    def load_discord_runtime_accounts(self) -> list[tuple[dict, str]]:
+        return discord_monitor_credentials.read_accounts(self.reload_discord_payload())
 
     def list_discord_accounts(self) -> List[Dict[str, Any]]:
         with self.discord_store_lock:
@@ -219,7 +200,7 @@ class DiscordMonitorStore:
         return self._account_public(account) if isinstance(account, dict) else None
 
     def get_discord_account_bot_token(self, account: Dict[str, Any]) -> str:
-        return decrypt_discord_monitor_secret(account.get("encrypted_bot_token"))
+        return discord_monitor_credentials.decrypt(account.get("encrypted_bot_token"))
 
     def create_discord_account(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         bot_token = _clean_text(payload.get("bot_token"))
@@ -230,7 +211,7 @@ class DiscordMonitorStore:
             now = discord_monitor_utc_now_iso()
             account = {
                 "discord_account_id": account_id,
-                "encrypted_bot_token": encrypt_discord_monitor_secret(bot_token),
+                "encrypted_bot_token": discord_monitor_credentials.encrypt(bot_token, self.discord_payload, self._load_discord_payload),
                 "label": _clean_text(payload.get("label")),
                 "enabled": bool(payload.get("enabled", True)),
                 "proxy_url": _clean_text(payload.get("proxy_url")),
@@ -241,9 +222,9 @@ class DiscordMonitorStore:
                 "created_at": now,
                 "updated_at": now,
             }
-            self.discord_payload["discord_accounts"][account_id] = account
-            self._write_discord_payload_locked()
-            return self._account_public(account)
+            snapshot = self._account_public(account)
+            discord_monitor_credentials.save_account(DISCORD_MONITOR_DATA_PATH, self.discord_payload, account_id, account)
+            return snapshot
 
     def update_discord_account(self, discord_account_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         normalized_id = normalize_discord_monitor_id(discord_account_id)
@@ -251,11 +232,12 @@ class DiscordMonitorStore:
             account = self.discord_payload["discord_accounts"].get(normalized_id)
             if not isinstance(account, dict):
                 raise KeyError("discord_account_not_found")
+            account = dict(account)
             if payload.get("bot_token") is not None:
                 token = _clean_text(payload.get("bot_token"))
                 if not token:
                     raise ValueError("discord_bot_token_required")
-                account["encrypted_bot_token"] = encrypt_discord_monitor_secret(token)
+                account["encrypted_bot_token"] = discord_monitor_credentials.encrypt(token, self.discord_payload, self._load_discord_payload)
                 account["bot_user_id"] = None
                 account["bot_username"] = ""
                 account["bot_display_name"] = ""
@@ -267,8 +249,9 @@ class DiscordMonitorStore:
             if payload.get("enable_members_intent") is not None:
                 account["enable_members_intent"] = bool(payload.get("enable_members_intent"))
             account["updated_at"] = discord_monitor_utc_now_iso()
-            self._write_discord_payload_locked()
-            return self._account_public(account)
+            snapshot = self._account_public(account)
+            discord_monitor_credentials.save_account(DISCORD_MONITOR_DATA_PATH, self.discord_payload, normalized_id, account)
+            return snapshot
 
     def mark_discord_account_identity(self, discord_account_id: str, user: Dict[str, Any]) -> Dict[str, Any]:
         normalized_id = normalize_discord_monitor_id(discord_account_id)
@@ -276,23 +259,31 @@ class DiscordMonitorStore:
             account = self.discord_payload["discord_accounts"].get(normalized_id)
             if not isinstance(account, dict):
                 raise KeyError("discord_account_not_found")
+            account = dict(account)
             account["bot_user_id"] = _clean_int(user.get("bot_user_id"), 0) or None
             account["bot_username"] = _clean_text(user.get("bot_username"))
             account["bot_display_name"] = _clean_text(user.get("bot_display_name"))
             account["updated_at"] = discord_monitor_utc_now_iso()
-            self._write_discord_payload_locked()
-            return self._account_public(account)
+            snapshot = self._account_public(account)
+            discord_monitor_credentials.save_account(DISCORD_MONITOR_DATA_PATH, self.discord_payload, normalized_id, account)
+            return snapshot
 
     def delete_discord_account(self, discord_account_id: str) -> Dict[str, Any]:
         normalized_id = normalize_discord_monitor_id(discord_account_id)
         with self.discord_store_lock:
-            account = self.discord_payload["discord_accounts"].pop(normalized_id, None)
+            accounts = dict(self.discord_payload["discord_accounts"])
+            account = accounts.pop(normalized_id, None)
             if not isinstance(account, dict):
                 raise KeyError("discord_account_not_found")
-            for row in self.discord_payload["discord_account_layout_rows"]:
-                row["items"] = [item for item in row.get("items", []) if item != normalized_id]
-            self._write_discord_payload_locked()
-            return self._account_public(account)
+            snapshot = self._account_public(account)
+            rows = [
+                {**row, "items": [item for item in row.get("items", []) if item != normalized_id]}
+                for row in self.discord_payload["discord_account_layout_rows"]
+            ]
+            discord_monitor_credentials.save_state(DISCORD_MONITOR_DATA_PATH, self.discord_payload, {
+                "discord_accounts": accounts, "discord_account_layout_rows": rows,
+            })
+            return snapshot
 
     def list_discord_account_layout_rows(self) -> List[Dict[str, Any]]:
         with self.discord_store_lock:
@@ -876,10 +867,10 @@ class DiscordMonitorStore:
 
     def set_discord_runtime_enabled(self, enabled: bool) -> Dict[str, Any]:
         with self.discord_store_lock:
-            state = self.discord_payload["discord_monitor_service_state"]
+            state = dict(self.discord_payload["discord_monitor_service_state"])
             state["runtime_enabled"] = bool(enabled)
             state["updated_at"] = discord_monitor_utc_now_iso()
-            self._write_discord_payload_locked()
+            discord_monitor_credentials.save_state(DISCORD_MONITOR_DATA_PATH, self.discord_payload, {"discord_monitor_service_state": state})
             return deepcopy(state)
 
     def get_discord_service_state(self) -> Dict[str, Any]:

@@ -137,7 +137,7 @@ async def submit_with_lookup(submit, lookup, client_id, *, missing=None):
 async def confirm_order(order_id, fetch, extract, *, task_id, cancel_event=None, initial=None,
                         cancel=None, monitor=False, finalize=False, known=(0, 0),
                         zero=explicit_zero_fill, use_cancel_receipt=False, require_id=False,
-                        quantity_in_coin=False, enrich=None):
+                        quantity_in_coin=False, enrich=None, propagate_cancel_before_settlement=False):
     """Return a trustworthy snapshot, or a live order only for ordinary chase monitoring."""
     loop = asyncio.get_running_loop()
     start = loop.time()
@@ -216,6 +216,8 @@ async def confirm_order(order_id, fetch, extract, *, task_id, cancel_event=None,
             delay = (0.2, 0.5, 1.0, 2.0)[min(max(attempts - 1, 0), 3)]
             await asyncio.sleep(max(0, min(deadline - loop.time(), delay)))
     except asyncio.CancelledError as exc:
+        if propagate_cancel_before_settlement and monitor and not finalize and not cancel_sent:
+            raise
         raise unknown_order(order_id, quantity, average, quantity_in_coin=quantity_in_coin) from exc
     finally:
         hold.close()

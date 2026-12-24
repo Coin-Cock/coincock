@@ -2,6 +2,7 @@
 import { computed, nextTick, onDeactivated, onUnmounted, ref, watch } from 'vue'
 import { onPageRefreshMounted as onMounted, onPageRefreshActivated as onActivated } from '@/composables/app/usePageRefresh'
 import { tGlobal } from '@/i18n'
+import { getBackendI18nPayloadRawValue } from '@/i18n/backendI18nPayload'
 import api from '@/services/api/client'
 import { useAdjacentPageCache } from '@/composables/account/useAdjacentPageCache'
 import { useToast } from '@/composables/shared/useToast'
@@ -13,8 +14,10 @@ import {
 } from '@/utils/appDateTime'
 import AccountPagination from '@/components/account/AccountPagination.vue'
 import { useAccountRecordPaginationPreferences } from '@/composables/user/useAccountRecordPaginationPreferences'
+import { importProfitLossLedgers } from './profitLossLedgerImport'
 import ProfitLossTrendChart from '@/components/account/ProfitLossTrendChart.vue'
 import VisibilityIcon from '@/components/shared/VisibilityIcon.vue'
+import InfoIcon from '@/components/shared/InfoIcon.vue'
 
 const ACTIVE_LEDGER_STORAGE_KEY = 'trade_profit_loss_active_ledger'
 const ALL_LEDGERS_OPTION_ID = '__ALL__'
@@ -610,7 +613,7 @@ const allLedgerLabelStatOptions = computed(() => {
       const isSelectable = label?.is_selectable !== false
       const matchedRecordCount = Number(label?.record_count || 0)
       if (!isSelectable && matchedRecordCount <= 0) continue
-      const labelKey = normalizeLabelStatKey(labelName)
+      const labelKey = normalizeLabelStatKey(label?.key || labelName)
       if (!labelKey) continue
 
       if (!optionMap.has(labelKey)) {
@@ -2196,6 +2199,13 @@ const buildLedgerRequestParams = ({ pageOverride = null, targetRecordId = '' } =
     page_size: resolvedProfitLossRecordsPageSize.value,
     search: appliedRecordSearchKeyword.value,
   }
+  if (params.search) {
+    const keyword = normalizeRecordSearchKeyword(params.search)
+    const matchingKeys = allLedgerLabelStatOptions.value
+      .filter(({ key, name }) => key.startsWith('pnl:') && normalizeRecordSearchKeyword(name).includes(keyword))
+      .map(({ key }) => key)
+    if (matchingKeys.length) params.search_label_keys = JSON.stringify(matchingKeys)
+  }
   if (isLedgerSelected.value && activeLedgerId.value) {
     params.ledger_id = activeLedgerId.value
   }
@@ -2576,28 +2586,33 @@ const confirmRecordEdit = async () => {
   }
 }
 
+const ledgerImporting = ref(false)
 const triggerImport = () => {
-  importInputRef.value?.click?.()
+  if (!ledgerImporting.value) importInputRef.value?.click?.()
 }
 
 const handleImportFile = async (event) => {
   const file = event?.target?.files?.[0]
-  if (!file) return
+  if (!file || ledgerImporting.value) return
 
+  ledgerImporting.value = true
   try {
     const text = await file.text()
     const parsed = JSON.parse(text)
-    const { data } = await api.post('/account/profit-loss-ledgers/import', {
-      items: parsed?.items,
-    })
+    const data = await importProfitLossLedgers(api, parsed?.items)
     const importedLedgerId = String(data?.active_ledger_id || '').trim()
     activeLedgerId.value = importedLedgerId || activeLedgerId.value
     ledgerRecordsPage.value = 1
     await loadLedgers({ silent: true, preferredLedgerId: importedLedgerId, pageOverride: 1 })
     showToast('ui.app.text.profit_loss_stats_import_success')
   } catch (error) {
-    showErrorToast('ui.app.text.profit_loss_stats_import_failed', error)
+    if (error.response?.status === 413) {
+      showToast('ui.app.text.profit_loss_stats_import_failed', t('ui.app.text.profit_loss_stats_import_too_large'), 'error')
+    } else {
+      showErrorToast('ui.app.text.profit_loss_stats_import_failed', error)
+    }
   } finally {
+    ledgerImporting.value = false
     event.target.value = ''
   }
 }
@@ -2609,6 +2624,11 @@ const fetchLedgerExportPayload = async ({ scope = 'all', ledgerId = '' } = {}) =
       ledger_id: ledgerId,
     },
   })
+  for (const ledger of data?.items || []) {
+    for (const record of ledger.records || []) {
+      record.alias = getBackendI18nPayloadRawValue(record, 'alias')
+    }
+  }
   return data || {}
 }
 
@@ -3071,8 +3091,9 @@ onDeactivated(() => {
             class="profit-loss-stats__action-btn"
             :title="$t('ui.app.text.profit_loss_stats_import_tooltip')"
             @click="triggerImport"
+            :disabled="ledgerImporting"
           >
-            {{ $t('ui.app.text.profit_loss_stats_import_button') }}
+            {{ $t(ledgerImporting ? 'ui.app.text.profit_loss_stats_importing' : 'ui.app.text.profit_loss_stats_import_button') }}
           </button>
 
           <button
@@ -3151,6 +3172,18 @@ onDeactivated(() => {
               <h3 class="profit-loss-stats__ledger-title">
                 {{ activeLedger?.alias || '--' }}
               </h3>
+              <InfoIcon
+                v-if="activeLedger?.system_key === SYSTEM_LEDGER_KEY_ORDER_PNL"
+                class="profit-loss-stats__edit-btn profit-loss-stats__fifo-info"
+                :title="$t('ui.app.text.profit_loss_stats_fifo_title')"
+                width="360px"
+                tabindex="0"
+                :aria-label="$t('ui.app.text.profit_loss_stats_fifo_title')"
+              >
+                <div class="tt-desc">{{ $t('ui.app.text.profit_loss_stats_fifo_rule') }}</div>
+                <div class="tt-desc">{{ $t('ui.app.text.profit_loss_stats_fifo_example') }}</div>
+                <div class="tt-desc">{{ $t('ui.app.text.profit_loss_stats_fifo_grid') }}</div>
+              </InfoIcon>
               <button
                 v-if="canEditActiveLedgerTitle"
                 type="button"
@@ -4675,6 +4708,10 @@ onDeactivated(() => {
 
 .profit-loss-stats__edit-btn:hover {
   color: var(--accent-gold);
+}
+
+.profit-loss-stats__fifo-info {
+  cursor: help;
 }
 
 .profit-loss-stats__visibility-btn {

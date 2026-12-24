@@ -1,0 +1,12 @@
+[Unit]
+Description=CoinCock local server update socket (%i)
+
+[Socket]
+ListenStream=/run/coincock-updater/%i.sock
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+Service=coincock-updater@%i.service
+
+[Install]
+WantedBy=sockets.target

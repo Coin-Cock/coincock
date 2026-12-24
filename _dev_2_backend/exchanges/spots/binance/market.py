@@ -8,6 +8,8 @@ from strategies.alert_volume_utils import build_alert_volume_ohlcv_row
 
 
 class SpotBinanceMarketMixin:
+    rest_price_type = "LAST"
+
     def get_ws_url(self, symbols, price_env=None):
         streams = []
         for symbol in symbols or []:
@@ -20,14 +22,13 @@ class SpotBinanceMarketMixin:
         if not stream_text:
             return None
         streams = stream_text
-        is_demo = bool(self.is_demo) or str(price_env or "").strip().upper() == "DEMO"
-        base_url = self._stream_base_url()
-        if is_demo and not bool(self.is_demo):
-            try:
-                _, constants_mod, _, _ = self._sdk()
-                base_url = constants_mod.SPOT_WS_STREAMS_DEMO_URL
-            except Exception:
-                pass
+        environment = str(price_env or "").strip().upper()
+        if environment in {"DEMO", "LIVE"}:
+            _, constants_mod, _, _ = self._sdk()
+            base_url = (constants_mod.SPOT_WS_STREAMS_DEMO_URL if environment == "DEMO"
+                        else constants_mod.SPOT_WS_STREAMS_PROD_URL)
+        else:
+            base_url = self._stream_base_url()
         return f"{base_url}/stream?streams={streams}"
 
     def parse_ws_message(self, msg):

@@ -1,6 +1,7 @@
 
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from exchanges.fill_confirmation import FillEvidenceError
 import math
 import time
 import uuid
@@ -400,8 +401,12 @@ class SpotOKXTrailingMixin:
             else:
                 mapped = "UNKNOWN"
 
+            child_unconfirmed = False
             for one_child_order_id in child_order_ids:
                 child_status = await self._fetch_okx_spot_trailing_child_order_status(symbol, one_child_order_id)
+                if not child_status or str(child_status.get("status") or "").upper() in {"", "UNKNOWN"}:
+                    child_unconfirmed = True
+                    child_order_id = child_order_id or one_child_order_id
                 if child_status:
                     child_filled_qty = _spot_okx_trailing_to_float(child_status.get("filled_qty"), 0.0)
                     child_avg = _spot_okx_trailing_to_float(child_status.get("avg_price"), 0.0)
@@ -462,6 +467,7 @@ class SpotOKXTrailingMixin:
 
             return {
                 "status": mapped,
+                "status_query_issue": "CHILD" if child_unconfirmed else "",
                 "avg_price": actual_px,
                 "filled_qty": actual_sz,
                 "execution_identity": execution_identity,
@@ -478,21 +484,26 @@ class SpotOKXTrailingMixin:
                 "active_price": _spot_okx_trailing_to_float(algo_order.get("activePx"), 0.0),
             }
 
+        lookup_failed = False
         try:
             result = await self.client.privateGetTradeOrderAlgo({"instId": inst_id, "algoId": algo_id})
             data = result.get("data") or []
             if data:
                 return await _normalize_algo_payload(data[0], "detail_with_inst")
+        except FillEvidenceError:
+            raise
         except Exception:
-            pass
+            lookup_failed = True
 
         try:
             result = await self.client.privateGetTradeOrderAlgo({"algoId": algo_id})
             data = result.get("data") or []
             if data:
                 return await _normalize_algo_payload(data[0], "detail_no_inst")
+        except FillEvidenceError:
+            raise
         except Exception:
-            pass
+            lookup_failed = True
 
         try:
             pending = await self.client.privateGetTradeOrdersAlgoPending(
@@ -501,8 +512,10 @@ class SpotOKXTrailingMixin:
             p_data = pending.get("data") or []
             if p_data:
                 return await _normalize_algo_payload(p_data[0], "pending_list")
+        except FillEvidenceError:
+            raise
         except Exception:
-            pass
+            lookup_failed = True
 
         try:
             history = await self.client.privateGetTradeOrdersAlgoHistory(
@@ -511,11 +524,14 @@ class SpotOKXTrailingMixin:
             h_data = history.get("data") or []
             if h_data:
                 return await _normalize_algo_payload(h_data[0], "history_list")
+        except FillEvidenceError:
+            raise
         except Exception:
-            pass
+            lookup_failed = True
 
         return {
             "status": "UNKNOWN",
+            "status_query_issue": "PARENT" if lookup_failed else "",
             "avg_price": 0.0,
             "filled_qty": 0.0,
             "execution_identity": "",

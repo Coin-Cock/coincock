@@ -157,6 +157,7 @@ class SubscriptionRefreshMixin:
         key = stream["key"]
         if self.streams.get(key) is not stream:
             return
+        self._remember_retired_binance_bindings_no_lock(stream)
         for owner in tuple(stream["persistent_refs"]):
             keys = self.owner_to_streams.get(owner)
             if keys is not None:

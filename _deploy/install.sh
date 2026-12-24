@@ -229,6 +229,9 @@ owns_installation=1
 install -d /opt/coincock/bin /etc/coincock/caddy
 cp -R "$stage/backend" "$stage/deploy" /opt/coincock/
 install -m 0644 /opt/coincock/backend/main_app/two_step_reset.py /opt/coincock/deploy/two_step_reset.py
+install -m 0644 /opt/coincock/backend/main_app/apple_web_release.py /opt/coincock/deploy/apple_web_release.py
+install -m 0644 /opt/coincock/backend/main_app/release_signature.py /opt/coincock/deploy/release_signature.py
+install -m 0644 /opt/coincock/backend/main_app/release-signing.pub /opt/coincock/deploy/release-signing.pub
 install -m 0755 "$stage/caddy" /opt/coincock/bin/caddy
 install -m 0755 "$stage/uv/uv" /opt/coincock/bin/uv
 
@@ -282,26 +285,21 @@ install -m 0644 "$stage/deploy/coincock-lifecycle.conf" /etc/tmpfiles.d/coincock
 systemd-tmpfiles --create /etc/tmpfiles.d/coincock-lifecycle.conf
 authority=$address
 if [[ "$address" == *:* ]]; then authority="[$address]"; fi
+webhook_origin="https://$authority"
 printf 'COINCOCK_AUTH_ORIGIN=https://%s:27841\nCOINCOCK_AUTH_CA_FILE=/var/lib/coincock/coincock-ca.crt\nCOINCOCK_AUTH_WEB_SITE=/etc/coincock/caddy/AppleWeb.Caddyfile\n' \
   "$authority" > /etc/coincock/authorization-endpoint
-cat > /etc/coincock/caddy/Caddyfile <<CADDY
-{
-	admin unix//run/coincock-caddy/admin.sock
-	skip_install_trust
-	auto_https disable_redirects
-}
-https://$authority:27841 {
-	tls internal
-	reverse_proxy 127.0.0.1:27941
-}
-CADDY
+printf 'COINCOCK_WEBHOOK_ORIGIN=%s\n' "$webhook_origin" > /etc/coincock/webhook-endpoint
+python3 -B - "$stage/deploy/https_gateway.py" "$authority" <<'PY' > /etc/coincock/caddy/Caddyfile
+import runpy, sys
+print(runpy.run_path(sys.argv[1])["build_config"](sys.argv[2], 27841, 27941), end="")
+PY
 services=(coincock.service coincock-proxy.service)
 webhook_listener=$(ss -H -ltn 'sport = :443')
 if [[ -n "$webhook_listener" ]]; then
   touch /etc/coincock/webhook-port-443-in-use
 else
   install -d -m 0700 -o coincock-proxy -g coincock-proxy /var/lib/coincock/webhook
-  python3 -B "$stage/deploy/webhook_caddy.py" "$address" \
+  python3 -B "$stage/deploy/webhook_caddy.py" --admin unix//run/coincock-webhook/admin.sock "$webhook_origin" \
     "$stage/backend/strategies/alert_modules/webhook_constants.py" > /etc/coincock/caddy/Webhook.Caddyfile
   runuser -u coincock-proxy -- env XDG_DATA_HOME=/var/lib/coincock/webhook XDG_CONFIG_HOME=/var/lib/coincock/webhook \
     /opt/coincock/bin/caddy adapt --validate --adapter caddyfile --config /etc/coincock/caddy/Webhook.Caddyfile >/dev/null
@@ -312,9 +310,25 @@ for service in "${services[@]}"; do
 done
 install -m 0755 /opt/coincock/deploy/coincock /usr/local/bin/coincock
 install -m 0644 /opt/coincock/deploy/coincock-cc.sh /etc/profile.d/coincock-cc.sh
+backend_version=$(cat '/opt/coincock/backend/version_backend (Only For Release)')
+bash "$stage/deploy/install_system_updater.sh" "$stage/deploy" main coincock-app "$backend_version"
+python3 -B - "$address" "$installer_language" <<'PY' > /etc/coincock/updaters/main.json
+import json, sys
+print(json.dumps({
+    "instance": "main", "account": "coincock-app", "address": sys.argv[1], "language": sys.argv[2],
+    "download": "/var/lib/coincock/backend/update/download", "deploy": "/opt/coincock/deploy",
+    "control_port": 27841, "backend_port": 27941, "backend_unit": "coincock.service",
+    "proxy_unit": "coincock-proxy.service", "control_site": "/etc/coincock/caddy/Caddyfile",
+    "caddy": "/opt/coincock/bin/caddy", "control_admin": "unix//run/coincock-caddy/admin.sock",
+    "proxy_admin": "unix//run/coincock-caddy/admin.sock", "webhook_ports": [27941],
+    "webhook_site": "/etc/coincock/caddy/Webhook.Caddyfile", "webhook_unit": "coincock-webhook.service",
+    "webhook_admin": "unix//run/coincock-webhook/admin.sock", "webhook_caddy": "/opt/coincock/bin/caddy",
+}))
+PY
 
 start_step "$(msg step_start)"
 systemctl daemon-reload
+systemctl enable --now coincock-updater@main.socket coincock-updater-recover@main.timer
 systemctl enable --now "${services[@]}"
 
 start_step "$(msg step_ready)"

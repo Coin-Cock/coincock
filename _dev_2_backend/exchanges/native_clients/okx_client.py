@@ -187,6 +187,11 @@ class OKXNativeClient(OKXAccountAssetsMixin, BaseNativeClient):
             return self.markets
         public_api = self._ensure_public()
         response = await self._call(public_api.get_instruments, self._inst_type())
+        if self.market_type != "spot":
+            code = str(response.get("code", "")).strip()
+            if code != "0":
+                message = str(response.get("msg") or "").strip()
+                raise OKXRequestError(code, f"{code} {message}".strip())
         for row in response.get("data") or []:
             market = self._map_market(row)
             if market:

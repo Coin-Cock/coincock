@@ -9,6 +9,7 @@ from strategies.order_submission import submission_handler
 from strategies.chase_native import supports_native_chase
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from exchanges.utils import build_task_runtime_log_tag, dlog
+from exchanges.contract_order_rules import ContractOrderRulesError
 from exchanges.fill_confirmation import FillEvidenceError, unknown_order
 from exchanges.order_outcome import submit_order_once
 
@@ -120,13 +121,13 @@ class InstantSubmission:
                 receipt = await pending
             except asyncio.CancelledError as exc:
                 raise unknown_order() from exc
-            except FillEvidenceError:
+            except (ContractOrderRulesError, FillEvidenceError):
                 raise
             except Exception as exc:
                 if not self.received_response and not has_exchange_response(exc):
                     raise
                 receipt = {"error": str(exc)}
-        except FillEvidenceError:
+        except (ContractOrderRulesError, FillEvidenceError):
             raise
         except Exception as exc:
             if not self.received_response and not has_exchange_response(exc):
@@ -148,17 +149,18 @@ class InstantSubmission:
         raise SubmissionFinished()
 
     async def market(self, *, adapter, symbol, side, action, amount, quote_amount,
-                     reference_price, limit_price, time_in_force):
+                     reference_price, limit_price, time_in_force, order_market_info=None):
+        order_options = {"order_market_info": order_market_info} if order_market_info is not None else {}
         if limit_price > 0 and time_in_force in {"IOC", "FOK"}:
             await self.submit(adapter.place_limit_common, symbol, side, amount, limit_price,
-                              action=action, timeInForce=time_in_force)
+                              action=action, timeInForce=time_in_force, **order_options)
         else:
             # Other futures adapters enter the submission boundary after preparing position direction and contract quantities.
             if not callable(getattr(adapter, 'place_market_common', None)):
                 return
             await self.submit(adapter.place_market_common, symbol, side, amount, action=action,
                               orderMode="BY_QUOTE" if quote_amount > 0 else "BY_BASE",
-                              quoteAmount=quote_amount, referencePrice=reference_price)
+                               quoteAmount=quote_amount, referencePrice=reference_price, **order_options)
 
 
 async def run(task_id, tasks_db, cancel_event, **kwargs):

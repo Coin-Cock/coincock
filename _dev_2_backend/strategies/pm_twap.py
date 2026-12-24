@@ -149,7 +149,7 @@ async def _wait_for_start(
                 context_label="PM_TWAP",
                 price_type=activation_price_type,
             )
-            price_ok = current_price >= trigger_price if trigger_condition == ">=" else current_price <= trigger_price
+            price_ok = current_price > 0 and (current_price >= trigger_price if trigger_condition == ">=" else current_price <= trigger_price)
         delay_state = fi18n("ui.backend.text.condition_ok" if time_ok else "ui.backend.text.condition_waiting")
         price_state = fi18n("ui.backend.text.condition_ok" if price_ok else "ui.backend.text.condition_waiting")
         if delay_hours > 0 and trigger_price > 0:
@@ -581,6 +581,14 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
                     min_notional=min_notional,
                     step_size=step_size,
                 )
+                if _reference_price <= 0:
+                    task["progress"] = fi18n("ui.backend.text.waiting_market_data")
+                    pm_touch(task)
+                    result = await sleep_interruptibly(cancel_event, min(time_left, 0.4), task)
+                    force_fill_remaining_requested = result == "force_fill_remaining"
+                    continue
+                if task.get("progress") == fi18n("ui.backend.text.waiting_market_data"):
+                    task["progress"] = ""
                 min_required = smart_min_chunk * Decimal("0.9")
                 if index > 1 and min_required > DECIMAL_ZERO and remaining < min_required:
                     break

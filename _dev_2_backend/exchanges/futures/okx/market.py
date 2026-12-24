@@ -1,5 +1,6 @@
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from exchanges.contract_order_rules import require_contract_face_value
 import json
 
 
@@ -111,25 +112,24 @@ class OKXMarketMixin:
             await self.init_client()
         markets = await self.client.load_markets()
 
-        market = markets.get(symbol_input)
-        if not market:
-            full_symbol = str(symbol_input).replace("_", "/") + ":USDT"
-            market = markets.get(full_symbol)
-        if not market:
-            base = str(symbol_input).split("_")[0]
-            market = markets.get(f"{base}/USDT:USDT")
+        instrument = self.client._native_inst_id(symbol_input)
+        market = markets.get(symbol_input) or markets.get(instrument)
+        if not market and str(symbol_input).isalnum():
+            market = markets.get(f"{str(symbol_input).upper()}/USDT:USDT")
         if not market:
             raise Exception(fi18n('ui.backend.text.market_get_market_info_006', {'p0': str(symbol_input)}))
 
         min_notional = 0.0
         if "limits" in market and "cost" in market["limits"]:
             min_notional = float(market["limits"]["cost"]["min"] or 0)
+        contract_size = require_contract_face_value(market.get("contractSize"))
         return self.build_market_info(
             symbol=market["symbol"],
             step_size=None,
             tick_size=market["precision"]["price"],
             min_notional=min_notional,
-            contract_size=market.get("contractSize") or 1.0,
+            min_size=float((market.get("limits") or {}).get("amount", {}).get("min") or 0) * float(contract_size),
+            contract_size=contract_size,
             driver_step_size=market["precision"]["amount"],
             driver_unit=fi18n('ui.backend.text.adapter_build_market_info_001'),
         )

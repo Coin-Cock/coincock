@@ -15,6 +15,8 @@ from main_app.log_text import log_message
 def revoke_grants(store, grant_id):
     db = store.db
     with store.transaction():
+        if grant_id is None:
+            db.execute("DELETE FROM operator_pairing_codes")
         ids = db.execute("SELECT id FROM authorizations ORDER BY id").fetchall() if grant_id is None else (
             db.execute("SELECT id FROM authorizations WHERE id=?", (grant_id,)).fetchall()
         )

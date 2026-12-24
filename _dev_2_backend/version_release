@@ -1,3 +1,60 @@
+[0.1.4]
+# Changelog (English)
+
+0.1.4 - Release Date : 2026-12-24
+
+Frontend version : 0005
+Backend version : 0005
+
+## Added
+- In-app backend updates can now install the backend service and server configuration together, including HTTPS gateway rules, system services, and operator tools. The log viewer shows server update progress. This release includes a one-time VPS migration for servers installed with the official v0.1.0 through v0.1.3 installer. Follow the urgent notice in the Notification Center to migrate the server, then update the client.
+- CoinCock now signs a release manifest covering the installation and update packages. Clients and servers with this release's verification support check the publisher signature and recheck the files before installation.
+- Added a red warning beside the Webhook URL and an optional pop-up when opening the Webhook form. Task cards let you click the hidden-link caption to copy the URL. Replacing a link records its revocation in the alert log.
+
+## Changed
+- Webhook alerts accept HTTPS POST requests from external platforms, including TradingView, using a private URL with a secret for each alert. Links stay valid while the alert is active, unless replaced. They expire when the alert ends or the backend shuts down. After an unexpected shutdown, the backend clears leftover links before it starts accepting requests.
+- Two-step verification now scopes the three-minute approval to the client session that verified. All update types require verification when two-step verification is enabled, including frontend-only updates.
+- The server checks authorization before reading protected request bodies and applies size limits. The authorization page can lift an IP ban when you enter a valid Auth Code, subject to a separate rate limit. Large profit and loss ledger imports are uploaded in batches automatically.
+- Order P&L uses first-in, first-out matching across accts and exchanges for trades on the same market, instrument, and position side. Notes show which opening fills were matched to each closing fill.
+
+## Fixed
+- Wiping all device authorizations on the VPS also invalidates unused Auth Codes. Notification pop-ups display messages as plain text.
+- Improved how exchange acct data and Telegram, X, and Discord credentials are saved. A failed save preserves the previous data, and a missing or invalid monitoring key can no longer overwrite stored credentials.
+- Fixed order sizing for Gate and OKX contracts, price tick alignment for exchange orders, and the selection of live or demo market data for Binance accts.
+- Fixed Chase order cancellation, remaining qty, and timeout handling across spot and futures, including Bitget market fallback. Fixed TWAP settlement and remaining qty handling at expiry, and added retries when exchange-native trailing order status is temporarily unavailable.
+- Fixed grid startup when prices are unavailable and how directional grids replenish orders at range boundaries. CFswing01 retries eligible failed break-even order setups.
+- Improved prediction-market price refresh when a quote goes stale and made saved task and plan snapshots consistent during concurrent changes.
+- Aligned the Set Alert button with adjacent controls in the Webhook form.
+
+# 更新日志 中文
+
+0.1.4 - 发布日期 : 2026-12-24
+
+前端版本 : 0005
+后端版本 : 0005
+
+## 新增
+- 应用内后端更新现可同时安装后端主服务和服务器配置，包括 HTTPS 网关规则、系统服务和运维工具。更新期间可在日志窗口查看服务器更新进度。本版提供一次性 VPS 迁移工具，适用于通过官方一键安装部署的 v0.1.0 至 v0.1.3。请按「通知中心」的紧急通知迁移服务器，再更新客户端。
+- 安装包和更新包随附 CoinCock 签名的发布清单。从本版起，客户端和服务器会验证发布者签名，并在安装前复验所需文件。
+- Webhook URL 旁新增红字保密警告，进入 Webhook 表单时也可选择弹窗提醒。任务卡可以点击「链接已隐藏，点击复制」复制链接。更换链接后，警报日志会记录旧链接已作废。
+
+## 变更
+- Webhook 警报可通过 HTTPS POST 接收 TradingView 等外部平台的推送，每条警报使用带有专用密钥的私密链接。警报生效期间可以持续使用同一链接，也可主动更换。警报结束或后端停止时，链接自动失效。遇到意外退出，后端会在下次开放服务前清除残留链接。
+- 双重验证通过后的 3 分钟免验仅适用于完成验证的客户端会话。开启双重验证后，所有类型的更新都要满足验证要求，包括仅前端更新。
+- 后端在读取受保护请求的内容前先验证授权，并限制请求体大小。IP 地址被封禁后，可在「鉴权登录」页使用有效授权码解封，配对入口单独限频。导入大账本时，客户端会自动分批上传。
+- 订单盈亏改为先进先出法。同一市场类型、品种和持仓方向的成交可跨账户、跨交易所配对。备注会列出为每笔平仓或卖出配对的开仓或买入记录。
+
+## 修复
+- 在 VPS 注销全部设备授权时，也会作废未使用的授权码。提示弹窗统一按纯文本显示消息。
+- 改善交易所账号资料及 Telegram、X、Discord 凭据的保存保护。写入失败时保留原数据。监控密钥缺失或无效时，已有凭据不会被覆盖。
+- 修复 Gate 和 OKX 合约下单时币量与张数的换算问题、交易所委托价格步长对齐问题，以及币安账户使用正式或模拟行情的选择问题。
+- 修复现货和合约追单的撤单确认、剩余数量和超时处理，包括 Bitget 合约转市价补单。修复 TWAP 到期后核对成交和补足剩余数量的问题。交易所原生跟踪单暂时查不到状态时会继续重试。
+- 修复网格启动取价失败和方向性网格在区间边界补挂开仓单的问题。CFswing01 创建保本任务失败且满足重试条件时，会自动重试。
+- 改善预测市场报价过期后的补查。并行修改任务或计划时，后端能保存同一时刻的完整状态。
+- 修正 Webhook 表单的「设置警报」按钮与相邻控件的对齐。
+
+
+
 [0.1.3]
 # Changelog (English)
 

@@ -252,9 +252,15 @@ async def run(
                     settle_average_window(task, trigger_limit, task["realtime_stats"]["trigger_count"])
                     pm_touch(task)
                     return
+                update_pm_alert_price_stats(task, price_payload, 0.0)
+                if not task.get("trigger_signal"):
+                    task["progress"] = fi18n("ui.backend.text.waiting_market_data")
+                pm_touch(task)
                 await asyncio.sleep(average.delay(now_ts, sample_delay) if average is not None else 0.35)
                 continue
 
+            if task.get("progress") == fi18n("ui.backend.text.waiting_market_data"):
+                task["progress"] = fi18n("ui.backend.text.monitoring")
             average_ready = True
             if average is not None:
                 now_ts = datetime.now(timezone.utc).timestamp()

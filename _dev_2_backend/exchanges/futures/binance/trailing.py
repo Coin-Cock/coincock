@@ -3,6 +3,7 @@ from main_app.frontend_i18n import frontend_i18n as fi18n
 from decimal import Decimal, ROUND_HALF_UP
 
 from exchanges.core import extract_execution_identity
+from exchanges.fill_confirmation import FillEvidenceError
 from exchanges.utils import adjust_price, adjust_quantity
 
 
@@ -126,8 +127,10 @@ class BinanceTrailingMixin:
         try:
             algo_response = await self._get_algo_order(symbol=symbol, algo_id=order_id)
             algo_order = self._extract_algo_payload(algo_response)
+        except FillEvidenceError:
+            raise
         except Exception:
-            algo_order = {}
+            return {"status": "UNKNOWN", "status_query_issue": "PARENT"}
 
         actual_order_id = str(algo_order.get("actualOrderId") or "").strip() or None
         algo_status = _map_binance_status(algo_order.get("algoStatus") or algo_order.get("status"))
@@ -183,8 +186,13 @@ class BinanceTrailingMixin:
                     "child_order_id": actual_order_id,
                     "reconcile_order_id": actual_order_id,
                 }
+            except FillEvidenceError:
+                raise
             except Exception:
-                pass
+                return {
+                    "status": "UNKNOWN", "status_query_issue": "CHILD",
+                    "child_order_id": actual_order_id, "reconcile_order_id": actual_order_id,
+                }
 
         return {
             "status": algo_status,

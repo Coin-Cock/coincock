@@ -38,6 +38,7 @@ const layoutRows = ref([])
 const layoutInitialized = ref(false)
 const selectedAccountId = ref('')
 const loadingApiAccounts = ref(false)
+const accountStorageErrorKey = ref('')
 const savingLayout = ref(false)
 const modeGuideQueue = ref([])
 const tradingAccountsActive = ref(true)
@@ -84,7 +85,19 @@ const selectedAccount = computed(
 )
 
 const showApiAccountError = (error, fallbackKey = 'ui.app.text.api_accounts_save_failed') => {
-  window.alert(error?.response?.data?.detail || tGlobal(fallbackKey))
+  const detail = error?.response?.data?.detail
+  switch (detail?.code) {
+    case 'api_accounts_storage_corrupt':
+    case 'api_accounts_storage_unreadable':
+    case 'api_accounts_storage_sync_uncertain':
+      accountStorageErrorKey.value = `ui.app.text.${detail.code}`
+      return
+    case 'api_accounts_storage_write_failed':
+      window.alert(tGlobal('ui.app.text.api_accounts_storage_write_failed'))
+      return
+    default:
+      window.alert(typeof detail === 'string' ? detail : tGlobal(fallbackKey))
+  }
 }
 
 const ensureLayoutRows = () => {
@@ -127,6 +140,7 @@ const refreshManagedAccounts = async () => {
     layoutRows.value = normalizeLayoutRows(snapshot.rows)
     layoutInitialized.value = true
     ensureLayoutRows()
+    accountStorageErrorKey.value = ''
   } catch (error) {
     showApiAccountError(error, 'ui.app.text.api_accounts_load_failed')
   } finally {
@@ -142,24 +156,23 @@ const refreshVisibleAccounts = async () => {
   }
 }
 
-onMounted(async () => {
-  await loadAccounts(selectedAccountRef)
+const reloadAccounts = async () => {
   await refreshManagedAccounts()
-  ensureLayoutRows()
-})
+  if (!accountStorageErrorKey.value) await refreshVisibleAccounts()
+}
+
+onMounted(reloadAccounts)
 
 const persistLayoutRows = async (rows) => {
-  if (savingLayout.value) return rows
+  if (savingLayout.value) return
   const normalizedRows = normalizeLayoutRows(rows)
   savingLayout.value = true
   try {
     const savedRows = await saveApiAccountLayout(normalizedRows)
     layoutRows.value = savedRows.length ? normalizeLayoutRows(savedRows) : normalizedRows
     await refreshVisibleAccounts()
-    return layoutRows.value
   } catch (error) {
     showApiAccountError(error)
-    return normalizedRows
   } finally {
     savingLayout.value = false
   }
@@ -208,9 +221,7 @@ const handleAddAccount = async (account) => {
 }
 
 const handleAddRow = async () => {
-  const nextRows = [...layoutRows.value, createLayoutRow()]
-  layoutRows.value = nextRows
-  await persistLayoutRows(nextRows)
+  await persistLayoutRows([...layoutRows.value, createLayoutRow()])
 }
 
 const handleDeleteRow = async (rowId) => {
@@ -218,8 +229,7 @@ const handleDeleteRow = async (rowId) => {
     if (row.id !== rowId) return true
     return Array.isArray(row.items) && row.items.length > 0
   })
-  layoutRows.value = nextRows.length ? nextRows : [createLayoutRow()]
-  await persistLayoutRows(layoutRows.value)
+  await persistLayoutRows(nextRows.length ? nextRows : [createLayoutRow()])
 }
 
 const handleMoveAccount = async ({ accountId, rowId, index }) => {
@@ -241,7 +251,6 @@ const handleMoveAccount = async ({ accountId, rowId, index }) => {
     align: targetRow.align === 'right' ? 'right' : 'left',
     items: nextItems,
   }
-  layoutRows.value = rowsWithoutAccount
   await persistLayoutRows(rowsWithoutAccount)
 }
 
@@ -310,41 +319,49 @@ const handleDeleteAccount = async (accountId) => {
 
 <template>
   <div class="account-management-trading-platform">
-    <ApiAccountSetupPanel
-      v-if="!isWebsiteDemo"
-      :existing-account-ids="existingAccountIdentityList"
-      :mode-guide-open="Boolean(activeModeGuide)"
-      @add-account="handleAddAccount"
-      @open-mode-guide="openModeGuide"
-    />
+    <div v-if="accountStorageErrorKey">
+      <p role="alert">{{ tGlobal(accountStorageErrorKey) }}</p>
+      <button class="action-btn" type="button" :disabled="loadingApiAccounts" @click="reloadAccounts">
+        {{ tGlobal('ui.app.text.api_accounts_retry_load') }}
+      </button>
+    </div>
+    <template v-else>
+      <ApiAccountSetupPanel
+        v-if="!isWebsiteDemo"
+        :existing-account-ids="existingAccountIdentityList"
+        :mode-guide-open="Boolean(activeModeGuide)"
+        @add-account="handleAddAccount"
+        @open-mode-guide="openModeGuide"
+      />
 
-    <ApiAccountModeGuideDialog
-      v-if="!isWebsiteDemo && activeModeGuide"
-      :key="activeModeGuide.id"
-      :exchange-id="activeModeGuide.exchangeId"
-      :automatic="activeModeGuide.automatic"
-      :require-reading="activeModeGuide.requireReading"
-      @dismiss="dismissModeGuide"
-    />
+      <ApiAccountModeGuideDialog
+        v-if="!isWebsiteDemo && activeModeGuide"
+        :key="activeModeGuide.id"
+        :exchange-id="activeModeGuide.exchangeId"
+        :automatic="activeModeGuide.automatic"
+        :require-reading="activeModeGuide.requireReading"
+        @dismiss="dismissModeGuide"
+      />
 
-    <ApiAccountLayoutPanel
-      :rows="layoutRows"
-      :accounts="allAccounts"
-      :selected-account-id="selectedAccountId"
-      @add-row="handleAddRow"
-      @delete-row="handleDeleteRow"
-      @select-account="selectedAccountId = $event"
-      @move-account="handleMoveAccount"
-      @update-trading-panel-visibility="handleUpdateTradingPanelVisibility"
-    />
+      <ApiAccountLayoutPanel
+        :rows="layoutRows"
+        :accounts="allAccounts"
+        :selected-account-id="selectedAccountId"
+        @add-row="handleAddRow"
+        @delete-row="handleDeleteRow"
+        @select-account="selectedAccountId = $event"
+        @move-account="handleMoveAccount"
+        @update-trading-panel-visibility="handleUpdateTradingPanelVisibility"
+      />
 
-    <ApiAccountDetailPanel
-      v-if="selectedAccount"
-      :account="selectedAccount"
-      @rename-account="handleRenameAccount"
-      @update-network="handleUpdateNetwork"
-      @delete-account="handleDeleteAccount"
-    />
+      <ApiAccountDetailPanel
+        v-if="selectedAccount"
+        :account="selectedAccount"
+        @rename-account="handleRenameAccount"
+        @update-network="handleUpdateNetwork"
+        @delete-account="handleDeleteAccount"
+      />
+    </template>
   </div>
 </template>
 

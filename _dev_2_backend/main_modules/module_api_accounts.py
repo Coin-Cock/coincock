@@ -20,6 +20,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from exchanges.utils import dlog
+from main_app.atomic_json import DirectorySyncError, write_json_atomically
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from main_app.two_step_verification import require_two_step
 
@@ -208,40 +209,63 @@ def _empty_state() -> Dict[str, Any]:
     return {"version": API_ACCOUNTS_VERSION, "accounts": [], "layout_rows": []}
 
 
+class ApiAccountStorageError(HTTPException):
+    def __init__(self, code: str, *, errno: Optional[int] = None) -> None:
+        super().__init__(status_code=503, detail={"code": code})
+        dlog("API", log_message(
+            "main_modules_module_api_accounts.storage_error", code, errno if errno is not None else "-",
+        ))
+
+
 def _read_state_unlocked() -> Dict[str, Any]:
-    if not API_ACCOUNTS_PATH.exists():
-        return _empty_state()
     try:
         payload = json.loads(API_ACCOUNTS_PATH.read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
         return _empty_state()
-    if not isinstance(payload, dict):
-        return _empty_state()
+    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
+        raise ApiAccountStorageError("api_accounts_storage_corrupt") from exc
+    except OSError as exc:
+        raise ApiAccountStorageError("api_accounts_storage_unreadable", errno=exc.errno) from exc
 
-    accounts = payload.get("accounts")
-    layout_rows = payload.get("layout_rows")
-    return {
-        "version": API_ACCOUNTS_VERSION,
-        "accounts": accounts if isinstance(accounts, list) else [],
-        "layout_rows": layout_rows if isinstance(layout_rows, list) else [],
-    }
+    if (
+        not isinstance(payload, dict)
+        or type(payload.get("version")) is not int
+        or payload["version"] != API_ACCOUNTS_VERSION
+        or not isinstance(payload.get("accounts"), list)
+        or not isinstance(payload.get("layout_rows"), list)
+    ):
+        raise ApiAccountStorageError("api_accounts_storage_corrupt")
+    for account in payload["accounts"]:
+        if (
+            not isinstance(account, dict)
+            or not isinstance(account.get("account_id"), str)
+            or not account["account_id"].strip()
+            or not isinstance(account.get("exchange_id"), str)
+            or not account["exchange_id"].strip()
+            or not isinstance(account.get("encrypted_params"), dict)
+        ):
+            raise ApiAccountStorageError("api_accounts_storage_corrupt")
+    for row in payload["layout_rows"]:
+        if (
+            not isinstance(row, dict)
+            or not isinstance(row.get("items"), list)
+            or any(not isinstance(item, str) for item in row["items"])
+        ):
+            raise ApiAccountStorageError("api_accounts_storage_corrupt")
+    return payload
 
 
 def _write_state_unlocked(state: Dict[str, Any]) -> None:
-    _ensure_data_dir()
-    API_ACCOUNTS_PATH.write_text(
-        json.dumps(
-            {
-                "version": API_ACCOUNTS_VERSION,
-                "accounts": deepcopy(state.get("accounts") if isinstance(state.get("accounts"), list) else []),
-                "layout_rows": deepcopy(state.get("layout_rows") if isinstance(state.get("layout_rows"), list) else []),
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    try:
+        _ensure_data_dir()
+        write_json_atomically(API_ACCOUNTS_PATH, state)
+    except DirectorySyncError as exc:
+        _sync_managed_api_keys_cache_unlocked(state)
+        raise ApiAccountStorageError("api_accounts_storage_sync_uncertain", errno=exc.errno) from exc
+    except OSError as exc:
+        raise ApiAccountStorageError("api_accounts_storage_write_failed", errno=exc.errno) from exc
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ApiAccountStorageError("api_accounts_storage_write_failed") from exc
 
 
 def _ensure_storage_key_dir() -> None:
@@ -592,7 +616,10 @@ def sync_managed_api_keys_cache() -> Dict[str, Dict[str, Dict[str, Any]]]:
 def managed_api_keys_reference() -> Dict[str, Dict[str, Dict[str, Any]]]:
     with _STATE_LOCK:
         if not MANAGED_API_KEYS:
-            _sync_managed_api_keys_cache_unlocked()
+            try:
+                _sync_managed_api_keys_cache_unlocked()
+            except ApiAccountStorageError:
+                pass  # The read error was logged. Keep startup available for recovery.
         return MANAGED_API_KEYS
 
 
@@ -665,6 +692,7 @@ def list_managed_accounts(
                 for account in state.get("accounts", [])
                 if isinstance(account, dict)
             ]
+            _sync_managed_api_keys_cache_unlocked(state)
             return {
                 "accounts": accounts,
                 "layout_rows": _normalize_layout_rows(state.get("layout_rows")),
@@ -725,6 +753,8 @@ async def create_managed_account(
             exchange_id,
             _decrypt_transport_json(payload.encrypted_params, session_key),
         )
+        with _STATE_LOCK:
+            _read_state_unlocked()
         await _validate_new_account_withdrawal_permission(
             exchange_id, account_id, params, bool(payload.is_demo),
         )

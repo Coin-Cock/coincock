@@ -2,9 +2,20 @@ from decimal import Decimal, ROUND_FLOOR
 
 from exchanges.core import extract_execution_identity
 from exchanges.native_clients.binance_client import BinanceAPIException
+from exchanges.utils import align_price_to_tick
+from main_app.frontend_i18n import frontend_i18n as fi18n
 
 
 class BinanceOrdersMixin:
+    async def _limit_order_values(self, symbol, quantity, price):
+        market_info = await self.get_market_info(symbol)
+        price_dec = align_price_to_tick(price, market_info["tick_size"])
+        if not price_dec.is_finite() or price_dec <= 0:
+            raise ValueError(fi18n('ui.backend.text.base_place_limit_common_002'))
+        step_dec = Decimal(str(market_info["step_size"])).normalize()
+        quantity_dec = Decimal(str(quantity)).quantize(step_dec, rounding=ROUND_FLOOR)
+        return format(quantity_dec, "f"), format(price_dec, "f")
+
     async def _create_algo_order(self, **params):
         if not self.client:
             await self.init_client()
@@ -134,22 +145,7 @@ class BinanceOrdersMixin:
         else:
             position_side = "LONG" if str(side or "").upper() == "SELL" else "SHORT"
 
-        try:
-            market_info = await self.get_market_info(symbol)
-            tick_dec = Decimal(str(market_info["tick_size"])).normalize()
-            step_dec = Decimal(str(market_info["step_size"])).normalize()
-
-            price_dec = Decimal(str(price))
-            price_final = price_dec.quantize(tick_dec, rounding=ROUND_FLOOR)
-
-            qty_dec = Decimal(str(qty))
-            qty_final = qty_dec.quantize(step_dec, rounding=ROUND_FLOOR)
-
-            price_str = format(price_final, "f")
-            qty_str = format(qty_final, "f")
-        except Exception:
-            price_str = str(price)
-            qty_str = str(qty)
+        qty_str, price_str = await self._limit_order_values(symbol, qty, price)
 
         def _as_bool(value):
             if isinstance(value, bool):
@@ -209,22 +205,7 @@ class BinanceOrdersMixin:
         if not self.client:
             await self.init_client()
 
-        try:
-            market_info = await self.get_market_info(symbol)
-            tick_dec = Decimal(str(market_info["tick_size"])).normalize()
-            step_dec = Decimal(str(market_info["step_size"])).normalize()
-
-            price_dec = Decimal(str(price))
-            price_final = price_dec.quantize(tick_dec, rounding=ROUND_FLOOR)
-
-            qty_dec = Decimal(str(quantity))
-            qty_final = qty_dec.quantize(step_dec, rounding=ROUND_FLOOR)
-
-            price_str = format(price_final, "f")
-            qty_str = format(qty_final, "f")
-        except Exception:
-            price_str = str(price)
-            qty_str = str(quantity)
+        qty_str, price_str = await self._limit_order_values(symbol, quantity, price)
 
         response = await self.client.futures_modify_order(
             symbol=symbol,

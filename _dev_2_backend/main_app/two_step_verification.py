@@ -12,7 +12,7 @@ from urllib.parse import quote, urlencode
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, Request
 
-from main_app.authorization_store import AuthorizationError, get_authorization_store
+from main_app.authorization_store import AuthorizationError, digest, get_authorization_store
 from main_app.two_step_reset import clear_two_step
 from main_app.two_step_secret_storage import decrypt_seed, encrypt_seed, load_key
 
@@ -23,6 +23,7 @@ VERIFICATION_SECONDS = 180
 ATTEMPT_LIMIT = 5
 ISSUER = "CoinCock"
 KEY_PATH = Path(__file__).resolve().parents[1] / "data" / "security" / "two_step_keys" / "wrapping.key"
+VERIFICATION_HEADER = "x-two-step-window"
 
 
 def fail(code, status=403):
@@ -68,8 +69,10 @@ class TwoStepVerification:
                 attempts INTEGER NOT NULL,
                 expires_at INTEGER NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS two_step_verifications (
-                grant_id INTEGER PRIMARY KEY REFERENCES authorizations(id) ON DELETE CASCADE,
+            CREATE TABLE IF NOT EXISTS two_step_client_windows (
+                token_hash TEXT PRIMARY KEY,
+                grant_id INTEGER NOT NULL REFERENCES authorizations(id) ON DELETE CASCADE,
+                setting_id INTEGER NOT NULL DEFAULT 1 REFERENCES two_step_settings(id) ON DELETE CASCADE,
                 verified_at REAL NOT NULL
             );
         """)
@@ -77,13 +80,14 @@ class TwoStepVerification:
     def enabled(self):
         return self.db.execute("SELECT 1 FROM two_step_settings WHERE id=1").fetchone() is not None
 
-    def status(self, grant_id):
+    def status(self, grant_id, token=None):
+        token_hash = digest(token) if token and re.fullmatch(r"[A-Za-z0-9_-]{43}", token) else None
         row = self.db.execute("""
             SELECT v.verified_at
             FROM two_step_settings s
-            LEFT JOIN two_step_verifications v ON v.grant_id=?
+            LEFT JOIN two_step_client_windows v ON v.token_hash=? AND v.grant_id=?
             WHERE s.id=1
-        """, (grant_id,)).fetchone()
+        """, (token_hash, grant_id)).fetchone()
         verified_at = row["verified_at"] if row is not None else None
         return {
             "enabled": row is not None,
@@ -93,10 +97,12 @@ class TwoStepVerification:
         }
 
     def record_verification(self, grant_id, now):
+        token = secrets.token_urlsafe(32)
+        self.db.execute("DELETE FROM two_step_client_windows WHERE verified_at<=?", (now - VERIFICATION_SECONDS,))
         self.db.execute("""
-            INSERT INTO two_step_verifications VALUES (?, ?)
-            ON CONFLICT(grant_id) DO UPDATE SET verified_at=excluded.verified_at
-        """, (grant_id, now))
+            INSERT INTO two_step_client_windows(token_hash, grant_id, verified_at) VALUES (?, ?, ?)
+        """, (digest(token), grant_id, now))
+        return token
 
     def require_grant(self, grant_id):
         try:
@@ -161,8 +167,8 @@ class TwoStepVerification:
             if step is None:
                 fail("TWO_STEP_INVALID")
             self.db.execute("INSERT INTO two_step_settings VALUES (1, ?, ?)", (setup["encrypted_seed"], step))
-            self.record_verification(grant_id, now)
             self.db.execute("DELETE FROM two_step_setups")
+            return self.record_verification(grant_id, now)
 
     def verify(self, grant_id, code):
         self.allow_attempt(0, int(time.time()))
@@ -171,7 +177,7 @@ class TwoStepVerification:
             now = time.time()
             step = self.verify_enabled_code(code, int(now))
             self.db.execute("UPDATE two_step_settings SET last_step=? WHERE id=1", (step,))
-            self.record_verification(grant_id, now)
+            return self.record_verification(grant_id, now)
 
     def verify_enabled_code(self, code, now):
         settings = self.db.execute("SELECT encrypted_seed, last_step FROM two_step_settings WHERE id=1").fetchone()
@@ -182,14 +188,14 @@ class TwoStepVerification:
             fail("TWO_STEP_INVALID")
         return step
 
-    def disable(self, grant_id):
+    def disable(self, grant_id, token):
         with self.authorization.transaction():
             self.require_grant(grant_id)
-            self.require_recent_verification(grant_id)
+            self.require_recent_verification(grant_id, token)
             clear_two_step(self.db)
 
-    def require_recent_verification(self, grant_id):
-        if self.status(grant_id)["requires_verification"]:
+    def require_recent_verification(self, grant_id, token):
+        if self.status(grant_id, token)["requires_verification"]:
             fail("TWO_STEP_REQUIRED")
 
 
@@ -199,4 +205,6 @@ def get_two_step_verification():
 
 
 def require_two_step(request: Request):
-    get_two_step_verification().require_recent_verification(request.state.authorization_id)
+    get_two_step_verification().require_recent_verification(
+        request.state.authorization_id, request.headers.get(VERIFICATION_HEADER),
+    )

@@ -22,6 +22,7 @@ class OKXAdapter(
     BaseFuturesSDKAdapter,
 ):
     exchange_id = "okx"
+    uses_contract_order_quantity = True
     native_client_cls = OKXNativeClient
     require_password = True
     single_market_execution = True

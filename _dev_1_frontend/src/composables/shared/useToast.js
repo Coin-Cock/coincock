@@ -22,7 +22,6 @@ export function useToast() {
    * @param {string} options.size - 类型 (normal, small)
    * @param {string} options.preference - 大号浮窗对应的偏好项
    * @param {boolean} options.force - 是否忽略浮窗显示偏好
-   * @param {boolean} options.plainText - 是否将标题和内容作为纯文本显示
    * @param {Function} options.onClick - 点击通知时调用
    */
   const addToast = ({
@@ -33,7 +32,6 @@ export function useToast() {
     size = 'normal',
     preference,
     force = false,
-    plainText = false,
     onClick,
   }) => {
     // 过滤逻辑
@@ -50,7 +48,7 @@ export function useToast() {
     const finalDuration = duration !== undefined ? duration : defaultDuration
 
     const id = idCounter++
-    const toast = { id, title, message, type, duration: finalDuration, size, plainText, onClick }
+    const toast = { id, title, message, type, duration: finalDuration, size, onClick }
     toasts.value.push(toast)
 
     // [小窗独立计时器]

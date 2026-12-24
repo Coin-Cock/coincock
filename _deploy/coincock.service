@@ -10,11 +10,13 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=COINCOCK_UPDATE_ROOT=/var/lib/coincock/backend/update
 Environment=COINCOCK_VERSION_RELEASE_FILE=/var/lib/coincock/backend/version_release
 Environment=COINCOCK_UPDATE_UV=/opt/coincock/bin/uv
+Environment=COINCOCK_SYSTEM_UPDATE_SOCKET=/run/coincock-updater/main.sock
 Environment=UV_NO_CACHE=1
 ExecStart=/opt/coincock/venv/bin/python -B /opt/coincock/deploy/serve_backend.py 27941
 Environment=COINCOCK_LIFECYCLE_LOG=/var/log/coincock/coincock.service.jsonl
 EnvironmentFile=/etc/coincock/lifecycle-language
 EnvironmentFile=/etc/coincock/authorization-endpoint
+EnvironmentFile=/etc/coincock/webhook-endpoint
 ExecStartPost=-+/usr/bin/python3 -I -B /opt/coincock/deploy/lifecycle_log.py %n started ${COINCOCK_LIFECYCLE_LANGUAGE}
 ExecStopPost=-+/usr/bin/python3 -I -B /opt/coincock/deploy/lifecycle_log.py %n stopped ${COINCOCK_LIFECYCLE_LANGUAGE}
 Restart=always

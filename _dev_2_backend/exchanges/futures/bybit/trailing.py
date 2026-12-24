@@ -4,6 +4,7 @@ import time
 from decimal import Decimal, ROUND_HALF_UP
 
 from exchanges.core import extract_execution_identity
+from exchanges.fill_confirmation import FillEvidenceError
 
 from .trailing_handle import (
     build_bybit_trailing_order_id,
@@ -119,7 +120,6 @@ class BybitTrailingMixin:
             "activated": activation_val <= 0,
             "exchange_order_id": None,
         }
-        await self._fetch_bybit_trailing_fill_snapshot(symbol, parse_bybit_trailing_order_id(handle_id), created_ms)
         return handle_id
 
     async def get_trailing_order_status(self, symbol, order_id):
@@ -131,20 +131,31 @@ class BybitTrailingMixin:
             return await self.get_order_status(symbol, order_id)
 
         now_ms = int(time.time() * 1000)
-        fill_qty, avg_price, execution_identity = await self._fetch_bybit_trailing_fill_snapshot(symbol, handle, now_ms)
         settings = getattr(self, "_bybit_trailing_settings", {}).get(str(order_id))
+        child_query_failed = False
+        try:
+            fill_qty, avg_price, execution_identity = await self._fetch_bybit_trailing_fill_snapshot(symbol, handle, now_ms)
+        except FillEvidenceError:
+            raise
+        except Exception:
+            child_query_failed = True
+            fill_qty, avg_price, execution_identity = 0.0, 0.0, ""
         native_id = settings.get("exchange_order_id") if settings else ""
         terminal = {"closed": "FILLED", "canceled": "CANCELLED", "rejected": "FAILED"}
         native_status = settings.get("order_status") if settings else None
-        if native_status in terminal:
+        if not child_query_failed and native_status in terminal:
             status = terminal[native_status] if native_status != "closed" or fill_qty > 0 else "UNKNOWN"
             return {"status": status, "avg_price": avg_price, "filled_qty": fill_qty,
-                    "execution_identity": execution_identity, "reconcile_order_id": native_id}
+                    "execution_identity": execution_identity, "reconcile_order_id": native_id, "child_order_id": native_id}
 
         try:
             rows = await self.client.fetch_position_rows(symbol=symbol, params={"category": "linear"})
+        except FillEvidenceError:
+            raise
         except Exception:
-            return {"status": "UNKNOWN", "avg_price": avg_price, "filled_qty": fill_qty, "execution_identity": execution_identity, "reconcile_order_id": ""}
+            return {"status": "UNKNOWN", "status_query_issue": "POSITION", "avg_price": avg_price,
+                    "filled_qty": fill_qty, "execution_identity": execution_identity,
+                    "reconcile_order_id": native_id, "child_order_id": native_id}
 
         target_row = None
         target_idx = int(handle.get("position_idx", -1))
@@ -156,6 +167,9 @@ class BybitTrailingMixin:
 
         grace_ms = 5000
         if not target_row:
+            if child_query_failed:
+                return {"status": "UNKNOWN", "status_query_issue": "CHILD",
+                        "reconcile_order_id": native_id, "child_order_id": native_id}
             if now_ms - int(handle.get("created_ms") or 0) <= grace_ms:
                 return {"status": "PENDING", "avg_price": avg_price, "filled_qty": fill_qty, "execution_identity": execution_identity, "reconcile_order_id": ""}
             if fill_qty > 0:
@@ -200,4 +214,6 @@ class BybitTrailingMixin:
             "filled_qty": fill_qty,
             "execution_identity": execution_identity,
             "reconcile_order_id": native_id or "",
+            "child_order_id": native_id,
+            "status_query_issue": "CHILD" if child_query_failed else "",
         }

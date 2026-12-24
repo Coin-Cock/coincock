@@ -105,6 +105,7 @@ const alertGetCopyTitleKey = (rowPart) =>
     <template v-else>
       <div class="info-item">
         <strong>{{ row.left.label }}</strong>
+        <component v-if="row.left.actions" :is="row.left.actions.component" v-bind="row.left.actions.props" />
         <button
           v-if="alertGetCopyLink(row.left)"
           type="button"
@@ -185,7 +186,7 @@ const alertGetCopyTitleKey = (rowPart) =>
   word-break: break-all;
 }
 
-.task-detail-alert__copy-btn {
+.info-item :deep(.task-detail-alert__copy-btn) {
   border: 0;
   background: transparent;
   color: inherit;
@@ -202,15 +203,15 @@ const alertGetCopyTitleKey = (rowPart) =>
   flex-shrink: 0;
 }
 
-.task-detail-alert__copy-btn:hover {
+.info-item :deep(.task-detail-alert__copy-btn:hover) {
   color: var(--accent-gold);
 }
 
-.task-detail-alert__copy-btn:active {
+.info-item :deep(.task-detail-alert__copy-btn:active) {
   transform: translateY(1px);
 }
 
-.task-detail-alert__copy-btn :deep(svg) {
+.info-item :deep(.task-detail-alert__copy-btn svg) {
   width: 11px;
   height: 11px;
   flex-shrink: 0;

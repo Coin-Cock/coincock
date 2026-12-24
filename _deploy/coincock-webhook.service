@@ -1,5 +1,5 @@
 [Unit]
-Description=Coincock public TradingView Webhook HTTPS gateway
+Description=Coincock public Webhook HTTPS gateway
 After=network-online.target
 Wants=network-online.target
 
@@ -8,6 +8,8 @@ Type=notify
 User=coincock-proxy
 Environment=XDG_DATA_HOME=/var/lib/coincock/webhook
 Environment=XDG_CONFIG_HOME=/var/lib/coincock/webhook
+RuntimeDirectory=coincock-webhook
+RuntimeDirectoryMode=0700
 ExecStart=/opt/coincock/bin/caddy run --config /etc/coincock/caddy/Webhook.Caddyfile --adapter caddyfile
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE

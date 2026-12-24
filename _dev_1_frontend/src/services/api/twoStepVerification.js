@@ -1,6 +1,7 @@
 import { ref, shallowRef } from 'vue'
 import api from './client'
 import { authorizationState, credentialVersion, serverAddress } from './connection'
+import { clearTwoStepWindow, saveTwoStepWindow } from './twoStepWindow'
 
 const endpoint = '/authorization/two-step'
 export const twoStepEnabled = ref(null)
@@ -38,16 +39,27 @@ export async function beginTwoStepSetup() {
 }
 
 export async function confirmTwoStepSetup(setupId, code) {
-  await api.post(`${endpoint}/confirm`, { setup_id: setupId, code })
+  await confirmClientWindow('/confirm', { setup_id: setupId, code })
 }
 
 export async function disableTwoStep() {
   const result = await runWithTwoStep('disable', () => api.post(`${endpoint}/disable`))
-  if (result) updateTwoStepStatus(false)
+  if (result) {
+    clearTwoStepWindow()
+    updateTwoStepStatus(false)
+  }
 }
 
 export async function verifyTwoStep(code) {
-  await api.post(`${endpoint}/verify`, { code })
+  await confirmClientWindow('/verify', { code })
+}
+
+async function confirmClientWindow(path, payload) {
+  const address = serverAddress.value
+  const version = credentialVersion
+  const { data } = await api.post(`${endpoint}${path}`, payload)
+  if (address !== serverAddress.value || version !== credentialVersion) throw new Error('AUTH_CONNECTION_CHANGED')
+  saveTwoStepWindow(address, data.verification_token)
 }
 
 export function finishTwoStepPrompt(verified = false) {
@@ -61,10 +73,10 @@ export async function runWithTwoStep(action, send, { checkFirst = true } = {}) {
   const address = serverAddress.value
   const sameConnection = () => version === credentialVersion && address === serverAddress.value &&
     authorizationState.value === 'authorized'
-  const status = checkFirst ? await refreshTwoStepStatus() : null
-  if (!sameConnection() || (checkFirst && !status)) return
+  const status = checkFirst ? await refreshTwoStepStatus().catch(() => null) : null
+  if (!sameConnection()) return
 
-  if (!status?.requires_verification) {
+  if (!checkFirst || status?.requires_verification === false) {
     try {
       return await send()
     } catch (error) {

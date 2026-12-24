@@ -1,6 +1,9 @@
 from exchanges.order_recovery import confirm_order, retry_read, complete
-from exchanges.fill_confirmation import FillEvidenceError, explicit_zero_fill, market_order_status, merge_fill_evidence, resolve_terminal_fill, unknown_order
+from exchanges.fill_confirmation import FillEvidenceError, OrderExecutionCancelled, explicit_zero_fill, market_order_status, merge_fill_evidence, resolve_terminal_fill, unknown_order
 
+from exchanges.chase_remainder import ChaseRemainder
+from exchanges.chase_timing import LocalChaseTiming
+from exchanges.contract_order_rules import get_contract_order_rules
 from exchanges.core.fill_progress import ChaseFillProgress
 from main_app.log_text import log_message
 from main_app.frontend_i18n import frontend_i18n as fi18n
@@ -8,7 +11,6 @@ import asyncio
 from strategies.order_submission import submit_prepared_order
 import time
 import uuid
-from datetime import datetime
 from decimal import Decimal
 
 from exchanges.core import aggregate_execution_identity, extract_execution_identity
@@ -773,13 +775,8 @@ class OKXExecutionMixin:
         chase_interval,
         reference_price_provider=None,
         fill_update=None,
+        order_market_info=None,
     ):
-        def _safe_float(value, default=0.0):
-            try:
-                return float(value)
-            except Exception:
-                return default
-
         def _fmt_qty(value):
             try:
                 text = format(Decimal(str(value)), "f")
@@ -791,26 +788,11 @@ class OKXExecutionMixin:
 
         client = self.client
         self.set_last_execution_report()
-        market_info = None
-        coin_step_size = "0"
-
-        try:
-            market_info = await self.get_market_info(symbol)
-            symbol = market_info["symbol"]
-            if market_info.get("step_size"):
-                coin_step_size = market_info["step_size"]
-            driver_step_size = (
-                self.get_driver_step_size(market_info)
-                if hasattr(self, "get_driver_step_size")
-                else market_info.get("driver_step_size") or market_info.get("step_size")
-            )
-            if driver_step_size:
-                step_size = driver_step_size
-            if market_info["tick_size"]:
-                tick_size = market_info["tick_size"]
-        except Exception:
-            if "_" in symbol:
-                symbol = symbol.replace("_", "/") + ":USDT"
+        market_info = await get_contract_order_rules(self, symbol, order_market_info)
+        symbol = market_info["symbol"]
+        coin_step_size = market_info.get("step_size") or "0"
+        step_size = market_info["driver_step_size"]
+        tick_size = market_info.get("tick_size") or tick_size
 
         side = side.lower()
         target_qty = adjust_quantity(amount, step_size)
@@ -818,9 +800,7 @@ class OKXExecutionMixin:
             return 0.0, 0.0
 
         def _driver_to_coin_log_qty(driver_qty):
-            if market_info:
-                return driver_to_coin_quantity(self, driver_qty, market_info)
-            return _safe_float(driver_qty, 0.0)
+            return driver_to_coin_quantity(self, driver_qty, market_info)
 
         async def is_close_position_exhausted():
             if action != "CLOSE":
@@ -874,7 +854,8 @@ class OKXExecutionMixin:
             return filled, average
 
         if mode == "LIMIT_CHASE":
-            start_time = datetime.now()
+            chase_timing = LocalChaseTiming(timeout, cancel_event)
+            remainder_order = ChaseRemainder(self, market_info, action)
             remaining_qty = target_qty
             total_filled = 0.0
             current_order_id = None
@@ -907,9 +888,12 @@ class OKXExecutionMixin:
                     fetched, filled_now, price_val = await confirm_order(
                         order_id, lambda: client.fetch_order(order_id, symbol),
                         _extract_order_fill_snapshot, task_id=task_id, cancel_event=cancel_event,
-                        cancel=lambda: self.cancel_order(symbol, order_id),
+                        cancel=lambda: client.cancel_order(order_id, symbol),
                         monitor=True, finalize=finalize, known=(current_order_snapshot, known_price),
+                        propagate_cancel_before_settlement=True,
                     )
+                except asyncio.CancelledError as exc:
+                    raise OrderExecutionCancelled() from exc
                 except FillEvidenceError:
                     current_order_id = None
                     raise
@@ -945,9 +929,7 @@ class OKXExecutionMixin:
 
             try:
                 while True:
-                    if cancel_event and cancel_event.is_set():
-                        break
-                    if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                    if chase_timing.stopped:
                         break
 
                     try:
@@ -982,18 +964,25 @@ class OKXExecutionMixin:
                             remaining_qty = 0.0
                             break
                         if current_order_id and asyncio.get_running_loop().time() < next_reprice_ts:
-                            await asyncio.sleep(_get_loop_wait_seconds())
+                            await chase_timing.wait(_get_loop_wait_seconds())
                             continue
 
-                        raw_price = (
-                            _safe_float(await reference_price_provider(side), 0.0)
-                            if callable(reference_price_provider)
-                            else 0.0
+                        raw_price = await chase_timing.read_price(
+                            reference_price_provider, side, log=lambda message: dlog(task_id, message),
                         )
+                        if chase_timing.stopped:
+                            break
                         if raw_price <= 0:
-                            await asyncio.sleep(_get_loop_wait_seconds())
+                            await chase_timing.wait(_get_loop_wait_seconds())
                             continue
                         price_adj = adjust_price(raw_price, tick_size)
+
+                        if last_placed_price and remainder_order.below_minimum(adjust_quantity(remaining_qty, step_size), price_adj):
+                            if current_order_id:
+                                await chase_timing.wait(status_poll_interval)
+                                continue
+                            if remainder_order.finish_if_below_minimum(adjust_quantity(remaining_qty, step_size), price_adj, total_filled):
+                                break
 
                         should_place = True
                         if current_order_id:
@@ -1001,13 +990,13 @@ class OKXExecutionMixin:
                                 should_place = False
                             else:
                                 await _reconcile_current_order(finalize=True)
+                                if remainder_order.finish_if_below_minimum(adjust_quantity(remaining_qty, step_size), price_adj, total_filled):
+                                    break
 
                         if remaining_qty <= 0:
                             break
 
-                        if cancel_event and cancel_event.is_set():
-                            break
-                        if timeout > 0 and (datetime.now() - start_time).total_seconds() >= timeout:
+                        if chase_timing.stopped:
                             break
                         if should_place:
                             try:
@@ -1023,20 +1012,22 @@ class OKXExecutionMixin:
                                     f"{self.order_margin_mode()}",
                                 ))
                                 next_reprice_ts = asyncio.get_running_loop().time() + reprice_interval
-                                await asyncio.sleep(quick_retry_delay)
+                                await chase_timing.wait(quick_retry_delay)
                                 continue
                             except FillEvidenceError:
                                 raise
                             except Exception as exc:
+                                if remainder_order.finish_if_rejected(exc, total_filled):
+                                    break
                                 msg = str(exc).lower()
                                 if "take" in msg or "maker" in msg:
-                                    await asyncio.sleep(quick_retry_delay)
+                                    await chase_timing.wait(quick_retry_delay)
                                     continue
                                 raise
 
                         if current_order_id:
                             next_reprice_ts = asyncio.get_running_loop().time() + reprice_interval
-                        await asyncio.sleep(_get_loop_wait_seconds())
+                        await chase_timing.wait(_get_loop_wait_seconds())
                     except FillEvidenceError:
                         raise
                     except Exception as exc:
@@ -1046,32 +1037,27 @@ class OKXExecutionMixin:
                         if "api" in msg and ("key" in msg or "permission" in msg or "sign" in msg or "ip" in msg):
                             raise
                         dlog(task_id, log_message('exchanges_futures_okx_execution.execute_order_04', f"{exc}"))
-                        await asyncio.sleep(1)
+                        await chase_timing.wait(1)
             finally:
+                timed_out = chase_timing.expired
                 if current_order_id:
-                    try:
-                        await _reconcile_current_order(finalize=True)
-                    except FillEvidenceError:
-                        raise
-                    except Exception:
-                        pass
+                    await _reconcile_current_order(finalize=True)
 
             if remaining_qty > 0 and await is_close_position_exhausted():
                 remaining_qty = 0.0
 
             is_manual_cancel = cancel_event and cancel_event.is_set()
             if remaining_qty > 0 and not is_manual_cancel:
-                time_passed = (datetime.now() - start_time).total_seconds()
-                if timeout > 0 and time_passed >= (timeout - 1.0):
+                if timed_out:
                     behavior_str = fi18n('ui.backend.text.execution_execute_order_016') if timeout_behavior == "TAKER" else fi18n('ui.backend.text.execution_execute_order_017')
                     dlog(task_id, log_message(
                         'exchanges_futures_okx_execution.execute_order_03',
-                        f"{time_passed:.1f}",
+                        f"{timeout - chase_timing.remaining:.1f}",
                         f"{timeout}",
                         f"{behavior_str}",
                     ))
 
-            if remaining_qty > 0 and not is_manual_cancel and timeout_behavior == "TAKER":
+            if timed_out and not remainder_order.finished and remaining_qty > 0 and not is_manual_cancel and timeout_behavior == "TAKER":
                 dlog(task_id, log_message('exchanges_futures_okx_execution.execute_order_02'))
                 try:
                     filled_now, avg_now, identity = await execute_one_market(remaining_qty)

@@ -7,6 +7,7 @@ import { normalizeApiAccountIdInput } from '@/components/account/apiKeys/apiAcco
 import SocialAccountDetailPanel from '@/components/account/socialAccounts/SocialAccountDetailPanel.vue'
 import SocialAccountLayoutPanel from '@/components/account/socialAccounts/SocialAccountLayoutPanel.vue'
 import TwitterAccountSetupPanel from '@/components/account/socialAccounts/TwitterAccountSetupPanel.vue'
+import { getMonitorCredentialErrorMessage } from './monitorCredentialErrors'
 import {
   createTwitterAccount,
   deleteTwitterAccount,
@@ -57,6 +58,8 @@ const selectedAccount = computed(
 )
 
 const getTwitterAccountErrorDetail = (error) => {
+  const credentialMessage = getMonitorCredentialErrorMessage(error)
+  if (credentialMessage) return credentialMessage
   const detail = error?.response?.data?.detail
   if (typeof detail === 'string') return detail
   if (detail && typeof detail === 'object') return detail?.detail || detail?.code || JSON.stringify(detail)

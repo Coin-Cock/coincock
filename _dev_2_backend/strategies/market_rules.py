@@ -1,6 +1,7 @@
 """已派发任务提前建立共享规则引用，实际规则由统一存储提供。"""
 
 from contextvars import ContextVar
+from exchanges.contract_order_rules import get_contract_order_rules
 from market_rules.store import owner_context, store
 from market_rules.sources import prediction_rules
 from market_rules.diagnostics import task_log_tag_context
@@ -23,6 +24,8 @@ def end_task_market_rules(token):
 
 
 async def get_task_market_info(adapter, symbol, *, account_name=None):
+    if getattr(adapter, "uses_contract_order_quantity", False) is True:
+        return await get_contract_order_rules(adapter, symbol)
     return await adapter.get_market_info(symbol)
 
 

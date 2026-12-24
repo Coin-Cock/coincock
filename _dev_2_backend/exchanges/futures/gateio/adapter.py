@@ -22,6 +22,7 @@ class GateIOAdapter(
     BaseFuturesSDKAdapter,
 ):
     exchange_id = "gateio"
+    uses_contract_order_quantity = True
     native_client_cls = GateIONativeClient
     strict_position_snapshot = True
 

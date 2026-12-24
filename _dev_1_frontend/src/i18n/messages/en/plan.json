@@ -197,6 +197,11 @@
       "to_be_configured": "DRAFT"
     },
     "text": {
+      "be_protection_warning": "Auto BE issue",
+      "be_protection_retrying": "Position #{slot} has no BE protection. A retry is scheduled.",
+      "be_protection_starting": "The BE task for position #{slot} was created. Monitoring has yet to be confirmed.",
+      "be_protection_failed": "Position #{slot} has no BE protection.",
+      "be_protection_unknown": "The BE order outcome for position #{slot} is unconfirmed. Automatic reissue is blocked.",
       "stopping_strategy": "Stop Plan",
       "cancel_plans": "Cancel Plan",
       "not_selected": "Not Selected",

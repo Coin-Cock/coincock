@@ -208,6 +208,21 @@ const {
 const remotePlanData = computed(() => {
   return props.globalTasks[props.plan.plan_id] || props.plan
 })
+const cfSwing01BeProtectionIssues = computed(
+  () => remotePlanData.value.realtime_stats?.beProtectionIssues || [],
+)
+const cfSwing01BeProtectionIssueText = computed(() => {
+  const messages = {
+    RETRYING: 'plan.plan_card_cfswing01.text.be_protection_retrying',
+    STARTING: 'plan.plan_card_cfswing01.text.be_protection_starting',
+    FAILED: 'plan.plan_card_cfswing01.text.be_protection_failed',
+    UNKNOWN: 'plan.plan_card_cfswing01.text.be_protection_unknown',
+  }
+  return cfSwing01BeProtectionIssues.value
+    .filter(({ reason }) => Object.hasOwn(messages, reason))
+    .map(({ slotIndex, reason }) => tGlobal(messages[reason], { slot: slotIndex }))
+    .join('\n')
+})
 useCfSwingMergeSync(() => props.plan, () => remotePlanData.value, () => props.globalTasks, localPlans)
 
 const cfSwing01CardBuildCopyPlanPayload = () => {
@@ -1488,6 +1503,15 @@ watch(
     @cancel-plan="emit('cancel-plan', plan.plan_id)"
   >
     <template #left-extra>
+      <span
+        v-if="cfSwing01BeProtectionIssueText"
+        class="be-protection-warning"
+        role="status"
+        :title="cfSwing01BeProtectionIssueText"
+        :aria-label="cfSwing01BeProtectionIssueText"
+      >
+        {{ $t('plan.plan_card_cfswing01.text.be_protection_warning') }}
+      </span>
       <button
         type="button"
         class="tool-icon-btn slot-visibility-btn"
@@ -1658,6 +1682,9 @@ watch(
     <template #default="{ isExpanded }">
       <!-- CFswing01 Panel -->
       <div v-if="plan.type === 'plan_both_CFswing01' && isExpanded" class="cf-swing-panel">
+        <div v-if="cfSwing01BeProtectionIssueText" class="be-protection-warning-details">
+          {{ cfSwing01BeProtectionIssueText }}
+        </div>
         <div class="panel-row">
           <div class="panel-item">
             <span v-if="shouldShowCloseAvg" class="label">{{
@@ -1901,6 +1928,16 @@ watch(
 </template>
 
 <style scoped>
+.be-protection-warning {
+  color: var(--accent-gold);
+  white-space: nowrap;
+}
+
+.be-protection-warning-details {
+  color: var(--accent-gold);
+  white-space: pre-line;
+}
+
 .plan-card :deep(.cf-swing-panel) {
   position: relative;
   z-index: 20;

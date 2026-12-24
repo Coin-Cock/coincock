@@ -20,6 +20,7 @@ from main_modules import (
     module_binance_usdc_pairs,
     module_bayes_statistics,
     module_history_processes,
+    module_history_records,
     module_hyperliquid_hip3,
     module_order_runtime,
     module_plan,
@@ -34,6 +35,7 @@ from main_modules import (
 from market_feed import feed
 from predictionMarkets.feed_manager import prediction_market_feed
 from main_routers import discord_monitor, telegram_monitor, twitter_monitor
+from strategies.alert_modules.webhook_reservations import clear_webhook_links, clear_webhook_links_on_shutdown
 
 
 def spawn_startup_background_task(coro):
@@ -238,7 +240,12 @@ async def settle_trading_before_shutdown(source: StopSource):
                     power.log_step("off_records")
                 else:
                     print(log_message('main_app_lifecycle.run_standard_restart_04'))
-                await asyncio.to_thread(module_history_processes.record_all_due_terminal_records, state.ACTIVE_TASKS)
+                terminal_records = {
+                    task_id: module_history_records.capture_task_record(task)
+                    for task_id, task in state.ACTIVE_TASKS.items()
+                    if module_history_processes.is_record_required(task_id, state.ACTIVE_TASKS)
+                }
+                await asyncio.to_thread(module_history_processes.record_all_due_terminal_records, terminal_records)
                 trading_runners.update(RUNNERS.values())
                 observed_tasks.update(state.ACTIVE_TASKS)
                 if (pending_trading_shutdown_work(trading_runners, current_task)
@@ -338,6 +345,7 @@ async def startup_event():
 
 
 async def start_business_services():
+    clear_webhook_links()
     from market_rules.store import store as market_rule_store, background_loop as market_rule_loop
     market_rule_store.bootstrap()
     spawn_startup_background_task(market_rule_loop())
@@ -375,6 +383,7 @@ async def start_business_services():
 async def shutdown_event(*, power_off=False):
     from main_app.power import log_step
     state.set_system_shutdown_flag(True)
+    clear_webhook_links_on_shutdown()
     if not power_off and not module_restart_log_ack.should_suppress_shutdown_event_logs():
         print(log_message('main_app_lifecycle.shutdown_event_02', f"{os.getpid()}"))
     if state.STARTUP_BACKGROUND_TASKS:
@@ -433,6 +442,6 @@ async def shutdown_event(*, power_off=False):
         if power_off:
             raise
     if not power_off:
-        await asyncio.to_thread(module_runtime.persist_history_snapshot, force=True)
+        await module_runtime.persist_history_snapshot_async(force=True)
         module_restart_log_ack.mark_shutdown_event_completed()
 

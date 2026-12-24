@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 from main_modules.monitor_task_group_titles import next_task_group_title, task_group_title_identity
+from main_app.atomic_json import write_json_atomically
 from main_app.frontend_i18n import frontend_i18n as fi18n
+from main_app.monitor_credentials import MonitorCredentialError
 
 
 from copy import deepcopy
@@ -13,7 +15,7 @@ from main_modules.module_id_pool import IdPool
 import threading
 from typing import Any, Dict, List, Optional
 
-from twitter_monitor.twitter_monitor_crypto import decrypt_twitter_monitor_secret, encrypt_twitter_monitor_secret
+from twitter_monitor.twitter_monitor_crypto import twitter_monitor_credentials
 from twitter_monitor.twitter_monitor_id import (
     generate_twitter_account_id,
     is_twitter_monitor_task_id,
@@ -488,19 +490,19 @@ class TwitterMonitorStore:
         }
 
     def _load_twitter_payload(self) -> Dict[str, Any]:
-        if not TWITTER_MONITOR_DATA_PATH.exists():
+        try:
+            raw_payload = json.loads(TWITTER_MONITOR_DATA_PATH.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if getattr(self, "twitter_payload", {}).get("twitter_accounts"):
+                raise MonitorCredentialError("monitor_credentials_storage_changed") from None
             return _twitter_monitor_empty_payload()
-        raw_payload = json.loads(TWITTER_MONITOR_DATA_PATH.read_text(encoding="utf-8"))
         if not isinstance(raw_payload, dict) or raw_payload.get("version") != TWITTER_MONITOR_DATA_VERSION:
             raise RuntimeError("twitter_monitor_data_version_invalid")
         return raw_payload
 
     def _write_twitter_payload_locked(self) -> None:
         ensure_twitter_monitor_dirs()
-        TWITTER_MONITOR_DATA_PATH.write_text(
-            json.dumps(self.twitter_payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        write_json_atomically(TWITTER_MONITOR_DATA_PATH, self.twitter_payload)
 
     def reload_twitter_payload(self) -> Dict[str, Any]:
         with self.twitter_store_lock:
@@ -512,14 +514,17 @@ class TwitterMonitorStore:
 
     def _twitter_account_public_snapshot(self, twitter_account: Dict[str, Any]) -> Dict[str, Any]:
         account = deepcopy(twitter_account)
-        bearer_token = decrypt_twitter_monitor_secret(account.get("encrypted_bearer_token"))
+        bearer_token = twitter_monitor_credentials.decrypt(account.get("encrypted_bearer_token"))
         account.pop("encrypted_bearer_token", None)
         account["bearer_token_masked"] = _twitter_monitor_mask_secret(bearer_token)
         account["authorized"] = bool(bearer_token)
         return account
 
     def get_twitter_account_bearer_token(self, twitter_account: Dict[str, Any]) -> str:
-        return decrypt_twitter_monitor_secret(twitter_account.get("encrypted_bearer_token"))
+        return twitter_monitor_credentials.decrypt(twitter_account.get("encrypted_bearer_token"))
+
+    def load_twitter_runtime_accounts(self) -> list[tuple[dict, str]]:
+        return twitter_monitor_credentials.read_accounts(self.reload_twitter_payload())
 
     def list_twitter_accounts(self) -> List[Dict[str, Any]]:
         with self.twitter_store_lock:
@@ -553,13 +558,15 @@ class TwitterMonitorStore:
                 "twitter_account_id": twitter_account_id,
                 "label": label,
                 "enabled": bool(payload.get("enabled", True)),
-                "encrypted_bearer_token": encrypt_twitter_monitor_secret(bearer_token),
+                "encrypted_bearer_token": twitter_monitor_credentials.encrypt(
+                    bearer_token, self.twitter_payload, self._load_twitter_payload,
+                ),
                 "created_at": now,
                 "updated_at": now,
             }
-            self.twitter_payload["twitter_accounts"][twitter_account_id] = account
-            self._write_twitter_payload_locked()
-            return self._twitter_account_public_snapshot(account)
+            snapshot = self._twitter_account_public_snapshot(account)
+            twitter_monitor_credentials.save_account(TWITTER_MONITOR_DATA_PATH, self.twitter_payload, twitter_account_id, account)
+            return snapshot
 
     def update_twitter_account(self, twitter_account_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         normalized_id = normalize_twitter_monitor_id(twitter_account_id)
@@ -567,6 +574,7 @@ class TwitterMonitorStore:
             account = self.twitter_payload["twitter_accounts"].get(normalized_id)
             if not isinstance(account, dict):
                 raise KeyError("twitter_account_not_found")
+            account = dict(account)
             if payload.get("label") is not None:
                 label = str(payload.get("label") or "").strip()
                 if not label:
@@ -581,18 +589,23 @@ class TwitterMonitorStore:
                 token_text = str(bearer_token or "").strip()
                 if not token_text:
                     raise ValueError("twitter_account_bearer_token_required")
-                account["encrypted_bearer_token"] = encrypt_twitter_monitor_secret(token_text)
+                account["encrypted_bearer_token"] = twitter_monitor_credentials.encrypt(
+                    token_text, self.twitter_payload, self._load_twitter_payload,
+                )
             account["updated_at"] = twitter_monitor_utc_now_iso()
-            self._write_twitter_payload_locked()
-            return self._twitter_account_public_snapshot(account)
+            snapshot = self._twitter_account_public_snapshot(account)
+            twitter_monitor_credentials.save_account(TWITTER_MONITOR_DATA_PATH, self.twitter_payload, normalized_id, account)
+            return snapshot
 
     def delete_twitter_account(self, twitter_account_id: str) -> Dict[str, Any]:
         normalized_id = normalize_twitter_monitor_id(twitter_account_id)
         with self.twitter_store_lock:
-            removed = self.twitter_payload["twitter_accounts"].pop(normalized_id, None)
+            accounts = dict(self.twitter_payload["twitter_accounts"])
+            removed = accounts.pop(normalized_id, None)
             if not isinstance(removed, dict):
                 raise KeyError("twitter_account_not_found")
-            self.twitter_payload["twitter_account_layout_rows"] = [
+            snapshot = self._twitter_account_public_snapshot(removed)
+            rows = [
                 {
                     **row,
                     "items": [
@@ -603,8 +616,10 @@ class TwitterMonitorStore:
                 for row in self.twitter_payload["twitter_account_layout_rows"]
                 if isinstance(row, dict)
             ]
-            self._write_twitter_payload_locked()
-            return self._twitter_account_public_snapshot(removed)
+            twitter_monitor_credentials.save_state(TWITTER_MONITOR_DATA_PATH, self.twitter_payload, {
+                "twitter_accounts": accounts, "twitter_account_layout_rows": rows,
+            })
+            return snapshot
 
     def save_twitter_account_layout_rows(self, rows: Any) -> List[Dict[str, Any]]:
         with self.twitter_store_lock:
@@ -1094,10 +1109,10 @@ class TwitterMonitorStore:
 
     def set_twitter_runtime_enabled(self, enabled: bool) -> Dict[str, Any]:
         with self.twitter_store_lock:
-            service_state = self.twitter_payload["twitter_monitor_service_state"]
+            service_state = dict(self.twitter_payload["twitter_monitor_service_state"])
             service_state["runtime_enabled"] = bool(enabled)
             service_state["updated_at"] = twitter_monitor_utc_now_iso()
-            self._write_twitter_payload_locked()
+            twitter_monitor_credentials.save_state(TWITTER_MONITOR_DATA_PATH, self.twitter_payload, {"twitter_monitor_service_state": service_state})
             return deepcopy(service_state)
 
     def get_twitter_service_state(self) -> Dict[str, Any]:

@@ -21,6 +21,7 @@ umask 077
 root=$4
 package=$5
 pid=$6
+expected_sha256=$7
 backup=$root/previous-app
 staging=
 mounted=false
@@ -46,11 +47,16 @@ copy_app() {
 
 stage_update() {
     if [ "$platform" = linux ]; then
-        cp "$package" "$staging/staged" && chmod 755 "$staging/staged"
+        cp "$package" "$staging/staged" || return 1
+        digest=$(sha256sum < "$staging/staged") || return 1
+        [ "${digest%% *}" = "$expected_sha256" ] && chmod 755 "$staging/staged"
         return
     fi
+    cp "$package" "$staging/package.dmg" || return 1
+    digest=$(/usr/bin/shasum -a 256 < "$staging/package.dmg") || return 1
+    [ "${digest%% *}" = "$expected_sha256" ] || return 1
     mkdir "$staging/media" || return 1
-    /usr/bin/hdiutil attach "$package" -readonly -nobrowse -mountpoint "$staging/media" -quiet || return 1
+    /usr/bin/hdiutil attach "$staging/package.dmg" -readonly -nobrowse -mountpoint "$staging/media" -quiet || return 1
     mounted=true
     set -- "$staging/media/"*.app
     [ "$#" -eq 1 ] && [ -d "$1" ] || return 1

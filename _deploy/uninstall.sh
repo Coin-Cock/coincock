@@ -28,6 +28,10 @@ fi
 if [[ -f /etc/systemd/system/coincock-apple-web.service ]]; then
   systemctl disable --now coincock-apple-web.service
 fi
+if [[ -f /etc/systemd/system/coincock-updater@.socket ]]; then
+  systemctl disable --now coincock-updater-recover@main.timer coincock-updater@main.socket
+  systemctl stop coincock-updater@main.service coincock-updater-recover@main.service
+fi
 log uninstall_service_accounts
 if [[ -f /var/lib/coincock/operator-rule ]]; then
   rm -f -- /etc/sudoers.d/coincock-operator
@@ -56,5 +60,12 @@ if [[ -f /var/lib/coincock/operator-account ]] && getent passwd coincock-ops >/d
 fi
 log uninstall_files
 rm -f -- /usr/local/bin/coincock
+rm -f -- /etc/systemd/system/coincock-updater@.{service,socket} \
+  /etc/systemd/system/coincock-updater-recover@.{service,timer} \
+  /etc/systemd/system/coincock-updater@main.socket.d/10-account.conf
+rmdir --ignore-fail-on-non-empty -- /etc/systemd/system/coincock-updater@main.socket.d 2>/dev/null || :
+systemctl daemon-reload
+rm -rf -- /var/lib/coincock-updater/main
+rmdir --ignore-fail-on-non-empty -- /var/lib/coincock-updater 2>/dev/null || :
 rm -rf -- /opt/coincock /etc/coincock /var/lib/coincock
 log uninstall_complete

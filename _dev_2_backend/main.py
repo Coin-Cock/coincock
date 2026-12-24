@@ -11,11 +11,13 @@ from main_modules import (
     module_api_accounts,
     module_fund_transfer,
     module_profit_loss_ledgers,
+    profit_loss_ledger_import,
     module_restart_log_ack,
     module_system_log_settings,
 )
 from main_app.auth import verify_trade_token
 from main_app.auth_ip_guard import AuthIPGate
+from main_app.control_request import ControlRequest
 from main_app.authorization_store import expire_auth_codes_loop
 from main_app.log_text import log_message
 from main_app.runtime_binding import (
@@ -94,6 +96,7 @@ origins = [
     "http://localhost:5175", "http://127.0.0.1:5175",
 ]
 app.add_middleware(PowerGate)
+app.add_middleware(ControlRequest)
 app.add_middleware(AuthIPGate)
 app.add_middleware(
     CORSMiddleware,
@@ -107,6 +110,7 @@ app.include_router(authorization_router)
 app.include_router(module_fund_transfer.router)
 app.include_router(module_api_accounts.router)
 app.include_router(module_profit_loss_ledgers.router)
+app.include_router(profit_loss_ledger_import.router)
 app.include_router(bayes_statistics_router)
 app.include_router(history_processes_router)
 app.include_router(notification_center_router)

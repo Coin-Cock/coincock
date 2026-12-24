@@ -8,6 +8,7 @@ import SocialAccountDetailPanel from '@/components/account/socialAccounts/Social
 import SocialAccountLayoutPanel from '@/components/account/socialAccounts/SocialAccountLayoutPanel.vue'
 import SocialAccountSetupPanel from '@/components/account/socialAccounts/SocialAccountSetupPanel.vue'
 import TelegramAccountAuthModal from '@/components/account/socialAccounts/TelegramAccountAuthModal.vue'
+import { getMonitorCredentialErrorMessage } from '@/components/account/socialAccounts/monitorCredentialErrors'
 import {
   createTelegramAccount,
   deleteTelegramAccount,
@@ -69,6 +70,8 @@ const selectedAccount = computed(
 )
 
 const getTelegramAccountErrorDetail = (error) => {
+  const credentialMessage = getMonitorCredentialErrorMessage(error)
+  if (credentialMessage) return credentialMessage
   const detail = error?.response?.data?.detail
   if (typeof detail === 'string') return detail
   if (detail && typeof detail === 'object') return detail?.detail || detail?.code || JSON.stringify(detail)

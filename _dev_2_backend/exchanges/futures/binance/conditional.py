@@ -1,7 +1,7 @@
 
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from exchanges.core import extract_execution_identity
-from exchanges.utils import adjust_price, adjust_quantity
+from exchanges.utils import adjust_quantity, align_price_to_tick
 
 
 class BinanceConditionalMixin:
@@ -167,8 +167,8 @@ class BinanceConditionalMixin:
         if float(final_qty) <= 0:
             raise Exception(fi18n('ui.backend.text.conditional_place_conditional_order_002'))
 
-        final_trigger_price = adjust_price(trigger_price, tick_size)
-        if float(final_trigger_price) <= 0:
+        final_trigger_price = align_price_to_tick(trigger_price, tick_size)
+        if not final_trigger_price.is_finite() or final_trigger_price <= 0:
             raise Exception(fi18n('ui.backend.text.trigger_price_invalid'))
 
         cond_order_type = self._resolve_conditional_order_type(
@@ -189,7 +189,7 @@ class BinanceConditionalMixin:
             "type": cond_order_type,
             "quantity": final_qty,
             "algoType": "CONDITIONAL",
-            "triggerPrice": str(final_trigger_price),
+            "triggerPrice": format(final_trigger_price, "f"),
             "positionSide": position_side,
             "workingType": working_type,
             "priceProtect": True,
@@ -197,8 +197,8 @@ class BinanceConditionalMixin:
 
         normalized_order_type = "MARKET" if str(order_type or "").strip().upper() == "MARKET" else "LIMIT"
         if normalized_order_type == "LIMIT":
-            final_order_price = adjust_price(order_price, tick_size)
-            if float(final_order_price) <= 0:
+            final_order_price = align_price_to_tick(order_price or 0, tick_size)
+            if not final_order_price.is_finite() or final_order_price <= 0:
                 raise Exception(fi18n('ui.backend.text.conditional_place_conditional_order_003'))
             tif_raw = str(time_in_force or "GTC").strip().upper()
             if tif_raw in {"PO", "POST_ONLY", "POSTONLY", "GTX", "POST-ONLY"}:
@@ -207,7 +207,7 @@ class BinanceConditionalMixin:
                 tif = tif_raw
             else:
                 tif = "GTC"
-            algo_params["price"] = str(final_order_price)
+            algo_params["price"] = format(final_order_price, "f")
             algo_params["timeInForce"] = tif
 
         try:

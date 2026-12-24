@@ -2,6 +2,7 @@ from main_app.log_text import log_message
 import math
 import re
 from exchanges.utils import dlog
+from exchanges.fill_confirmation import FillEvidenceError
 
 
 class HyperliquidTrailingMixin:
@@ -41,6 +42,7 @@ class HyperliquidTrailingMixin:
         # 单笔详情内嵌 order；当前实时挂单快照直接保留订单内容。
         order = info.get('order') if isinstance(info.get('order'), dict) else info
         source = 'orderStatus'
+        status_query_issue = snapshot.get('status_query_issue', '')
         if status == 'PENDING':
             # orderStatus 的未结束跟踪单详情可能保留提交时状态；动态触发价以实时挂单为准。
             source = 'frontendOpenOrders'
@@ -50,9 +52,12 @@ class HyperliquidTrailingMixin:
                 live = next((row for row in live_orders if str(row.get('id')) == str(order_id)), None)
                 live_info = live.get('info') if isinstance(live, dict) else None
                 order = live_info if isinstance(live_info, dict) else {}
+            except FillEvidenceError:
+                raise
             except Exception as exc:
                 dlog('SYS', log_message('exchanges_futures_hyperliquid_trailing.get_trailing_order_status_01', f"{order_id}", f"{exc}"))
                 order = {}
+                status_query_issue = 'OPEN_ORDERS'
             status = 'UNKNOWN'
         extreme_price = None
         trigger_price = None
@@ -83,4 +88,5 @@ class HyperliquidTrailingMixin:
             'extreme_price': extreme_price,
             'trigger_price': trigger_price,
             'source': source,
+            'status_query_issue': status_query_issue,
         }

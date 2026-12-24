@@ -4,6 +4,7 @@ from main_app.frontend_i18n import frontend_i18n as fi18n
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
 from exchanges.core import extract_execution_identity
+from exchanges.fill_confirmation import FillEvidenceError
 from exchanges.native_clients.base import clean_decimal_str
 from exchanges.native_clients.binance_client import BinanceAPIException
 from exchanges.utils import dlog
@@ -227,6 +228,8 @@ class SpotBinanceTrailingMixin:
             open_match = self._pick_binance_spot_order_by_id(open_orders, order_id)
             if open_match:
                 return await self._normalize_binance_spot_trailing_status(symbol, open_match)
+        except FillEvidenceError:
+            raise
         except Exception as exc:
             open_err = exc
 
@@ -237,6 +240,8 @@ class SpotBinanceTrailingMixin:
             history_match = self._pick_binance_spot_order_by_id(history_orders, order_id)
             if history_match:
                 return await self._normalize_binance_spot_trailing_status(symbol, history_match)
+        except FillEvidenceError:
+            raise
         except Exception as exc:
             history_err = exc
 
@@ -254,6 +259,7 @@ class SpotBinanceTrailingMixin:
         )
         return {
             "status": "UNKNOWN",
+            "status_query_issue": "PARENT" if open_err or history_err else "",
             "avg_price": 0.0,
             "filled_qty": 0.0,
             "execution_identity": "",

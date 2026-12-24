@@ -6,6 +6,7 @@ from main_app.log_text import log_message
 import asyncio
 import json
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -1549,6 +1550,7 @@ async def get_prediction_market_reference_price(
         outcome_label_raw=resolved.outcome_label_raw,
     )
 
+    requested_at = time.monotonic()
     payload = await asyncio.to_thread(
         provider.fetch_reference_price,
         token_id,
@@ -1558,7 +1560,7 @@ async def get_prediction_market_reference_price(
         resolved.selected_outcome,
     )
     reference_price = float(payload.get("reference_price") or 0)
-    await prediction_market_feed.record_reference_price(resolved_provider_id, token_id, payload, "REST")
+    await prediction_market_feed.record_reference_price(resolved_provider_id, token_id, payload, "REST", requested_at=requested_at)
     return {
         "provider_id": resolved_provider_id,
         "token_id": token_id,

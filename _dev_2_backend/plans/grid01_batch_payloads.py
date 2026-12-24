@@ -35,8 +35,6 @@ def build_grid01_batch_place_request(
                 "timeInForce": "GTX",
                 "positionSide": str(desired.get("position_side") or "LONG").strip().upper(),
             }
-            if str(desired["action"] or "").strip().upper() == "CLOSE":
-                order_payload["reduceOnly"] = True
             payload.append(order_payload)
         return {
             "api": client._ensure_futures_api(),

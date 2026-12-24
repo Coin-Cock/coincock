@@ -5,6 +5,8 @@ from functools import wraps
 import re
 
 from exchanges.fill_confirmation import FillEvidenceError, OrderOutcomeUnknown, order_outcome_scope, unknown_order
+from exchanges.contract_order_rules import ContractOrderRulesError
+from exchanges.order_errors import is_order_minimum_rejection
 from exchanges.core.order_margin_mode import InvalidOrderMarginMode
 from main_app.frontend_i18n import frontend_i18n_error_text, frontend_i18n_keys
 
@@ -69,6 +71,8 @@ def confirms_rejection_response(payload):
     text = frontend_i18n_error_text(payload).lower()
     if any(marker in text for marker in _AMBIGUOUS_TEXT):
         return False
+    if is_order_minimum_rejection(payload):
+        return True
     for key in ("code", "sCode", "retCode", "label", "errorCode"):
         if str(payload.get(key, "")) in _EXPLICIT_REJECTIONS:
             return True
@@ -89,7 +93,7 @@ def _has_server_error_status(error):
 
 
 def is_confirmed_rejection(error):
-    if isinstance(error, InvalidOrderMarginMode):
+    if isinstance(error, (InvalidOrderMarginMode, ContractOrderRulesError)):
         return True
     errors = []
     while error is not None and not any(error is previous for previous in errors):
@@ -106,6 +110,8 @@ def is_confirmed_rejection(error):
     ):
         return False
     for item in errors:
+        if is_order_minimum_rejection(item):
+            return True
         if frontend_i18n_keys(item) & _REJECTION_KEYS:
             return True
         if any(str(getattr(item, key, "")) in _EXPLICIT_REJECTIONS for key in ("code", "label", "error_code")):
