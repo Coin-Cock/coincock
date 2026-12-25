@@ -32,8 +32,7 @@ def build(root, output, tag):
     files = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "_deploy"], cwd=root,
     ).decode("utf-8").split("\0")
-    migration_tools = {"_deploy/security_migration.py", "_deploy/build_security_migration.py"}
-    paths = {name: name.removeprefix("_deploy/") for name in files if name and name not in migration_tools}
+    paths = {name: name.removeprefix("_deploy/") for name in files if name}
     paths["_dev_2_backend/main_app/two_step_reset.py"] = "two_step_reset.py"
     paths["_dev_2_backend/main_app/apple_web_release.py"] = "apple_web_release.py"
     paths["_dev_2_backend/main_app/release_signature.py"] = "release_signature.py"

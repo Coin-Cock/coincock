@@ -60,8 +60,7 @@ def main():
         output.write(b"\n__COINCOCK_PAYLOAD__\n")
         with tarfile.open(fileobj=output, mode="w|gz") as archive:
             for name in sorted(included_names - {""}):
-                if name in {"_dev_2_backend/version", "_deploy/security_migration.py",
-                            "_deploy/build_security_migration.py"}:
+                if name == "_dev_2_backend/version":
                     continue
                 relative = Path(name)
                 if any(part.startswith(".env") or part == "data" for part in relative.parts):

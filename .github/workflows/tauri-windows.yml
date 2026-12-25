@@ -222,7 +222,6 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            runner: macos-15
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg
@@ -231,7 +230,11 @@ jobs:
             target: x86_64-unknown-linux-gnu
             bundle: appimage
             extension: AppImage
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.runner ||
+          ((endsWith(github.run_attempt, '1') || endsWith(github.run_attempt, '3') ||
+            endsWith(github.run_attempt, '5') || endsWith(github.run_attempt, '7') ||
+            endsWith(github.run_attempt, '9')) && 'macos-15' || 'macos-26') }}
     steps:
       - name: 检出触发构建的源码
         shell: bash
@@ -488,10 +491,6 @@ jobs:
             coincock-install-en.sh.sha256
             connect-vps.ps1
           )
-          if [[ "$RELEASE_TAG" == v0.1.4 ]]; then
-            python3 _deploy/build_security_migration.py release-assets "$RELEASE_TAG"
-            assets+=(coincock-server-migration-v0.1.4.pyz)
-          fi
           (
             cd release-assets
             for asset in "${assets[@]}"; do test -s "$asset"; done
