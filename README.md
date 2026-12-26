@@ -76,6 +76,8 @@ You also can use [GitHub Issues](https://github.com/Coin-Cock/coincock/issues) t
 > <sub>❤️ **Special thanks to Tuotuo for helping promote CoinCock and spread the word.**</sub>
 >
 > <sub>🐓 Thanks to the CoinCock community for taking part, offering support, and sharing feedback.</sub>
+>
+> <sub>Thanks to [LINUX DO](https://linux.do/) for giving open-source projects a place to connect and share their work.</sub>
 
 ## Interface Preview
 
