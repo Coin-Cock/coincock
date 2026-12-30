@@ -1043,6 +1043,7 @@ const getTagClass = (tag, message) => {
   )
     return 'is-feed'
   if (normalizedTag === 'RECORD') return 'is-record'
+  if (normalizedTag === 'KOL') return 'is-kol'
   if (normalizedTag === 'HOTKEY' || /^HOTKEY-[0-9A-Z]{4}H$/.test(normalizedTag)) return 'is-hotkey'
   if (normalizedTag === 'MKT_RULE' || /^MKT_RULE-[0-9A-Z]{4}R$/.test(normalizedTag)) return 'is-market-rule'
   if (normalizedTag === 'POSITION') return 'is-position'
@@ -2377,6 +2378,7 @@ const toggleHideLogs = () => {
   color: #6c7c89;
 }
 .log-tag.is-hotkey { color: var(--log-hotkey-tag-color); }
+.log-tag.is-kol { color: #7C3AED; }
 .log-hotkey-reference { color: var(--accent-gold); font-weight: normal; }
 
 .log-tag.is-market-rule,

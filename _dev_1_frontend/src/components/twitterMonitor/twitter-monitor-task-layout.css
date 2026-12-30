@@ -1,0 +1,619 @@
+.twitter-monitor-task-config {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.twitter-monitor-task-config--detached-groups {
+  gap: 10px;
+}
+
+.twitter-monitor-task-config__floating-tooltip {
+  position: fixed;
+  z-index: var(--z-floating-tooltip, 2147483000);
+  max-width: min(320px, calc(100vw - 20px));
+  min-width: 76px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-segment);
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+  user-select: text;
+  transform: translateY(-100%);
+}
+
+.twitter-monitor-task-config__form-panel {
+  padding: 0;
+  overflow: visible;
+}
+
+.twitter-monitor-task-config__left {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--order-entry-row-gap) var(--order-entry-column-gap);
+}
+
+.twitter-monitor-task-config__right {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.twitter-monitor-task-config__form-grid,
+.twitter-monitor-task-config__rule-grid {
+  display: contents;
+}
+
+.twitter-monitor-task-config__engine-row {
+  display: flex;
+  grid-column: span 3;
+  order: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.twitter-monitor-task-config__engine-row--standalone {
+  grid-column: span 3;
+}
+
+.twitter-monitor-task-config__field {
+  grid-column: span 3;
+  order: 10;
+  min-width: 0;
+}
+
+.twitter-monitor-task-config__content-mode-select {
+  grid-column: span 3;
+  order: 2;
+}
+
+.twitter-monitor-task-config__budget-field {
+  grid-column: span 3;
+  order: 3;
+}
+
+.twitter-monitor-task-config__publisher-field {
+  grid-column: span 3;
+  order: 4;
+}
+
+.twitter-monitor-task-config__controlled-field {
+  grid-column: span 3;
+}
+
+.twitter-monitor-task-config__controlled-field.is-pinned {
+  order: 10;
+}
+
+.twitter-monitor-task-config__controlled-field.is-in-more {
+  order: 21;
+}
+
+.twitter-monitor-task-config__more-inactive-input {
+  height: 40px;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__more-inactive-input input.no-border {
+  flex: 1;
+  width: auto;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  -webkit-text-fill-color: var(--text-secondary);
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+}
+
+.twitter-monitor-task-config__more-row,
+.twitter-monitor-task-config__preview-row,
+.twitter-monitor-task-config__submit-row {
+  grid-column: 1 / -1;
+}
+
+.twitter-monitor-task-config__more-row {
+  display: flex;
+  order: 20;
+  align-items: center;
+  justify-content: space-between;
+  margin: -4px 0;
+}
+
+.twitter-monitor-task-config__submit-row {
+  order: 30;
+}
+
+.twitter-monitor-task-config__label,
+.twitter-monitor-task-config__label-row .twitter-monitor-task-config__label {
+  display: block;
+  margin-bottom: var(--order-entry-label-gap, 4px);
+  line-height: var(--order-entry-label-height, 18px);
+}
+
+.twitter-monitor-task-config__label-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.twitter-monitor-task-config label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.twitter-monitor-task-config__label-row-check {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--order-entry-label-height, 18px);
+  margin-bottom: var(--order-entry-label-gap, 4px);
+}
+
+.twitter-monitor-task-config__custom-check-box {
+  position: relative;
+  flex: 0 0 auto;
+  width: 14px !important;
+  height: 14px !important;
+  min-height: 14px !important;
+  margin: 0 5px -2px 1px;
+  padding: 0 !important;
+  border: 1px solid var(--text-tertiary) !important;
+  border-radius: 2px !important;
+  background: transparent !important;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 0 6px 1px rgba(255, 255, 255, 0.15);
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    background-color 0.2s;
+}
+
+.twitter-monitor-task-config__custom-check-box:hover {
+  border-color: var(--text-primary) !important;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 0 8px 2px rgba(255, 255, 255, 0.25);
+}
+
+.twitter-monitor-task-config__custom-check-box.checked {
+  border-color: var(--accent-gold) !important;
+  background: var(--accent-gold) !important;
+  box-shadow: none;
+}
+
+.twitter-monitor-task-config__custom-check-box.checked::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #1e2329;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+[data-theme='light'] .twitter-monitor-task-config__custom-check-box {
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 0 6px 1px rgba(15, 23, 42, 0.1);
+}
+
+[data-theme='light'] .twitter-monitor-task-config__custom-check-box:hover {
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.14),
+    0 0 8px 2px rgba(15, 23, 42, 0.16);
+}
+
+.twitter-monitor-task-config__check-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.twitter-monitor-task-config__check-label:hover {
+  color: var(--text-primary);
+}
+
+.twitter-monitor-task-config input,
+.twitter-monitor-task-config select,
+.twitter-monitor-task-config textarea {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.twitter-monitor-task-config input,
+.twitter-monitor-task-config select {
+  height: 40px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-trigger--more-inactive,
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-trigger--more-inactive:disabled {
+  background: var(--bg-segment);
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.twitter-monitor-task-config__rule-select-trigger--more-inactive span,
+.twitter-monitor-task-config__rule-select-trigger--more-inactive .arrow {
+  color: var(--text-tertiary);
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-option.is-disabled,
+.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-option:disabled {
+  color: var(--text-tertiary);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.twitter-monitor-task-config textarea {
+  min-height: 40px;
+  max-height: 108px;
+  padding: 10px;
+  font-size: 11px;
+  line-height: 17px;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-tertiary) transparent;
+}
+
+.twitter-monitor-task-config textarea::-webkit-scrollbar {
+  width: 8px;
+}
+
+.twitter-monitor-task-config textarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.twitter-monitor-task-config textarea::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+  background-clip: padding-box;
+}
+
+.twitter-monitor-task-config__operator-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-entry {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 108px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  line-height: 17px;
+  overflow-y: hidden;
+  resize: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-tertiary) transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea::-webkit-scrollbar {
+  width: 8px;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+  background-clip: padding-box;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-input {
+  position: relative;
+  z-index: 1;
+  border-color: transparent;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text-primary);
+  -webkit-text-fill-color: transparent;
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-input::placeholder {
+  color: var(--text-tertiary);
+  -webkit-text-fill-color: var(--text-tertiary);
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight-segment.is-text {
+  color: var(--text-primary);
+}
+
+.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight-segment.is-operator {
+  color: #3390ec;
+  font-weight: inherit;
+  text-shadow:
+    0.22px 0 0 currentColor,
+    -0.22px 0 0 currentColor;
+}
+
+[data-theme='light'] .twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight-segment.is-operator {
+  color: #229ed9;
+}
+
+.twitter-monitor-task-config__publisher-input {
+  display: flex;
+  align-items: stretch;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-input);
+}
+
+.twitter-monitor-task-config__publisher-input:focus-within {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.twitter-monitor-task-config__publisher-prefix {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding-left: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.twitter-monitor-task-config__publisher-control {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.twitter-monitor-task-config__publisher-ghost,
+.twitter-monitor-task-config__publisher-real {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 10px 0 3px !important;
+  border: none !important;
+  background: transparent !important;
+  font-size: 13px !important;
+  outline: none !important;
+  box-shadow: none !important;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.twitter-monitor-task-config__publisher-ghost:focus,
+.twitter-monitor-task-config__publisher-real:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.twitter-monitor-task-config__publisher-ghost {
+  color: var(--text-tertiary) !important;
+  -webkit-text-fill-color: var(--text-tertiary);
+  opacity: 1;
+}
+
+.twitter-monitor-task-config__publisher-real {
+  color: var(--text-primary) !important;
+}
+
+.twitter-monitor-task-config__budget-control,
+.twitter-monitor-task-config__budget-input {
+  position: relative;
+}
+
+.twitter-monitor-task-config__budget-input {
+  display: block;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+
+.twitter-monitor-task-config__budget-input:not(.disabled) {
+  background: var(--bg-input);
+}
+
+.twitter-monitor-task-config__budget-input--compact {
+  flex: 0 1 240px;
+  height: 26px;
+}
+
+.twitter-monitor-task-config__budget-input:not(.disabled):focus-within {
+  border-color: color-mix(in srgb, var(--accent-gold) 70%, var(--border-color));
+}
+
+.twitter-monitor-task-config__budget-input.input-wrapper.disabled {
+  padding: 0;
+}
+
+.twitter-monitor-task-config__budget-input.disabled input {
+  padding: 0 28px;
+  text-align: center;
+}
+
+.twitter-monitor-task-config__budget-unit {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  z-index: 1;
+  display: inline-flex;
+  min-width: 0;
+  height: auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-secondary) !important;
+  font: inherit;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1;
+  outline: none !important;
+  pointer-events: none;
+  transform: translateY(-50%);
+  appearance: none;
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.twitter-monitor-task-config__budget-unit.is-clickable {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.twitter-monitor-task-config__budget-unit.is-clickable:hover {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--accent-gold) !important;
+}
+
+.twitter-monitor-task-config__budget-unit.is-clickable:focus,
+.twitter-monitor-task-config__budget-unit.is-clickable:focus-visible,
+.twitter-monitor-task-config__budget-unit.is-clickable:active {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.twitter-monitor-task-config__budget-input input {
+  width: 100%;
+  height: 100%;
+  padding: 0 28px 0 10px;
+  border: none;
+  background: transparent;
+  outline: none;
+}
+
+.twitter-monitor-task-config__budget-input:not(.disabled) input {
+  color: var(--text-primary);
+  -webkit-text-fill-color: var(--text-primary);
+}
+
+.twitter-monitor-budget-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--tooltip-text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.twitter-monitor-budget-tooltip p {
+  margin: 0;
+}
+
+.twitter-monitor-budget-tooltip__price-list {
+  display: grid;
+  gap: 3px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.twitter-monitor-task-config__preview-row {
+  order: 29;
+}
+
+.twitter-monitor-task-config__preview {
+  padding: 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-input) 58%, transparent);
+}
+
+.twitter-monitor-task-config__preview {
+  display: flex;
+  grid-column: 1 / -1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-primary);
+}
+
+.twitter-monitor-task-config__preview code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.twitter-monitor-task-config__preview span,
+.twitter-monitor-task-config__empty,
+.twitter-monitor-task-config__empty-inline {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.twitter-monitor-task-config__submit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--order-entry-column-gap);
+  align-items: stretch;
+  order: 30;
+}

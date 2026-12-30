@@ -1,97 +1,61 @@
-const STORAGE_PREFIX = 'alert_browser_delivery:'
+// 游标和待投递记录一次写入。播放期间只锁对应事件，不阻塞后续事件入队。
+export function createAlertNotificationQueue({ storage, lock, audio, notify }) {
+  const read = (id) => JSON.parse(storage.getItem(id) || '{"pending":[]}')
+  const cursor = (id) => read(id).cursor
+  const update = (id, change) => lock(id, () => {
+    const state = read(id)
+    if (change(state)) storage.setItem(id, JSON.stringify(state))
+    return state.pending.length > 0
+  }, true)
 
-export const alertTriggerCount = (task) => Number(task?.realtime_stats?.trigger_count || 0)
-
-const snapshotTask = (task) => ({
-  task_id: task.task_id,
-  params: task.params,
-  notifications: task.notifications,
-  error: task.error,
-  realtime_stats: {
-    trigger_count: alertTriggerCount(task),
-    last_trigger_ts: task.realtime_stats?.last_trigger_ts,
-  },
-})
-
-// 每个任务独立加锁；声音、通知分别落盘，刷新和其他标签页均读取同一处理结果。
-export function createAlertNotificationQueue({ storage, lock, prefs, audio, notify, ack }) {
-  const key = (id) => `${STORAGE_PREFIX}${id}`
-  const read = (id) => {
-    const raw = storage.getItem(key(id))
-    return raw ? JSON.parse(raw) : null
-  }
-  const write = (id, state) => storage.setItem(key(id), JSON.stringify(state))
-
-  const taskIds = () => {
-    const ids = []
-    for (let i = 0; i < storage.length; i++) {
-      const name = storage.key(i)
-      if (name?.startsWith(STORAGE_PREFIX)) {
-        const id = name.slice(STORAGE_PREFIX.length)
-        if (read(id).pending.length) ids.push(id)
-      }
+  const enqueue = (id, page) => update(id, (state) => {
+    if (state.cursor >= page.cursor) return false
+    for (const event of page.events) {
+      if (event.id <= state.cursor) continue
+      state.pending.push({
+        id: event.event,
+        sequence: event.id,
+        task: {
+          task_id: event.task_id,
+          socialMonitor: event.platform === 'alert' ? null : { platform: event.platform, taskId: event.task_id },
+          params: { audioFile: event.audio_file, symbol: event.symbol },
+          error: event.detail,
+        },
+        audio: !event.audio_file,
+        notify: !event.notify,
+      })
     }
-    return ids
-  }
-
-  const processTask = async (id, getTask) => lock(`alert-browser-delivery:${id}`, async () => {
-    const task = getTask()
-    let state = read(id)
-    if (task?.strategy_name === 'alert' && !task._is_frontend_optimistic_task) {
-      const count = alertTriggerCount(task)
-      if (!state) {
-        state = { count: task.trigger_signal ? Math.max(0, count - 1) : count, pending: [] }
-        write(id, state)
-      }
-      if (count > state.count) {
-        state.pending.push({
-          id: `${id}:${count}`,
-          count,
-          added: count - state.count,
-          task: snapshotTask(task),
-          audio: false,
-          notify: false,
-        })
-        state.count = count
-        write(id, state)
-      }
-    }
-    if (!state) return
-
-    for (const entry of [...state.pending]) {
-      const current = getTask()
-      const settings = prefs(current || entry.task)
-      // 两个渠道独立尝试，任一渠道失败均不会阻止另一个渠道。
-      await Promise.all(['notify', 'audio'].map(async (channel) => {
-        if (entry[channel]) return
-        const enabled = channel === 'audio' ? settings.enableAudio : settings.enableNotify
-        if (!enabled) {
-          entry[channel] = true
-        } else {
-          try {
-            await (channel === 'audio' ? audio : notify)(entry)
-            entry[channel] = true
-          } catch {
-            // 保留未成功渠道，下轮检查或用户交互后再次尝试。
-          }
-        }
-        write(id, state)
-      }))
-      if (!entry.audio || !entry.notify) continue
-      const latest = getTask()
-      if (latest?.trigger_signal && alertTriggerCount(latest) === entry.count) {
-        try {
-          await ack(id)
-        } catch {
-          // 确认失败只重试确认，不重复播放或重复创建通知。
-          continue
-        }
-      }
-      state.pending = state.pending.filter((item) => item.id !== entry.id)
-      write(id, state)
-    }
-    return { count: state.count, pending: state.pending.length > 0 }
+    state.cursor = page.cursor
+    return true
   })
 
-  return { taskIds, processTask }
+  const process = async (id, active) => {
+    await Promise.all(read(id).pending.map(({ id: eventId }) => lock(`${id}:${eventId}`, async () => {
+      const find = (state) => state.pending.find((item) => item.id === eventId)
+      const entry = find(read(id))
+      if (!entry || !active()) return
+      await Promise.all(['notify', 'audio'].map(async (channel) => {
+        if (entry[channel]) return
+        try {
+          await (channel === 'audio' ? audio : notify)(entry)
+        } catch {
+          return
+        }
+        entry[channel] = true
+        await update(id, (state) => {
+          const item = find(state)
+          if (!item) return false
+          item[channel] = true
+          return true
+        })
+      }))
+      if (!entry.audio || !entry.notify || !active()) return
+      await update(id, (state) => {
+        state.pending = state.pending.filter((item) => item.id !== eventId)
+        return true
+      })
+    })))
+    return read(id).pending.length > 0
+  }
+  return { cursor, enqueue, process }
 }

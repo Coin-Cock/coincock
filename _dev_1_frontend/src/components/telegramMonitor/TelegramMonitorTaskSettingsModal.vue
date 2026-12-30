@@ -1,10 +1,12 @@
 <script setup>
+import { orderEntryTitle as vOrderEntryTitle } from '@/directives/orderEntryTitle'
 import { onUnmounted, ref } from 'vue'
 
 const props = defineProps({
   title: { type: String, required: true },
   titleIcon: { type: String, default: '' },
   compactBody: { type: Boolean, default: false },
+  saveDisabled: Boolean,
 })
 
 const emit = defineEmits(['close', 'save'])
@@ -76,6 +78,7 @@ onUnmounted(() => {
           </button>
         </header>
         <section
+          v-order-entry-title
           class="telegram-monitor-task-settings-modal__body"
           :class="{ 'is-compact': props.compactBody }"
         >
@@ -88,6 +91,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="telegram-monitor-task-settings-modal__action save"
+            :disabled="saveDisabled"
             @click="emit('save')"
           >
             {{ $t('plan.base_plan_settings.text.save_changes') }}
@@ -221,6 +225,11 @@ onUnmounted(() => {
 
 .telegram-monitor-task-settings-modal__action.save:hover {
   background-color: rgba(252, 213, 53, 0.1);
+}
+
+.telegram-monitor-task-settings-modal__action.save:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 @media (max-width: 560px) {

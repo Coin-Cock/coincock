@@ -260,6 +260,7 @@ const loadParsedResultByInput = async (rawInput) => {
 }
 
 const handleGo = async () => {
+  if (isParsing.value || props.disabled) return
   const rawInput = normalizedValue.value
   if (!rawInput) {
     emit('parse-error', t('ui.app.text.prediction_markets_invalid_specific_market_link'))
@@ -404,7 +405,7 @@ onBeforeUnmount(() => {
         {{ displayHeadingText }}
       </label>
       <div class="pm-identifier-picker__label-actions">
-        <slot name="label-actions" />
+        <slot name="label-actions" :refresh="handleGo" :refreshing="isParsing" :can-refresh="Boolean(normalizedValue)" />
       </div>
     </div>
 

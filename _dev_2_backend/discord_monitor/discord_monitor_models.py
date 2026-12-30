@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+from strategies.alert_modules.social_monitor_notifications import SocialMonitorNotification
 
 
 class DiscordAccountCreateRequest(BaseModel):
@@ -71,10 +72,8 @@ class DiscordMonitorTaskCreateRequest(BaseModel):
     discord_thread_id: int = Field(default=0, alias="discordThreadId")
     discord_sender_id: Optional[int] = Field(default=None, alias="discordSenderId")
     discord_enable_media: bool = Field(default=True, alias="discordEnableMedia")
-    discord_enable_message_record: bool = Field(default=False, alias="discordEnableMessageRecord")
-    discord_message_record_ever_enabled: bool = Field(default=False, alias="discordMessageRecordEverEnabled")
+    notification: SocialMonitorNotification = Field(default_factory=SocialMonitorNotification)
     discord_keyword_mode: str = Field(default="off", alias="discordKeywordMode")
-    discord_keyword_text: str = Field(default="", alias="discordKeywordText")
     discord_keyword_blacklist_text: str = Field(default="", alias="discordKeywordBlacklistText")
     discord_keyword_whitelist_text: str = Field(default="", alias="discordKeywordWhitelistText")
     discord_keywords: List[str] = Field(default_factory=list, alias="discordKeywords")
@@ -99,10 +98,8 @@ class DiscordMonitorTaskUpdateRequest(BaseModel):
     discord_thread_id: Optional[int] = Field(default=None, alias="discordThreadId")
     discord_sender_id: Optional[int] = Field(default=None, alias="discordSenderId")
     discord_enable_media: Optional[bool] = Field(default=None, alias="discordEnableMedia")
-    discord_enable_message_record: Optional[bool] = Field(default=None, alias="discordEnableMessageRecord")
-    discord_message_record_ever_enabled: Optional[bool] = Field(default=None, alias="discordMessageRecordEverEnabled")
+    notification: Optional[SocialMonitorNotification] = None
     discord_keyword_mode: Optional[str] = Field(default=None, alias="discordKeywordMode")
-    discord_keyword_text: Optional[str] = Field(default=None, alias="discordKeywordText")
     discord_keyword_blacklist_text: Optional[str] = Field(default=None, alias="discordKeywordBlacklistText")
     discord_keyword_whitelist_text: Optional[str] = Field(default=None, alias="discordKeywordWhitelistText")
     discord_keywords: Optional[List[str]] = Field(default=None, alias="discordKeywords")

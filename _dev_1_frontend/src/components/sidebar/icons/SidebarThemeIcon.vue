@@ -1,17 +1,21 @@
 <script setup>
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useBaseData } from '@/composables/app/useBaseData'
 
+const props = defineProps({
+  theme: { type: String, default: '' },
+})
 const { currentTheme, loadTheme } = useBaseData()
+const displayTheme = computed(() => props.theme || currentTheme.value)
 
 onMounted(() => {
-  loadTheme()
+  if (!props.theme) loadTheme()
 })
 </script>
 
 <template>
   <svg
-    v-if="currentTheme === 'light'"
+    v-if="displayTheme === 'light'"
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
     fill="none"
@@ -31,7 +35,7 @@ onMounted(() => {
     <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
   </svg>
   <svg
-    v-else-if="currentTheme === 'hyperliquid'"
+    v-else-if="displayTheme === 'hyperliquid'"
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 6 21 18"
     fill="currentColor"

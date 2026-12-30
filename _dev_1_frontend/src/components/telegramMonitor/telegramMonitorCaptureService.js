@@ -55,8 +55,8 @@ export const fetchTelegramMonitorCaptureParticipants = async ({ telegramAccountI
   }
 }
 
-export const fetchTelegramMonitorCards = async () => {
-  const { data } = await api.get('/telegram-monitor/cards')
+export const fetchTelegramMonitorCards = async (signal) => {
+  const { data } = await api.get('/telegram-monitor/cards', { signal })
   const cards = data?.cards || {}
   return {
     groups: normalizeList(cards.groups),
@@ -160,7 +160,16 @@ export const updateTelegramMonitorCard = async ({ telegramCardId, nickname }) =>
   return data?.card || {}
 }
 
-export const deleteTelegramMonitorCard = async (telegramCardId) => {
-  const { data } = await api.delete(`/telegram-monitor/cards/${encodeURIComponent(telegramCardId)}`)
+export const hasTelegramPastMessages = async (telegramCardId) => {
+  const { data } = await api.get(`/telegram-monitor/past/${encodeURIComponent(telegramCardId)}`, {
+    params: { page_size: 1 },
+  })
+  return data.total > 0
+}
+
+export const deleteTelegramMonitorCard = async (telegramCardId, confirmPast) => {
+  const { data } = await api.delete(`/telegram-monitor/cards/${encodeURIComponent(telegramCardId)}`, {
+    params: { confirm_past: confirmPast },
+  })
   return data?.card || {}
 }

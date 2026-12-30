@@ -1,0 +1,22 @@
+.kol-history :is(.kol-records__actions, .kol-stats-actions) .smart-btn { width: auto; height: 24px; padding-inline: 8px; }
+.kol-history :is(.kol-records__actions, .kol-stats-actions) .smart-btn:disabled { cursor: not-allowed; opacity: .45; }
+:is(.kol-history, .kol-performance-tooltip) .kol-bull { color: var(--accent-green); }
+:is(.kol-history, .kol-performance-tooltip) .kol-bear { color: var(--accent-red); }
+:is(.kol-history, .kol-performance-tooltip) .kol-yes { color: var(--accent-blue, #267cd0); }
+:is(.kol-history, .kol-performance-tooltip) .kol-no { color: var(--accent-gold); }
+
+.kol-history .kol-strength-strong { --kol-strength-fill: #6030a4; --kol-strength-ink: #fff; font-weight: 700; }
+.kol-history .kol-strength-medium { --kol-strength-fill: #9c78d4; --kol-strength-ink: #201039; font-weight: 550; }
+.kol-history .kol-strength-weak { --kol-strength-fill: #d9c0f5; --kol-strength-ink: #392264; font-weight: 400; }
+
+.kol-history .segmented-control input:checked + label[class^='kol-strength-'] {
+  background: var(--kol-strength-fill);
+  color: var(--kol-strength-ink);
+}
+
+.kol-history .kol-strength { color: #bc9beb; }
+[data-theme='light'] .kol-history .kol-strength { color: #6d42aa; }
+
+.kol-history .segmented-control input:not(:checked) + label[class^='kol-strength-'] {
+  font-weight: 500;
+}

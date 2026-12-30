@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from main_app.log_text import log_message
+from main_app.social_monitor_log_text import monitor_log_entry, monitor_log_field
 from main_app.frontend_i18n import frontend_i18n as fi18n
 
 
@@ -14,6 +15,7 @@ import random
 import threading
 import time
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any, Awaitable, BinaryIO, Callable, Dict, List, Optional
 
 import requests
@@ -25,6 +27,7 @@ from twitter_monitor.twitter_monitor_credit_guard import (
     TWITTER_MONITOR_CREDIT_INSUFFICIENT_DETAIL,
     twitter_monitor_error_indicates_credit_insufficient,
 )
+from twitter_monitor.twitter_monitor_filtered_rule import TwitterFilteredRuleKey, twitter_filtered_rule_key
 from twitter_monitor.twitter_monitor_log import twitter_monitor_log
 from twitter_monitor.twitter_monitor_id import normalize_twitter_monitor_id
 from twitter_monitor.twitter_monitor_paths import (
@@ -50,6 +53,7 @@ TWITTER_MONITOR_STREAM_BACKOFF_MULTIPLIER = 2.0
 TWITTER_MONITOR_STREAM_JITTER_RATIO = 0.25
 TWITTER_MONITOR_STREAM_CHUNK_SIZE = 1024
 TWITTER_MONITOR_STREAM_TIMEOUT = 90.0
+TWITTER_MONITOR_REMOTE_REQUEST_TIMEOUT = 15.0
 TWITTER_MONITOR_FILTERED_STREAM_ENDPOINT = "filtered_stream"
 TWITTER_MONITOR_ACTIVITY_STREAM_ENDPOINT = "x_activity_api"
 TWITTER_MONITOR_CONNECTION_CLEANUP_TIMEOUT = 15.0
@@ -407,6 +411,14 @@ def parse_twitter_activity_subscription_task_id(tag: Any) -> str:
     return normalize_twitter_monitor_id(suffix.split(":", 1)[0])
 
 
+def twitter_activity_subscription_key(item: Dict[str, Any]) -> tuple[str, str]:
+    return item["event_type"], item["filter"]["user_id"]
+
+
+def twitter_remote_scope_id(key: tuple) -> str:
+    return hashlib.sha256(json.dumps(key, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def _twitter_model_to_dict(value: Any) -> Dict[str, Any]:
     if value is None:
         return {}
@@ -415,6 +427,68 @@ def _twitter_model_to_dict(value: Any) -> Dict[str, Any]:
     if isinstance(value, dict):
         return dict(value)
     return dict(getattr(value, "__dict__", {}) or {})
+
+
+def _build_twitter_runner_client(bearer_token: str) -> Client:
+    client = Client(bearer_token=bearer_token)
+    client.session.request = partial(client.session.request, timeout=TWITTER_MONITOR_REMOTE_REQUEST_TIMEOUT)
+    return client
+
+
+def _check_twitter_remote_change(response: Dict[str, Any], confirmed: bool = True) -> None:
+    if response.get("errors") or not confirmed:
+        error = RuntimeError("twitter_monitor_remote_change_unconfirmed")
+        error.response_body = json.dumps(response, ensure_ascii=False, default=str)
+        raise error
+
+
+def _log_twitter_remote_sync_failure(tag: str, account_id: str, exc: Exception) -> None:
+    reason = str(getattr(exc, "response_body", "") or exc)
+    twitter_monitor_log(
+        tag,
+        monitor_log_entry(
+            log_message("social_monitor.x_cleanup_failed"),
+            monitor_log_field("account", account_id),
+            monitor_log_field("reason", reason),
+            prefix="FS" if tag == TWITTER_MONITOR_LOG_TAG_RULE else "XAA",
+        ),
+    )
+
+
+def _log_twitter_remote_changes(tag: str, account_id: str, action: str, rows: List[str]) -> None:
+    if not rows:
+        return
+    details = rows[:10]
+    if len(rows) > len(details):
+        details.append(log_message("social_monitor.more", len(rows) - len(details)))
+    twitter_monitor_log(
+        tag,
+        monitor_log_entry(
+            log_message(f"social_monitor.{action}"),
+            monitor_log_field("account", account_id),
+            monitor_log_field("count", len(rows)),
+            *details,
+            prefix="FS" if tag == TWITTER_MONITOR_LOG_TAG_RULE else "XAA",
+        ),
+    )
+
+
+def _twitter_remote_rule_log_row(rule_id: str, expression: Any) -> str:
+    scope = twitter_remote_scope_id(twitter_filtered_rule_key(str(expression or "").strip()))
+    return " | ".join((
+        monitor_log_field("remote_id", rule_id),
+        monitor_log_field("remote_scope", scope[:12]),
+        monitor_log_field("rule", expression),
+    ))
+
+
+def _twitter_remote_activity_log_row(subscription_id: str, key: tuple[str, str]) -> str:
+    return " | ".join((
+        monitor_log_field("remote_id", subscription_id),
+        monitor_log_field("remote_scope", twitter_remote_scope_id(key)[:12]),
+        monitor_log_field("event_type", key[0]),
+        monitor_log_field("user_id", key[1]),
+    ))
 
 
 def _list_twitter_monitor_active_filtered_stream_connections(client: Client) -> List[Dict[str, Any]]:
@@ -533,13 +607,22 @@ class TwitterMonitorAccountRunner:
         self.twitter_active_response: Optional[requests.Response] = None
         self.twitter_stop_event = threading.Event()
         self.twitter_event_tasks: set[asyncio.Task] = set()
+        self.twitter_delivery_lock = asyncio.Lock()
         self.twitter_loop: Optional[asyncio.AbstractEventLoop] = None
         self.twitter_stream_singleton_lock_handle: Optional[BinaryIO] = None
         self.twitter_stream_singleton_lock_guard = threading.Lock()
         self.twitter_status = "stopped"
         self.twitter_error = ""
-        self.twitter_activity_connected = False
         self.twitter_stream_connected = False
+        self.twitter_sync_failed = False
+        self.twitter_synced_rules: Dict[str, TwitterFilteredRuleKey] = {}
+        self.twitter_unremoved_scopes: Optional[set[str]] = None
+
+    def has_twitter_remote_coverage(self, rule_value: str) -> bool:
+        return bool(rule_value) and twitter_filtered_rule_key(rule_value) in self.twitter_synced_rules.values()
+
+    def match_twitter_rule(self, rule_id: str) -> Optional[TwitterFilteredRuleKey]:
+        return self.twitter_synced_rules.get(rule_id)
 
     def build_twitter_status_snapshot(self) -> Dict[str, Any]:
         return {
@@ -577,101 +660,138 @@ class TwitterMonitorAccountRunner:
         remote_rules: List[Dict[str, Any]] = []
         for page in target_client.stream.get_rules():
             page_payload = _twitter_model_to_dict(page)
+            _check_twitter_remote_change(page_payload)
             for rule in page_payload.get("data") or []:
                 if isinstance(rule, dict):
                     remote_rules.append(dict(rule))
         return remote_rules
 
-    def _sync_remote_rules(self, client: Optional[Client] = None) -> None:
+    def _sync_remote_rules(
+        self, client: Optional[Client] = None, *, cleanup_scopes: Optional[set[str]] = None
+    ) -> None:
         target_client = client or self.twitter_client
         if not target_client:
             return
-        remote_rules = self._list_remote_rules(target_client)
-        owned_rule_ids = [
-            str(rule.get("id") or "").strip()
-            for rule in remote_rules
-            if str(rule.get("id") or "").strip()
-            and str(rule.get("tag") or "").strip().startswith(TWITTER_MONITOR_RULE_TAG_PREFIX)
-        ]
-        if owned_rule_ids:
-            target_client.stream.update_rules(
-                UpdateRulesRequest(delete={"ids": owned_rule_ids})
+        desired = {twitter_filtered_rule_key(rule["value"]): rule for rule in self.rules}
+        retained = {}
+        retained_keys = set()
+        self.twitter_unremoved_scopes = None
+        removals = {}
+        removal_rows = {}
+        for rule in self._list_remote_rules(target_client):
+            rule_id = str(rule.get("id") or "").strip()
+            task_id = parse_twitter_monitor_rule_task_id(rule.get("tag"))
+            if not rule_id or not task_id:
+                continue
+            key = twitter_filtered_rule_key(str(rule.get("value") or "").strip())
+            if key in desired and key not in retained_keys:
+                retained[rule_id] = key
+                retained_keys.add(key)
+            elif cleanup_scopes is None or twitter_remote_scope_id(key) in cleanup_scopes:
+                removals[rule_id] = twitter_remote_scope_id(key)
+                removal_rows[rule_id] = _twitter_remote_rule_log_row(rule_id, rule.get("value"))
+        self.twitter_synced_rules = retained
+        self.twitter_unremoved_scopes = set(removals.values())
+        if removals:
+            result = _twitter_model_to_dict(
+                target_client.stream.update_rules(UpdateRulesRequest(delete={"ids": list(removals)}))
             )
-            twitter_monitor_log(
-                TWITTER_MONITOR_LOG_TAG_RULE,
-                log_message(
-                    'twitter_monitor_twitter_monitor_runner.sync_remote_rules_02',
-                    f"{self.twitter_account_id}",
-                    f"{len(owned_rule_ids)}",
-                ),
+            summary = (result.get("meta") or {}).get("summary") or {}
+            still_present = set()
+            if not result.get("errors") and summary.get("deleted") == len(removals):
+                self.twitter_unremoved_scopes = set()
+            else:
+                still_present = {str(rule.get("id") or "") for rule in self._list_remote_rules(target_client)}
+                self.twitter_unremoved_scopes = {scope for rule_id, scope in removals.items() if rule_id in still_present}
+            _log_twitter_remote_changes(
+                TWITTER_MONITOR_LOG_TAG_RULE, self.twitter_account_id, "x_rule_removed",
+                [row for rule_id, row in removal_rows.items() if rule_id not in still_present],
             )
-        if self.rules:
-            target_client.stream.update_rules(
-                UpdateRulesRequest(
+            if self.twitter_unremoved_scopes:
+                _check_twitter_remote_change(result, False)
+        missing = (desired.keys() - retained_keys) if cleanup_scopes is None else set()
+        if missing:
+            result = _twitter_model_to_dict(
+                target_client.stream.update_rules(UpdateRulesRequest(
                     add=[
                         {
-                            "value": rule["value"],
-                            "tag": build_twitter_monitor_rule_tag(rule["task_id"]),
+                            "value": desired[key]["value"],
+                            "tag": build_twitter_monitor_rule_tag(desired[key]["task_id"]),
                         }
-                        for rule in self.rules
-                        if str(rule.get("value") or "").strip() and str(rule.get("task_id") or "").strip()
+                        for key in sorted(missing)
                     ]
-                )
+                ))
             )
-            twitter_monitor_log(
-                TWITTER_MONITOR_LOG_TAG_RULE,
-                log_message(
-                    'twitter_monitor_twitter_monitor_runner.sync_remote_rules_01',
-                    f"{self.twitter_account_id}",
-                    f"{len(self.rules)}",
-                ),
+            confirmed_rules = [
+                rule for rule in result.get("data") or []
+                if rule.get("id") and parse_twitter_monitor_rule_task_id(rule.get("tag"))
+            ]
+            confirmed = {
+                str(rule["id"]): twitter_filtered_rule_key(str(rule.get("value") or "").strip())
+                for rule in confirmed_rules
+            }
+            self.twitter_synced_rules = retained | {
+                rule_id: key for rule_id, key in confirmed.items() if key in missing
+            }
+            _log_twitter_remote_changes(
+                TWITTER_MONITOR_LOG_TAG_RULE, self.twitter_account_id, "x_rule_registered",
+                [_twitter_remote_rule_log_row(str(rule["id"]), rule.get("value"))
+                 for rule in confirmed_rules if confirmed[str(rule["id"])] in missing],
             )
+            _check_twitter_remote_change(result, missing <= set(confirmed.values()))
+        self.twitter_sync_failed = False
 
-    def _sync_remote_rules_with_temporary_client(self) -> None:
-        client = Client(bearer_token=self.bearer_token)
+    def _sync_remote_rules_with_temporary_client(self, *, cleanup_scopes: Optional[set[str]] = None) -> None:
+        client = _build_twitter_runner_client(self.bearer_token)
         try:
-            self._sync_remote_rules(client)
+            self._sync_remote_rules(client, cleanup_scopes=cleanup_scopes)
         finally:
             try:
                 client.session.close()
             except Exception:
                 pass
 
-    async def update_twitter_rules(self, rules: List[Dict[str, str]]) -> Dict[str, Any]:
+    async def update_twitter_rules(
+        self, rules: List[Dict[str, str]], *, reconcile: bool = False, cleanup_scopes: Optional[set[str]] = None
+    ) -> Dict[str, Any]:
         next_rules = list(rules or [])
-        if [
-            (normalize_twitter_monitor_id(rule.get("task_id")), str(rule.get("value") or "").strip())
-            for rule in self.rules
-        ] == [
-            (normalize_twitter_monitor_id(rule.get("task_id")), str(rule.get("value") or "").strip())
-            for rule in next_rules
-        ]:
-            return self.build_twitter_status_snapshot()
+        is_stream_alive = self.twitter_status == "running" and bool(self.twitter_stream_thread and self.twitter_stream_thread.is_alive())
+        remote_rules_unchanged = (
+            {twitter_filtered_rule_key(rule["value"]) for rule in self.rules}
+            == {twitter_filtered_rule_key(rule["value"]) for rule in next_rules}
+        )
         self.rules = next_rules
+        if not reconcile and remote_rules_unchanged and (
+            (is_stream_alive and all(self.has_twitter_remote_coverage(rule["value"]) for rule in next_rules))
+            or (not next_rules and self.twitter_status == "idle")
+        ):
+            return self.build_twitter_status_snapshot()
         if not self.bearer_token:
             self.twitter_status = "failed"
             self.twitter_error = "twitter_account_bearer_token_required"
             return self.build_twitter_status_snapshot()
-        is_stream_alive = self.twitter_status == "running" and bool(self.twitter_stream_thread and self.twitter_stream_thread.is_alive())
-        if is_stream_alive:
+        if is_stream_alive or cleanup_scopes is not None or not self.rules:
             try:
-                await asyncio.to_thread(self._sync_remote_rules_with_temporary_client)
+                await asyncio.to_thread(self._sync_remote_rules_with_temporary_client, cleanup_scopes=cleanup_scopes)
             except Exception as exc:
-                self.twitter_status = "failed"
+                if not self.twitter_sync_failed or self.twitter_error != str(exc):
+                    _log_twitter_remote_sync_failure(TWITTER_MONITOR_LOG_TAG_RULE, self.twitter_account_id, exc)
+                self.twitter_sync_failed = True
                 if twitter_monitor_error_indicates_credit_insufficient(exc):
                     self.twitter_error = TWITTER_MONITOR_CREDIT_INSUFFICIENT_DETAIL
                     await self._notify_twitter_credit_insufficient("filtered_stream_sync", exc, False)
                 else:
                     self.twitter_error = str(exc)
-                return self.build_twitter_status_snapshot()
+            else:
+                self.twitter_error = ""
             if not self.rules:
-                return await self.stop_twitter_runner()
+                if self.twitter_client:
+                    await self.stop_twitter_runner(cancel_events=False)
+                self.twitter_status = "idle"
             return self.build_twitter_status_snapshot()
-        if self.rules:
-            return await self.start_twitter_runner()
-        self.twitter_status = "idle"
-        self.twitter_error = ""
-        return self.build_twitter_status_snapshot()
+        if self.twitter_client:
+            await self.stop_twitter_runner()
+        return await self.start_twitter_runner()
 
     async def start_twitter_runner(self) -> Dict[str, Any]:
         if self.twitter_status == "running" and self.twitter_stream_thread and self.twitter_stream_thread.is_alive():
@@ -684,6 +804,7 @@ class TwitterMonitorAccountRunner:
         self.twitter_status = "starting"
         self.twitter_error = ""
         self.twitter_stream_connected = False
+        self.twitter_synced_rules = {}
         self.twitter_stop_event.clear()
         self.twitter_loop = asyncio.get_running_loop()
         if self.rules:
@@ -697,7 +818,7 @@ class TwitterMonitorAccountRunner:
                     log_message('twitter_monitor_twitter_monitor_runner.start_twitter_runner_06', f"{self.twitter_account_id}"),
                 )
                 return self.build_twitter_status_snapshot()
-        self.twitter_client = Client(bearer_token=self.bearer_token)
+        self.twitter_client = _build_twitter_runner_client(self.bearer_token)
         try:
             if self.rules:
                 try:
@@ -718,7 +839,8 @@ class TwitterMonitorAccountRunner:
                     raise RuntimeError(TWITTER_MONITOR_ACTIVE_CONNECTION_CLEANUP_FAILED_DETAIL) from exc
             await asyncio.to_thread(self._sync_remote_rules)
         except Exception as exc:
-            self.twitter_status = "failed"
+            self.twitter_sync_failed = True
+            _log_twitter_remote_sync_failure(TWITTER_MONITOR_LOG_TAG_RULE, self.twitter_account_id, exc)
             if twitter_monitor_error_indicates_credit_insufficient(exc):
                 self.twitter_error = TWITTER_MONITOR_CREDIT_INSUFFICIENT_DETAIL
                 await self._notify_twitter_credit_insufficient("filtered_stream_sync", exc, False)
@@ -729,13 +851,18 @@ class TwitterMonitorAccountRunner:
                         TWITTER_MONITOR_LOG_TAG_STREAM,
                         log_message('twitter_monitor_twitter_monitor_runner.start_twitter_runner_04', f"{self.twitter_account_id}"),
                     )
-            try:
-                self.twitter_client.session.close()
-            except Exception:
-                pass
-            self.twitter_client = None
-            self._release_twitter_stream_singleton_lock()
-            return self.build_twitter_status_snapshot()
+            if (
+                not self.twitter_synced_rules
+                or self.twitter_error in (TWITTER_MONITOR_CREDIT_INSUFFICIENT_DETAIL, TWITTER_MONITOR_ACTIVE_CONNECTION_CLEANUP_FAILED_DETAIL)
+            ):
+                self.twitter_status = "failed"
+                try:
+                    self.twitter_client.session.close()
+                except Exception:
+                    pass
+                self.twitter_client = None
+                self._release_twitter_stream_singleton_lock()
+                return self.build_twitter_status_snapshot()
 
         if not self.rules:
             self.twitter_status = "idle"
@@ -757,8 +884,8 @@ class TwitterMonitorAccountRunner:
             name=f"twitter-monitor-{self.twitter_account_id}",
             daemon=True,
         )
-        self.twitter_stream_thread.start()
         self.twitter_status = "running"
+        self.twitter_stream_thread.start()
         return self.build_twitter_status_snapshot()
 
     async def _notify_twitter_credit_insufficient(self, source: str, exc: Any, reload_runtime: bool) -> None:
@@ -813,9 +940,9 @@ class TwitterMonitorAccountRunner:
                 "attachments",
                 "lang",
             ]),
-            "expansions": "author_id",
+            "expansions": "author_id,attachments.media_keys",
             "user.fields": "id,name,username",
-            "media.fields": "media_key,type,url,preview_image_url",
+            "media.fields": "media_key,type,url,preview_image_url,variants",
         }
         headers = {"Accept": "application/json"}
 
@@ -939,11 +1066,15 @@ class TwitterMonitorAccountRunner:
             if self.twitter_status == "running":
                 self.twitter_status = "stopped"
 
-    async def stop_twitter_runner(self, *, keep_event_task: Optional[asyncio.Task] = None) -> Dict[str, Any]:
+    async def stop_twitter_runner(
+        self, *, keep_event_task: Optional[asyncio.Task] = None, cancel_events: bool = True
+    ) -> Dict[str, Any]:
+        had_connection = self.twitter_stream_thread is not None
         self.twitter_status = "stopping"
         self.twitter_stream_connected = False
         self.twitter_stop_event.set()
-        await _cancel_twitter_event_tasks(self.twitter_event_tasks, keep_event_task)
+        if cancel_events:
+            await _cancel_twitter_event_tasks(self.twitter_event_tasks, keep_event_task)
         await _wait_for_twitter_stream_shutdown(self.twitter_stream_thread, self.twitter_active_response)
         if self.twitter_client:
             try:
@@ -955,6 +1086,10 @@ class TwitterMonitorAccountRunner:
         self.twitter_client = None
         if self.twitter_status != "failed":
             self.twitter_status = "stopped"
+        if had_connection:
+            twitter_monitor_log(TWITTER_MONITOR_LOG_TAG_STREAM, monitor_log_entry(
+                log_message("social_monitor.connection_stopped"), monitor_log_field("account", self.twitter_account_id), prefix="FS",
+            ))
         return self.build_twitter_status_snapshot()
 
 
@@ -979,12 +1114,22 @@ class TwitterActivityAccountRunner:
         self.twitter_active_response: Optional[requests.Response] = None
         self.twitter_stop_event = threading.Event()
         self.twitter_event_tasks: set[asyncio.Task] = set()
+        self.twitter_delivery_lock = asyncio.Lock()
         self.twitter_loop: Optional[asyncio.AbstractEventLoop] = None
         self.twitter_stream_singleton_lock_handle: Optional[BinaryIO] = None
         self.twitter_stream_singleton_lock_guard = threading.Lock()
         self.twitter_status = "stopped"
         self.twitter_error = ""
         self.twitter_activity_connected = False
+        self.twitter_sync_failed = False
+        self.twitter_synced_subscriptions: Dict[str, tuple[str, str]] = {}
+        self.twitter_unremoved_scopes: Optional[set[str]] = None
+
+    def has_twitter_remote_coverage(self, keys: set[tuple[str, str]]) -> bool:
+        return bool(keys) and keys <= set(self.twitter_synced_subscriptions.values())
+
+    def match_twitter_subscription(self, tag: str) -> Optional[tuple[str, str]]:
+        return self.twitter_synced_subscriptions.get(tag)
 
     def build_twitter_status_snapshot(self) -> Dict[str, Any]:
         return {
@@ -1022,6 +1167,7 @@ class TwitterActivityAccountRunner:
         remote_subscriptions: List[Dict[str, Any]] = []
         for page in target_client.activity.get_subscriptions():
             page_payload = _twitter_model_to_dict(page)
+            _check_twitter_remote_change(page_payload)
             for item in page_payload.get("data") or []:
                 if not isinstance(item, dict):
                     continue
@@ -1029,106 +1175,147 @@ class TwitterActivityAccountRunner:
                 remote_subscriptions.append(dict(subscription))
         return remote_subscriptions
 
-    def _sync_remote_subscriptions(self, client: Optional[Client] = None) -> None:
+    def _sync_remote_subscriptions(
+        self, client: Optional[Client] = None, *, cleanup_scopes: Optional[set[str]] = None
+    ) -> None:
         target_client = client or self.twitter_client
         if not target_client:
             return
-        remote_subscriptions = self._list_remote_subscriptions(target_client)
-        owned_subscription_ids = [
-            str(subscription.get("subscription_id") or subscription.get("id") or "").strip()
-            for subscription in remote_subscriptions
-            if str(subscription.get("subscription_id") or subscription.get("id") or "").strip()
-            and str(subscription.get("tag") or "").strip().startswith(TWITTER_MONITOR_ACTIVITY_TAG_PREFIX)
-        ]
-        for subscription_id in owned_subscription_ids:
-            target_client.activity.delete_subscription(subscription_id)
-        if owned_subscription_ids:
-            twitter_monitor_log(
-                TWITTER_MONITOR_LOG_TAG_ACTIVITY_SUBSCRIPTION,
-                log_message(
-                    'twitter_monitor_twitter_monitor_runner.sync_remote_subscriptions_02',
-                    f"{self.twitter_account_id}",
-                    f"{len(owned_subscription_ids)}",
-                ),
-            )
-        created_count = 0
-        for subscription in self.subscriptions:
-            event_type = str(subscription.get("event_type") or "").strip()
-            task_id = normalize_twitter_monitor_id(subscription.get("task_id"))
-            subscription_filter = subscription.get("filter") if isinstance(subscription.get("filter"), dict) else {}
-            if not event_type or not task_id or not subscription_filter:
+        desired = {twitter_activity_subscription_key(item): item for item in self.subscriptions}
+        retained = {}
+        retained_keys = set()
+        self.twitter_unremoved_scopes = None
+        removals = {}
+        for subscription in self._list_remote_subscriptions(target_client):
+            subscription_id = str(subscription.get("subscription_id") or subscription.get("id") or "").strip()
+            tag = str(subscription.get("tag") or "").strip()
+            if not subscription_id or not parse_twitter_activity_subscription_task_id(tag):
                 continue
-            target_client.activity.create_subscription({
-                "event_type": event_type,
-                "filter": subscription_filter,
-                "tag": build_twitter_activity_subscription_tag(task_id, event_type, subscription_filter),
-            })
-            created_count += 1
-        if created_count:
-            twitter_monitor_log(
-                TWITTER_MONITOR_LOG_TAG_ACTIVITY_SUBSCRIPTION,
-                log_message(
-                    'twitter_monitor_twitter_monitor_runner.sync_remote_subscriptions_01',
-                    f"{self.twitter_account_id}",
-                    f"{created_count}",
-                ),
+            remote_filter = subscription.get("filter") or {}
+            key = (str(subscription.get("event_type") or ""), str(remote_filter.get("user_id") or ""))
+            if (
+                key in desired and key not in retained_keys
+                and not subscription.get("webhook_id")
+                and all(not value for name, value in remote_filter.items() if name != "user_id")
+            ):
+                retained[tag] = key
+                retained_keys.add(key)
+            elif cleanup_scopes is None or twitter_remote_scope_id(key) in cleanup_scopes:
+                removals[subscription_id] = key
+        self.twitter_synced_subscriptions = retained
+        remaining = dict(removals)
+        self.twitter_unremoved_scopes = {twitter_remote_scope_id(key) for key in remaining.values()}
+        failure = None
+        for subscription_id in removals:
+            try:
+                result = _twitter_model_to_dict(target_client.activity.delete_subscription(subscription_id))
+                _check_twitter_remote_change(result, (result.get("data") or {}).get("deleted") is True)
+            except Exception as exc:
+                failure = failure or exc
+                if getattr(getattr(exc, "response", None), "status_code", None) == 429:
+                    break
+            else:
+                remaining.pop(subscription_id)
+                self.twitter_unremoved_scopes = {twitter_remote_scope_id(key) for key in remaining.values()}
+        if failure:
+            try:
+                present = {
+                    str(item.get("subscription_id") or item.get("id") or "")
+                    for item in self._list_remote_subscriptions(target_client)
+                }
+                remaining = {remote_id: key for remote_id, key in remaining.items() if remote_id in present}
+                self.twitter_unremoved_scopes = {twitter_remote_scope_id(key) for key in remaining.values()}
+            finally:
+                _log_twitter_remote_changes(
+                    TWITTER_MONITOR_LOG_TAG_ACTIVITY_SUBSCRIPTION, self.twitter_account_id, "x_subscription_removed",
+                    [_twitter_remote_activity_log_row(remote_id, key)
+                     for remote_id, key in removals.items() if remote_id not in remaining],
+                )
+            if self.twitter_unremoved_scopes:
+                raise failure
+        elif removals:
+            _log_twitter_remote_changes(
+                TWITTER_MONITOR_LOG_TAG_ACTIVITY_SUBSCRIPTION, self.twitter_account_id, "x_subscription_removed",
+                [_twitter_remote_activity_log_row(remote_id, key) for remote_id, key in removals.items()],
             )
-
-    def _sync_remote_subscriptions_with_temporary_client(self) -> None:
-        client = Client(bearer_token=self.bearer_token)
+        missing = sorted(desired.keys() - retained_keys) if cleanup_scopes is None else []
+        registered_rows = []
         try:
-            self._sync_remote_subscriptions(client)
+            for key in missing:
+                subscription = desired[key]
+                tag = build_twitter_activity_subscription_tag(
+                    subscription["task_id"], subscription["event_type"], subscription["filter"]
+                )
+                result = _twitter_model_to_dict(
+                    target_client.activity.create_subscription({
+                        "event_type": subscription["event_type"],
+                        "filter": subscription["filter"],
+                        "tag": tag,
+                    })
+                )
+                created = (result.get("data") or {}).get("subscription") or {}
+                _check_twitter_remote_change(result, bool(created.get("subscription_id")) and created.get("tag") == tag)
+                self.twitter_synced_subscriptions = {**self.twitter_synced_subscriptions, tag: key}
+                registered_rows.append(_twitter_remote_activity_log_row(created["subscription_id"], key))
+        finally:
+            _log_twitter_remote_changes(
+                TWITTER_MONITOR_LOG_TAG_ACTIVITY_SUBSCRIPTION, self.twitter_account_id, "x_subscription_registered", registered_rows,
+            )
+        self.twitter_sync_failed = False
+
+    def _sync_remote_subscriptions_with_temporary_client(self, *, cleanup_scopes: Optional[set[str]] = None) -> None:
+        client = _build_twitter_runner_client(self.bearer_token)
+        try:
+            self._sync_remote_subscriptions(client, cleanup_scopes=cleanup_scopes)
         finally:
             try:
                 client.session.close()
             except Exception:
                 pass
 
-    async def update_twitter_subscriptions(self, subscriptions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    async def update_twitter_subscriptions(
+        self, subscriptions: List[Dict[str, Any]], *, reconcile: bool = False, cleanup_scopes: Optional[set[str]] = None
+    ) -> Dict[str, Any]:
         next_subscriptions = list(subscriptions or [])
-        current_fingerprint = [
-            (
-                normalize_twitter_monitor_id(subscription.get("task_id")),
-                str(subscription.get("event_type") or "").strip(),
-                json.dumps(subscription.get("filter") if isinstance(subscription.get("filter"), dict) else {}, ensure_ascii=False, sort_keys=True),
-            )
-            for subscription in self.subscriptions
-        ]
-        next_fingerprint = [
-            (
-                normalize_twitter_monitor_id(subscription.get("task_id")),
-                str(subscription.get("event_type") or "").strip(),
-                json.dumps(subscription.get("filter") if isinstance(subscription.get("filter"), dict) else {}, ensure_ascii=False, sort_keys=True),
-            )
-            for subscription in next_subscriptions
-        ]
-        if current_fingerprint == next_fingerprint:
-            return self.build_twitter_status_snapshot()
+        is_activity_alive = self.twitter_status == "running" and bool(self.twitter_activity_thread and self.twitter_activity_thread.is_alive())
+        remote_subscriptions_unchanged = (
+            {twitter_activity_subscription_key(item) for item in self.subscriptions}
+            == {twitter_activity_subscription_key(item) for item in next_subscriptions}
+        )
         self.subscriptions = next_subscriptions
+        if not reconcile and remote_subscriptions_unchanged and (
+            (is_activity_alive and self.has_twitter_remote_coverage(
+                {twitter_activity_subscription_key(item) for item in next_subscriptions}
+            ))
+            or (not next_subscriptions and self.twitter_status == "idle")
+        ):
+            return self.build_twitter_status_snapshot()
         if not self.bearer_token:
             self.twitter_status = "failed"
             self.twitter_error = "twitter_account_bearer_token_required"
             return self.build_twitter_status_snapshot()
-        is_activity_alive = self.twitter_status == "running" and bool(self.twitter_activity_thread and self.twitter_activity_thread.is_alive())
-        if is_activity_alive:
+        if is_activity_alive or cleanup_scopes is not None or not self.subscriptions:
             try:
-                await asyncio.to_thread(self._sync_remote_subscriptions_with_temporary_client)
+                await asyncio.to_thread(self._sync_remote_subscriptions_with_temporary_client, cleanup_scopes=cleanup_scopes)
             except Exception as exc:
-                self.twitter_status = "failed"
+                if not self.twitter_sync_failed or self.twitter_error != str(exc):
+                    _log_twitter_remote_sync_failure(TWITTER_MONITOR_LOG_TAG_ACTIVITY_SUBSCRIPTION, self.twitter_account_id, exc)
+                self.twitter_sync_failed = True
                 if twitter_monitor_error_indicates_credit_insufficient(exc):
                     self.twitter_error = TWITTER_MONITOR_CREDIT_INSUFFICIENT_DETAIL
                     await self._notify_twitter_credit_insufficient("x_activity_sync", exc, False)
                 else:
                     self.twitter_error = str(exc)
-                return self.build_twitter_status_snapshot()
+            else:
+                self.twitter_error = ""
             if not self.subscriptions:
-                return await self.stop_twitter_runner()
+                if self.twitter_client:
+                    await self.stop_twitter_runner(cancel_events=False)
+                self.twitter_status = "idle"
             return self.build_twitter_status_snapshot()
-        if self.subscriptions:
-            return await self.start_twitter_runner()
-        self.twitter_status = "idle"
-        self.twitter_error = ""
-        return self.build_twitter_status_snapshot()
+        if self.twitter_client:
+            await self.stop_twitter_runner()
+        return await self.start_twitter_runner()
 
     async def start_twitter_runner(self) -> Dict[str, Any]:
         if self.twitter_status == "running" and self.twitter_activity_thread and self.twitter_activity_thread.is_alive():
@@ -1141,6 +1328,7 @@ class TwitterActivityAccountRunner:
         self.twitter_status = "starting"
         self.twitter_error = ""
         self.twitter_activity_connected = False
+        self.twitter_synced_subscriptions = {}
         self.twitter_stop_event.clear()
         self.twitter_loop = asyncio.get_running_loop()
         if self.subscriptions:
@@ -1154,23 +1342,26 @@ class TwitterActivityAccountRunner:
                     log_message('twitter_monitor_twitter_monitor_runner.start_twitter_runner_02', f"{self.twitter_account_id}"),
                 )
                 return self.build_twitter_status_snapshot()
-        self.twitter_client = Client(bearer_token=self.bearer_token)
+        self.twitter_client = _build_twitter_runner_client(self.bearer_token)
         try:
             await asyncio.to_thread(self._sync_remote_subscriptions)
         except Exception as exc:
-            self.twitter_status = "failed"
+            self.twitter_sync_failed = True
+            _log_twitter_remote_sync_failure(TWITTER_MONITOR_LOG_TAG_ACTIVITY_SUBSCRIPTION, self.twitter_account_id, exc)
             if twitter_monitor_error_indicates_credit_insufficient(exc):
                 self.twitter_error = TWITTER_MONITOR_CREDIT_INSUFFICIENT_DETAIL
                 await self._notify_twitter_credit_insufficient("x_activity_sync", exc, False)
             else:
                 self.twitter_error = str(exc)
-            try:
-                self.twitter_client.session.close()
-            except Exception:
-                pass
-            self.twitter_client = None
-            self._release_twitter_stream_singleton_lock()
-            return self.build_twitter_status_snapshot()
+            if not self.twitter_synced_subscriptions or self.twitter_error == TWITTER_MONITOR_CREDIT_INSUFFICIENT_DETAIL:
+                self.twitter_status = "failed"
+                try:
+                    self.twitter_client.session.close()
+                except Exception:
+                    pass
+                self.twitter_client = None
+                self._release_twitter_stream_singleton_lock()
+                return self.build_twitter_status_snapshot()
 
         if not self.subscriptions:
             self.twitter_status = "idle"
@@ -1192,8 +1383,8 @@ class TwitterActivityAccountRunner:
             name=f"twitter-activity-monitor-{self.twitter_account_id}",
             daemon=True,
         )
-        self.twitter_activity_thread.start()
         self.twitter_status = "running"
+        self.twitter_activity_thread.start()
         return self.build_twitter_status_snapshot()
 
     async def _notify_twitter_credit_insufficient(self, source: str, exc: Any, reload_runtime: bool) -> None:
@@ -1358,11 +1549,15 @@ class TwitterActivityAccountRunner:
             if self.twitter_status == "running":
                 self.twitter_status = "stopped"
 
-    async def stop_twitter_runner(self, *, keep_event_task: Optional[asyncio.Task] = None) -> Dict[str, Any]:
+    async def stop_twitter_runner(
+        self, *, keep_event_task: Optional[asyncio.Task] = None, cancel_events: bool = True
+    ) -> Dict[str, Any]:
+        had_connection = self.twitter_activity_thread is not None
         self.twitter_status = "stopping"
         self.twitter_activity_connected = False
         self.twitter_stop_event.set()
-        await _cancel_twitter_event_tasks(self.twitter_event_tasks, keep_event_task)
+        if cancel_events:
+            await _cancel_twitter_event_tasks(self.twitter_event_tasks, keep_event_task)
         await _wait_for_twitter_stream_shutdown(self.twitter_activity_thread, self.twitter_active_response)
         if self.twitter_client:
             try:
@@ -1374,6 +1569,10 @@ class TwitterActivityAccountRunner:
         self.twitter_client = None
         if self.twitter_status != "failed":
             self.twitter_status = "stopped"
+        if had_connection:
+            twitter_monitor_log(TWITTER_MONITOR_LOG_TAG_ACTIVITY, monitor_log_entry(
+                log_message("social_monitor.connection_stopped"), monitor_log_field("account", self.twitter_account_id), prefix="XAA",
+            ))
         return self.build_twitter_status_snapshot()
 
 

@@ -7,6 +7,9 @@ from typing import Any, Awaitable, Callable, Dict, Optional
 
 from telethon import TelegramClient, events
 
+from main_app.log_text import log_message
+from main_app.social_monitor_log_text import monitor_log_entry, monitor_log_field
+from telegram_monitor.telegram_monitor_log import telegram_monitor_log
 from telegram_monitor.telegram_monitor_paths import build_telegram_monitor_session_path
 
 
@@ -46,6 +49,13 @@ class TelegramMonitorAccountRunner:
         self.telegram_status = "stopped"
         self.telegram_error = ""
 
+    def _log_connection(self, action: str, *details: str) -> None:
+        telegram_monitor_log("TG-CONNECTION", monitor_log_entry(
+            log_message(f"social_monitor.{action}"),
+            monitor_log_field("account", self.telegram_account_id),
+            *details, prefix="TG",
+        ))
+
     def build_telegram_status_snapshot(self) -> Dict[str, Any]:
         return {
             "telegram_account_id": self.telegram_account_id,
@@ -60,42 +70,49 @@ class TelegramMonitorAccountRunner:
 
         self.telegram_status = "starting"
         self.telegram_error = ""
-        session_path = build_telegram_monitor_session_path(self.telegram_account_id)
-        telegram_client = TelegramClient(
-            session_path,
-            int(self.telegram_account.get("api_id") or 0),
-            self.telegram_api_hash,
-            proxy=build_telegram_monitor_proxy(self.telegram_account.get("proxy")),
-        )
-
-        @telegram_client.on(events.NewMessage(incoming=True))
-        async def telegram_new_message_handler(event: Any) -> None:
-            await self.telegram_event_callback(self.telegram_account_id, event)
-
+        telegram_client = None
         try:
+            session_path = build_telegram_monitor_session_path(self.telegram_account_id)
+            telegram_client = TelegramClient(
+                session_path,
+                int(self.telegram_account.get("api_id") or 0),
+                self.telegram_api_hash,
+                proxy=build_telegram_monitor_proxy(self.telegram_account.get("proxy")),
+            )
+
+            @telegram_client.on(events.NewMessage(incoming=True))
+            async def telegram_new_message_handler(event: Any) -> None:
+                await self.telegram_event_callback(self.telegram_account_id, event)
+
             await telegram_client.connect()
             if not await telegram_client.is_user_authorized():
                 self.telegram_status = "unauthorized"
                 self.telegram_error = "telegram_account_unauthorized"
                 await telegram_client.disconnect()
+                self._log_connection("connection_failed", log_message("social_monitor.authorization_required"))
                 return self.build_telegram_status_snapshot()
             self.telegram_client = telegram_client
             self.telegram_status = "running"
+            self._log_connection("connection_ready")
             self.telegram_wait_task = asyncio.create_task(self._wait_telegram_disconnected())
             return self.build_telegram_status_snapshot()
         except asyncio.CancelledError:
-            await telegram_client.disconnect()
+            if telegram_client is not None:
+                await telegram_client.disconnect()
             raise
         except Exception as exc:
             self.telegram_status = "failed"
             self.telegram_error = str(exc)
-            try:
-                await telegram_client.disconnect()
-            except Exception:
-                pass
+            self._log_connection("connection_failed", monitor_log_field("error_type", type(exc).__name__))
+            if telegram_client is not None:
+                try:
+                    await telegram_client.disconnect()
+                except Exception:
+                    pass
             return self.build_telegram_status_snapshot()
 
     async def _wait_telegram_disconnected(self) -> None:
+        error_type = ""
         try:
             if self.telegram_client:
                 await self.telegram_client.disconnected
@@ -103,11 +120,17 @@ class TelegramMonitorAccountRunner:
             raise
         except Exception as exc:
             self.telegram_error = str(exc)
+            error_type = type(exc).__name__
         finally:
             if self.telegram_status == "running":
                 self.telegram_status = "stopped"
+                self._log_connection(
+                    "connection_disconnected",
+                    monitor_log_field("error_type", error_type) if error_type else "",
+                )
 
     async def stop_telegram_runner(self) -> Dict[str, Any]:
+        had_client = self.telegram_client is not None
         self.telegram_status = "stopping"
         if self.telegram_client:
             try:
@@ -126,4 +149,6 @@ class TelegramMonitorAccountRunner:
         self.telegram_wait_task = None
         if self.telegram_status != "failed":
             self.telegram_status = "stopped"
+        if had_client:
+            self._log_connection("connection_stopped")
         return self.build_telegram_status_snapshot()

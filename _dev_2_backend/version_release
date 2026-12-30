@@ -1,3 +1,60 @@
+[0.1.6]
+# Changelog (English)
+
+0.1.6 - Release Date : 2026-12-30
+
+Frontend version : 0007
+Backend version : 0007
+
+## Added
+- Added KOL Shill History. Create profiles, log calls manually, or link them to posts in X Monitoring and messages in Telegram Monitoring. A single post or message can be linked to multiple calls. View the price at the time of each call, refresh the latest price, and jump to the linked source.
+- Added KOL performance stats for closed and open calls, including win and loss rates, avg gain and loss, payoff ratio, profit factor, and expected return. Multiple entries are grouped by asset and direction, with equal capital assumed for each entry. Candlestick charts mark entries, exits, and linked posts, and you can load all charts on the current page at once.
+- Added Boolean keyword filters with a live preview in monitoring task setup, global keyword settings, and individual task settings. X Monitoring also supports filtering by post type, interaction target, and deleted posts. X and Telegram can fetch history by publisher. X acct balances refresh automatically and on demand.
+- Social monitoring tasks now have per-task sound and system pop-up controls, plus a window for viewing and downloading task logs.
+- Asset Overview P&L Stats now supports time ranges and combined tag or note searches. The summary and chart reflect all matching records across pages.
+- Added task and plan card settings for which drawer buttons to show. The close-position qty field can now open the setting for enabling position data.
+
+## Changed
+- Reworked the X activity feed to highlight the monitoring engine and matched keywords, with post IDs, media previews, and downloads where supported.
+- Social history lists preload adjacent pages, and the Telegram history page size can be configured.
+- Bayesian Stats matches exits against the oldest eligible entries first.
+- Task and plan status drawers stay open for one second after the pointer leaves.
+- Added a KOL Shill History and social monitoring preview to the project README.
+
+## Fixed
+- X Monitoring reuses equivalent rules and subscriptions, cleans up remote entries when an acct is disabled, removed, or has its credentials changed, and processes events in order without waiting for media downloads. Original posts can be selected on their own in monitoring and history filters.
+- Telegram tasks and Discord bots keep their connections independent of other accts. Fixed Telegram history retrieval for accts that do not post, incorrect topic detection, and social monitoring lists that could get stuck loading or briefly show deleted tasks again.
+- ALERT restores the specified time when a task is copied. Each SIGNAL task and CPM plan counts new ALERT triggers independently, even when their messages are identical. Client notifications do not generate extra triggers.
+
+# 更新日志 中文
+
+0.1.6 - 发布日期 : 2026-12-30
+
+前端版本 : 0007
+后端版本 : 0007
+
+## 新增
+- 新增「KOL 喊单历史」。可以创建 KOL 档案、手动录入喊单，也可以从 X 监控和 Telegram 监控关联原文。同一条原文可以关联多笔喊单。支持查看喊单时的价格、刷新最新价，并跳转到关联的原文。
+- 新增 KOL 战绩统计，可分别统计已闭环和未闭环喊单，并查看盈亏占比、平均盈利率与亏损率、平均盈亏比、盈利因子和期望收益率。同一资产、同一方向的多次入场按每次投入相同金额合并计算。K 线图标注入场、离场和关联原文，可批量获取当前页的图表。
+- 社媒监控支持组合关键词筛选，并在创建任务、配置全局关键词和编辑单个任务时实时预览规则。X 监控还支持按推文类型、互动对象筛选，以及单独查看删除的推文。X 和 Telegram 都可以按发布者获取历史记录。X 账号余额可自动查询，也可手动刷新。
+- 社媒监控任务可以分别设置声音警报和系统弹窗，并在任务卡上打开窗口查看和下载任务日志。
+- 「资产总览 → 盈亏统计」支持指定时间范围，并组合检索标签或备注。汇总和曲线以所有命中记录为准，翻页时统计范围保持一致。
+- 新增任务卡和计划卡的抽屉按钮显示设置。平仓数量框可以直接进入持仓数据的开启设置。
+
+## 变更
+- X 监控动态列表突出显示推送引擎和命中的关键词，并提供推文 ID 以及适用的媒体预览和下载功能。
+- 社媒历史列表会预加载相邻页，Telegram 历史消息的每页条数可以调整。
+- 贝叶斯统计从最早符合条件的入场成交开始为每笔离场成交配对。
+- 鼠标移出任务卡和计划卡的状态抽屉后，抽屉延迟一秒收起。
+- 项目说明新增社媒监控和 KOL 喊单历史的界面预览。
+
+## 修复
+- X 监控会复用等效规则和订阅。账号停用、删除或更换凭据时会清理对应的远端规则和订阅，媒体下载期间也能按顺序继续处理推送。监控和历史推文筛选均可只选择原创推文。
+- Telegram 账号和 Discord Bot 的连接彼此独立。修复 Telegram 潜水号无法获取频道历史消息、聊天记录话题识别错误，以及社媒监控列表持续加载或已删除任务短暂重现的问题。
+- 修复复制 ALERT 任务时未正确带入指定时间的问题。每个 SIGNAL 任务和 CPM 计划独立计算 ALERT 的新增触发次数，即使多次触发的文案相同也逐次处理。客户端收到提醒时不会额外增加触发次数。
+
+
+
 [0.1.5]
 # Changelog (English)
 

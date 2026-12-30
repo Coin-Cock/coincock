@@ -1,4 +1,5 @@
 <script setup>
+import { tradingPanelPreferences } from '@/composables/user/tradingPanelPreferences'
 import HotkeyTaskIcon from '@/components/hotkeys/HotkeyTaskIcon.vue'
 import CopyIcon from '@/components/shared/CopyIcon.vue'
 import InstantOrderIcon from '@/components/shared/InstantOrderIcon.vue'
@@ -179,7 +180,11 @@ const shouldShowAlertCopy = computed(
     !props.isCpmAlertTask &&
     !(props.hideAlertCopy && props.task?.strategy_name === 'alert'),
 )
-const shouldShowDrawerCopyButton = computed(() => shouldShowAlertCopy.value)
+const shouldShowDrawerCopyButton = computed(
+  () =>
+    shouldShowAlertCopy.value &&
+    tradingPanelPreferences.taskCardDrawerActions.model.value.includes('COPY'),
+)
 
 const isOptimisticTask = computed(() =>
   Boolean(
@@ -389,7 +394,6 @@ const emitCancelTask = (e) => {
         @update:alias-input-value="$emit('update:aliasInputValue', $event)"
       >
         <template #drawer-extra-actions>
-          <slot name="drawer-extra-actions" />
           <button
             v-if="shouldShowDrawerCopyButton"
             class="tool-icon-btn copy-task-btn"
@@ -398,6 +402,7 @@ const emitCancelTask = (e) => {
           >
             <CopyIcon width="15" height="15" />
           </button>
+          <slot name="drawer-extra-actions" />
         </template>
       </TaskCard_ToolDrawer>
       <FloatingTooltip
@@ -746,8 +751,7 @@ const emitCancelTask = (e) => {
   transition: margin-left 0.14s ease;
 }
 
-.status-action-group:hover + .alert-tooltip-wrap,
-.status-action-group:focus-within + .alert-tooltip-wrap {
+.status-action-group:is(:hover, .is-drawer-hover-open, :has(:focus-visible, .alias-popup:focus-within)) + .alert-tooltip-wrap {
   margin-left: 14px;
 }
 

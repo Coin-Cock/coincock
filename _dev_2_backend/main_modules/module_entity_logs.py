@@ -56,3 +56,28 @@ def build_entity_log_snapshot(kind, record_id, tasks, manager):
         "child_ids": sorted(child_ids),
         "snapshot_time": snapshot_time,
     }
+
+
+def build_monitor_log_snapshot(tag, get_logs, storage, recent):
+    snapshot_time = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    memory = get_logs(-1, transport_enabled=None if recent else True)["items"]
+    unique = {}
+
+    def collect(log):
+        if log.get("tag") != tag:
+            return
+        if "message" in log:
+            log = {**log, "msg": log["message"]}
+        unique[log_identity(log)] = log
+
+    if not recent:
+        for line in storage.lines():
+            if line.endswith("\n") and line.strip():
+                collect(json.loads(line))
+    for log in memory:
+        collect(log)
+    return {
+        "items": sorted(unique.values(), key=lambda log: log.get("time_iso", "")),
+        "child_ids": [],
+        "snapshot_time": snapshot_time,
+    }

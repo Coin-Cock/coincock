@@ -516,7 +516,7 @@
 }
 .info-item strong {
   color: var(--text-secondary);
-  margin-right: 8px;
+  margin-inline-end: var(--task-card-label-gap);
   flex-shrink: 0;
   font-weight: 500;
 }

@@ -1,18 +1,42 @@
 <script setup>
+import TwitterRemoteStopNotice from './TwitterRemoteStopNotice.vue'
+import { orderEntryTitle as vOrderEntryTitle } from '@/directives/orderEntryTitle'
+import SocialMonitorNotificationFields from '@/components/socialMedia/SocialMonitorNotificationFields.vue'
+import { readSocialMonitorNotification, requestSocialMonitorNotificationPermission } from '@/components/socialMedia/socialMonitorNotificationSettings'
 import { computed, nextTick, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { onPageRefreshMounted as onMounted, onPageRefreshActivated as onActivated } from '@/composables/app/usePageRefresh'
+import { useMonitorTaskJump } from '@/composables/socialMedia/useMonitorTaskJump'
 import { tGlobal } from '@/i18n'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
+import TwitterActivityDeletedPostIdField from './TwitterActivityDeletedPostIdField.vue'
+import TwitterPublisherSelect from './TwitterPublisherSelect.vue'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
 import CustomSelect from '@/components/shared/CustomSelect.vue'
+import ConditionMultiSelect from '@/components/shared/ConditionMultiSelect.vue'
+import MonitorKeywordRulePreview from '@/components/socialMedia/MonitorKeywordRulePreview.vue'
+import { keywordTextIsValid } from '@/components/socialMedia/socialMonitorKeywordRules.js'
 import TelegramMonitorTaskSettingsModal from '@/components/telegramMonitor/TelegramMonitorTaskSettingsModal.vue'
 import TwitterMonitorTaskCard from '@/components/twitterMonitor/TwitterMonitorTaskCard.vue'
-import TwitterMonitorTaskCardHeader from '@/components/twitterMonitor/TwitterMonitorTaskCardHeader.vue'
+import TwitterMonitorTaskGroup from './TwitterMonitorTaskGroup.vue'
 import TwitterMonitorTaskSettingsModal from '@/components/twitterMonitor/TwitterMonitorTaskSettingsModal.vue'
+import TwitterActivityPostFilterFields from '@/components/twitterMonitor/TwitterActivityPostFilterFields.vue'
+import TwitterActivityFilterWarning from '@/components/twitterMonitor/TwitterActivityFilterWarning.vue'
+import TwitterMonitorBudgetNotice from '@/components/twitterMonitor/TwitterMonitorBudgetNotice.vue'
+import { getTwitterMonitorTooltipTokenSegmentClass, getTwitterMonitorTooltipTokenSegments } from './twitterMonitorTooltipTokens'
+import {
+  getTwitterContentModeLabel as getContentModeLabel,
+  twitterContentModeOptions as contentModeOptions,
+  toggleTwitterFilteredMode,
+} from './twitterContentModes'
+import {
+  canFilterTwitterActivityIdentity,
+  isTwitterActivityPostIdentityValid,
+  normalizeTwitterActivityPostFilter,
+  TWITTER_ACTIVITY_POST_CREATE,
+} from '@/components/twitterMonitor/twitterActivityPostFilter'
 import twitterPublisherUsernameExampleImage from '@/assets/images/twitter-monitor/twitter-publisher-username-example.png'
 import twitterHashtagKeywordExampleImage from '@/assets/images/twitter-monitor/twitter-hashtag-keyword-example.png'
 import twitterCashtagKeywordExampleImage from '@/assets/images/twitter-monitor/twitter-cashtag-keyword-example.png'
-import { TWITTER_ACCOUNT_LOGO_MASK_URL } from '@/components/account/socialAccounts/twitterLogoIcon'
 import {
   buildTelegramMonitorKeywordInputSegments,
   buildTelegramMonitorMixedKeywordChipRows,
@@ -39,10 +63,7 @@ import {
   updateTwitterMonitorTask,
   updateTwitterMonitorTaskGroup,
 } from '@/components/twitterMonitor/twitterMonitorTaskService'
-import {
-  createDocumentPointerDragController,
-  resolveLooseVerticalDropTarget,
-} from '@/composables/shared/useLooseVerticalDragDrop'
+import { useTwitterMonitorTaskDrag } from './useTwitterMonitorTaskDrag'
 import {
   FRONTEND_POLLING_KEYS,
   FRONTEND_POLLING_SETTINGS_UPDATED_EVENT,
@@ -59,27 +80,27 @@ const props = defineProps({
 
 const emit = defineEmits(['tasks-change'])
 
-const twitterTaskLogoMaskStyle = Object.freeze({
-  '--twitter-monitor-task-logo-mask': TWITTER_ACCOUNT_LOGO_MASK_URL,
-})
-
 const taskGroups = ref([])
+const remoteStopPending = ref(false)
 const tasks = ref([])
 const defaultGroupId = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const togglingTaskIds = ref(new Set())
-const focusedTaskId = ref('')
 const editingGroupId = ref('')
 const editingGroupTitle = ref('')
 const editingTaskId = ref('')
 const editingTaskAlias = ref('')
 const settingsTaskId = ref('')
-const settingsMessageRecord = ref(false)
 const settingsMediaDownload = ref(false)
+const activityPostFilter = ref(normalizeTwitterActivityPostFilter())
+const filteredContentModeSelect = ref(null)
 const settingsBudgetDraft = ref('')
 const settingsSaving = ref(false)
 const settingsActivityKeywordEnabled = ref(false)
+const settingsDeletedPostId = ref('')
+const activityDeletedPostId = ref('')
+const validDeletedPostId = (value) => !value || /^[1-9][0-9]{0,18}$/.test(value)
 const settingsActivityKeywordTexts = reactive({
   blacklist: '',
   whitelist: '',
@@ -101,17 +122,6 @@ const setSettingsActivityBlacklistKeywordHighlightRef = (element) => {
 const setSettingsActivityWhitelistKeywordHighlightRef = (element) => {
   settingsActivityWhitelistKeywordHighlightRef.value = element
 }
-const draggingGroupId = ref('')
-const groupDropTargetId = ref('')
-const groupDropPlacement = ref('')
-const draggingTaskId = ref('')
-const taskDropTargetGroupId = ref('')
-const taskDropTargetId = ref('')
-const taskDropPlacement = ref('')
-const activityCardDropdownOpen = ref(false)
-const activityCardSelectRef = ref(null)
-const contentModeDropdownOpen = ref(false)
-const contentModeSelectRef = ref(null)
 const languageDropdownOpen = ref(false)
 const languageSelectRef = ref(null)
 const contentFeatureDropdownOpen = ref(false)
@@ -134,11 +144,11 @@ const taskConfigTooltip = ref({
 
 const PUSH_ENGINE_FILTERED_STREAM = 'filtered_stream'
 const PUSH_ENGINE_X_ACTIVITY_API = 'x_activity_api'
+const TWITTER_MONITOR_ACTIVITY_POST_DELETE = 'post.delete'
 const TWITTER_MONITOR_TASK_LIMIT_MODE_AMOUNT = 'amount'
 const TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT = 'count'
 const TWITTER_MONITOR_PUSH_ENGINE_STORAGE_KEY = 'twitter_monitor_push_engine'
 const TWITTER_MONITOR_FILTERED_MORE_STORAGE_KEY = 'twitter_monitor_filtered_more_expanded'
-const TWITTER_MONITOR_TASK_MESSAGE_RECORD_DEFAULT_STORAGE_KEY = 'twitter_monitor_task_message_record_default'
 const TWITTER_MONITOR_TASK_MEDIA_DOWNLOAD_DEFAULT_STORAGE_KEY = 'twitter_monitor_task_media_download_default'
 const TWITTER_MONITOR_TASK_BUDGET_DRAFT_STORAGE_KEY_PREFIX = 'twitter_monitor_task_budget_draft'
 const TWITTER_MONITOR_TASK_LIMIT_MODE_STORAGE_KEY_PREFIX = 'twitter_monitor_task_limit_mode'
@@ -156,7 +166,7 @@ const TWITTER_MONITOR_ACTIVITY_KEYWORD_TEXTAREA_VISIBLE_ROWS = 5
 const TWITTER_MONITOR_TASK_FORM_LAYOUT_SAVE_TIMEOUT_MS = 5000
 const TWITTER_MONITOR_ACTIVITY_EVENT_TYPE_IDS = Object.freeze([
   'post.create',
-  'post.delete',
+  TWITTER_MONITOR_ACTIVITY_POST_DELETE,
   'profile.update.bio',
   'profile.update.profile_picture',
   'profile.update.banner_picture',
@@ -169,19 +179,23 @@ const TWITTER_MONITOR_ACTIVITY_EVENT_TYPE_IDS = Object.freeze([
   'spaces.start',
   'spaces.end',
 ])
-const TWITTER_MONITOR_ACTIVITY_LOCAL_FILTER_EVENT_TYPE_IDS = Object.freeze([
-  'post.create',
-  'post.delete',
-  'profile.update.bio',
-  'spaces.start',
-  'spaces.end',
+const activityKeywordTargetKeys = new Map([
+  ['post.create', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_tweet'],
+  ['post.delete', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_deleted_post'],
+  ['profile.update.bio', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_bio'],
+  ['profile.update.screenname', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_display_name'],
+  ['profile.update.handle', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_handle'],
+  ['profile.update.geo', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_location'],
+  ['profile.update.url', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_url'],
+  ['profile.update.verified_badge', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_verified_badge'],
+  ['profile.update.affiliate_badge', 'ui.app.text.twitter_monitor_activity_keyword_filter_target_affiliate_badge'],
 ])
-const TWITTER_MONITOR_ACTIVITY_LOCAL_FILTER_EVENT_TYPE_SET = new Set(TWITTER_MONITOR_ACTIVITY_LOCAL_FILTER_EVENT_TYPE_IDS)
-const TWITTER_MONITOR_ACTIVITY_MEDIA_DOWNLOAD_EVENT_TYPE_IDS = Object.freeze([
+const TWITTER_MONITOR_ACTIVITY_PROFILE_IMAGE_EVENTS = new Set([
   'profile.update.profile_picture',
   'profile.update.banner_picture',
 ])
-const TWITTER_MONITOR_ACTIVITY_MEDIA_DOWNLOAD_EVENT_TYPE_SET = new Set(TWITTER_MONITOR_ACTIVITY_MEDIA_DOWNLOAD_EVENT_TYPE_IDS)
+const isActivityMediaDownloadAllowed = (eventType) =>
+  eventType === 'post.create' || TWITTER_MONITOR_ACTIVITY_PROFILE_IMAGE_EVENTS.has(eventType)
 const TWITTER_MONITOR_DEFAULT_PINNED_RULE_FIELD_IDS = Object.freeze(['keywords', 'excludes'])
 const TWITTER_MONITOR_OPERATOR_TEXTAREA_MODELS = Object.freeze([
   'mentions',
@@ -431,8 +445,6 @@ const normalizeTwitterMonitorTaskLimitDraft = (value, limitMode) =>
     ? normalizeTwitterMonitorCountDraft(value)
     : normalizeTwitterMonitorBudgetDraft(value)
 
-const readDefaultMessageRecord = () =>
-  readTwitterMonitorBooleanStorage(TWITTER_MONITOR_TASK_MESSAGE_RECORD_DEFAULT_STORAGE_KEY, true)
 
 const readDefaultMediaDownload = () =>
   readTwitterMonitorBooleanStorage(TWITTER_MONITOR_TASK_MEDIA_DOWNLOAD_DEFAULT_STORAGE_KEY, false)
@@ -561,8 +573,10 @@ const form = reactive({
   activityEventTypes: initialTwitterMonitorActivityEventType ? [initialTwitterMonitorActivityEventType] : [],
   activityCardId: readDefaultActivityCardId(),
   activityKeywordEnabled: readDefaultActivityKeywordFilterEnabled(),
-  messageRecord: readDefaultMessageRecord(),
+  notification: readSocialMonitorNotification('twitter'),
   mediaDownload: readDefaultMediaDownload(),
+  activityImageDownload: true,
+  activityPostMediaDownload: false,
   taskLimitMode: initialTwitterMonitorTaskLimitMode,
   taskBudget: readTwitterMonitorTaskBudgetDraft(
     initialTwitterMonitorPushEngine,
@@ -595,14 +609,6 @@ const pushEngineOptions = Object.freeze([
   { id: PUSH_ENGINE_X_ACTIVITY_API, labelKey: 'ui.app.text.twitter_monitor_push_engine_x_activity_api' },
 ])
 const pushEngineOptionIds = Object.freeze(pushEngineOptions.map((option) => option.id))
-
-const contentModeOptions = Object.freeze([
-  { id: 'all', labelKey: 'ui.app.text.twitter_monitor_content_mode_all' },
-  { id: 'post', englishLabel: 'Post', labelKey: 'ui.app.text.twitter_monitor_content_mode_post' },
-  { id: 'reply', englishLabel: 'Reply', labelKey: 'ui.app.text.twitter_monitor_content_mode_reply' },
-  { id: 'quote', englishLabel: 'Quote', labelKey: 'ui.app.text.twitter_monitor_content_mode_quote' },
-  { id: 'retweet', englishLabel: 'Repost', labelKey: 'ui.app.text.twitter_monitor_content_mode_retweet' },
-])
 
 const selectableContentModeOptions = Object.freeze(contentModeOptions.filter((option) => option.id !== 'all'))
 const selectableContentModeIds = Object.freeze(selectableContentModeOptions.map((option) => option.id))
@@ -887,13 +893,6 @@ const pushEngineSelectOptions = computed(() =>
   pushEngineOptions.map((option) => ({ value: option.id, label: tGlobal(option.labelKey) })),
 )
 
-const getContentModeLabel = (contentMode) => {
-  const option = contentModeOptions.find((item) => item.id === String(contentMode || 'all').trim())
-  if (!option) return '--'
-  const localizedLabel = tGlobal(option.labelKey)
-  return option.englishLabel ? `${option.englishLabel} ( ${localizedLabel} )` : localizedLabel
-}
-
 const getContentModeTooltipNotePrefix = () => tGlobal(CONTENT_MODE_TOOLTIP_NOTE_PREFIX_KEY)
 
 const getContentModeTooltipLines = (bodyKey) => String(tGlobal(bodyKey) || '').split('\n')
@@ -927,11 +926,9 @@ const hasSelectedFilteredContentMode = computed(() => {
 
 const hasFilteredPublisher = computed(() => Boolean(stripPrefix(form.publisher, '@')))
 
-const contentModeSummaryText = computed(() => {
-  if (form.contentModeMatchMode === 'all') return tGlobal('ui.app.text.twitter_monitor_content_mode_all')
-  const labels = normalizeContentModes(form.contentModes).map(getContentModeLabel)
-  return labels.length ? labels.join(', ') : tGlobal('ui.app.text.twitter_monitor_content_mode_all')
-})
+const filteredContentModeOptions = computed(() => contentModeOptions.map(({ id }) => ({
+  id, label: getContentModeLabel(id), dividerAfter: id === 'all',
+})))
 
 const getContentModeFilterRule = (contentModes) => {
   const selectedModes = normalizeContentModes(contentModes)
@@ -1065,42 +1062,6 @@ const twitterMonitorRuleFieldTooltipFormulaParams = Object.freeze({
   and: '&&',
 })
 
-const createTwitterMonitorTooltipTokenSegment = (value) => {
-  const text = String(value || '')
-  if (text.startsWith('$white:')) {
-    return { type: 'white', text: text.slice(7) }
-  }
-  return { type: 'token', text }
-}
-
-const getTwitterMonitorTooltipTokenSegmentClass = (
-  segment,
-  tokenClass = 'twitter-monitor-tooltip-token',
-) => {
-  if (segment?.type === 'white') return 'twitter-monitor-tooltip-token--white'
-  if (segment?.type === 'token') return tokenClass
-  return 'twitter-monitor-tooltip-token--plain'
-}
-
-const getTwitterMonitorTooltipTokenSegments = (value) => {
-  const text = String(value || '')
-  const segments = []
-  const tokenPattern = /\[([^\]]+)\]/g
-  let cursor = 0
-  let match = tokenPattern.exec(text)
-  while (match) {
-    if (match.index > cursor) {
-      segments.push({ type: 'text', text: text.slice(cursor, match.index) })
-    }
-    segments.push(createTwitterMonitorTooltipTokenSegment(match[1]))
-    cursor = tokenPattern.lastIndex
-    match = tokenPattern.exec(text)
-  }
-  if (cursor < text.length) {
-    segments.push({ type: 'text', text: text.slice(cursor) })
-  }
-  return segments
-}
 
 const getTwitterMonitorRuleFieldFormulaSegments = (formula) => {
   const text = String(formula || '')
@@ -1128,7 +1089,7 @@ const getTwitterMonitorRuleFieldTooltipExampleLabelKey = (fieldId) =>
 
 const activityEventOptions = Object.freeze([
   { id: 'post.create', labelKey: 'ui.app.text.twitter_monitor_activity_event_post_create' },
-  { id: 'post.delete', labelKey: 'ui.app.text.twitter_monitor_activity_event_post_delete' },
+  { id: TWITTER_MONITOR_ACTIVITY_POST_DELETE, labelKey: 'ui.app.text.twitter_monitor_activity_event_post_delete' },
   { id: 'profile.update.bio', labelKey: 'ui.app.text.twitter_monitor_activity_event_profile_bio' },
   { id: 'profile.update.profile_picture', labelKey: 'ui.app.text.twitter_monitor_activity_event_profile_avatar' },
   { id: 'profile.update.banner_picture', labelKey: 'ui.app.text.twitter_monitor_activity_event_profile_banner' },
@@ -1181,9 +1142,7 @@ const cardMap = computed(() => {
 
 const availableActivityCards = computed(() =>
   props.cards.filter((card) => {
-    const accountId = String(card?.twitter_account_id || '').trim()
-    return (!accountId || !props.selectedAccountId || accountId === props.selectedAccountId)
-      && Boolean(String(card?.twitter_user_id || '').trim())
+    return Boolean(card.twitter_user_id)
   }),
 )
 
@@ -1517,8 +1476,7 @@ const excludeRuleExpression = (expression) => {
   const terms = parseTelegramMonitorKeywordExpressionTerms(expression)
     .map(termRule)
     .filter(Boolean)
-  if (!terms.length) return ''
-  return terms.length === 1 ? `-${terms[0]}` : `-(${terms.join(' ')})`
+  return orGroup(terms.map((term) => `-${term}`))
 }
 
 const compactRule = (rule) => String(rule || '').split(/\s+/).filter(Boolean).join(' ')
@@ -1658,29 +1616,36 @@ const selectedActivityEventType = computed({
 const selectedActivityEventTypes = computed(() =>
   selectedActivityEventType.value ? [selectedActivityEventType.value] : [],
 )
+const isActivityPostCreate = computed(() => selectedActivityEventType.value === TWITTER_ACTIVITY_POST_CREATE)
 
-const canActivityEventUseLocalFilters = computed(() =>
-  TWITTER_MONITOR_ACTIVITY_LOCAL_FILTER_EVENT_TYPE_SET.has(selectedActivityEventType.value),
+const createBudgetLocked = computed(() =>
+  isActivityPushEngineSelected.value
+  && selectedActivityEventType.value === TWITTER_MONITOR_ACTIVITY_POST_DELETE
+  && form.taskLimitMode === TWITTER_MONITOR_TASK_LIMIT_MODE_AMOUNT,
 )
+
+const canActivityEventUseLocalFilters = computed(() => activityKeywordTargetKeys.has(selectedActivityEventType.value))
+
+const activityKeywordTargetText = (eventType) =>
+  tGlobal(activityKeywordTargetKeys.get(eventType), { event: tGlobal(activityEventLabelKeyMap.get(eventType)) })
 
 const canActivityEventUseMediaDownload = computed(() =>
-  TWITTER_MONITOR_ACTIVITY_MEDIA_DOWNLOAD_EVENT_TYPE_SET.has(selectedActivityEventType.value),
-)
-
-const canCurrentTaskUseMessageRecord = computed(() =>
-  !isActivityPushEngineSelected.value || !canActivityEventUseMediaDownload.value,
+  isActivityMediaDownloadAllowed(selectedActivityEventType.value),
 )
 
 const canCurrentTaskUseMediaDownload = computed(() =>
   !isActivityPushEngineSelected.value || canActivityEventUseMediaDownload.value,
 )
 
-const effectiveTaskMessageRecord = computed(() =>
-  Boolean(form.messageRecord && canCurrentTaskUseMessageRecord.value),
+
+const activityMediaDownloadField = computed(() =>
+  selectedActivityEventType.value === 'post.create' ? 'activityPostMediaDownload' : 'activityImageDownload',
 )
 
 const effectiveTaskMediaDownload = computed(() =>
-  Boolean(form.mediaDownload && canCurrentTaskUseMediaDownload.value),
+  isActivityPushEngineSelected.value
+    ? canActivityEventUseMediaDownload.value && form[activityMediaDownloadField.value]
+    : form.mediaDownload,
 )
 
 const effectiveActivityKeywordEnabled = computed(() =>
@@ -1700,6 +1665,12 @@ const activityKeywordFilterMissingSubmittedFields = computed(
   () => effectiveActivityKeywordEnabled.value && activityKeywordSubmittedFieldCount.value === 0,
 )
 
+const showActivityDeletedPostId = computed(() =>
+  isActivityPushEngineSelected.value
+  && selectedActivityEventType.value === TWITTER_MONITOR_ACTIVITY_POST_DELETE
+  && !effectiveActivityKeywordEnabled.value,
+)
+
 const activityLocalFilters = computed(() => ({
   mode: activityKeywordFilterMode.value,
   blacklist_text: effectiveActivityKeywordEnabled.value
@@ -1711,6 +1682,9 @@ const activityLocalFilters = computed(() => ({
   keywords: effectiveActivityKeywordEnabled.value ? activityWhitelistKeywordFields.value : [],
   negative_keywords: effectiveActivityKeywordEnabled.value ? activityBlacklistKeywordFields.value : [],
   use_global_keywords: true,
+  ...(showActivityDeletedPostId.value && activityDeletedPostId.value
+    ? { deleted_post_id: activityDeletedPostId.value }
+    : {}),
 }))
 
 const selectedActivityCard = computed(() => {
@@ -1760,6 +1734,9 @@ const twitterMonitorTaskErrorKeyMap = Object.freeze({
   twitter_monitor_activity_event_type_required: 'ui.app.text.twitter_monitor_activity_event_type_required',
   twitter_monitor_activity_card_required: 'ui.app.text.twitter_monitor_activity_card_required',
   twitter_monitor_activity_user_id_required: 'ui.app.text.twitter_monitor_activity_card_required',
+  twitter_monitor_activity_post_filter_invalid: 'ui.app.text.twitter_monitor_activity_post_filter_invalid',
+  twitter_monitor_activity_deleted_post_id_invalid: 'ui.app.text.twitter_monitor_activity_deleted_post_id_invalid',
+  twitter_monitor_activity_post_identity_invalid: 'ui.app.text.twitter_monitor_activity_post_filter_identity_invalid',
   twitter_monitor_task_budget_must_exceed_consumed_amount: 'ui.app.text.twitter_monitor_task_budget_must_exceed_consumed_amount_alert',
   twitter_monitor_task_count_must_exceed_push_count: 'ui.app.text.twitter_monitor_task_count_must_exceed_push_count_alert',
   twitter_monitor_task_limit_must_exceed_current_usage: 'ui.app.text.twitter_monitor_task_limit_must_exceed_current_usage',
@@ -2017,6 +1994,10 @@ const addActivityKeywordField = (type) => {
   const isWhitelist = type === 'whitelist'
   const draft = isWhitelist ? activityWhitelistKeywordDraft.value : activityBlacklistKeywordDraft.value
   if (!String(draft || '').trim()) return
+  if (!keywordTextIsValid(draft)) {
+    window.alert(tGlobal('ui.app.text.social_monitor_keyword_rule_invalid'))
+    return
+  }
   if (isWhitelist) {
     activityWhitelistKeywordRows.value = mergeTelegramMonitorKeywordRows(activityWhitelistKeywordRows.value, draft)
     return
@@ -2084,7 +2065,7 @@ const closeActivityGlobalKeywordModal = () => {
 }
 
 const saveActivityGlobalKeywordSettings = async () => {
-  if (activityGlobalKeywordSaving.value) return
+  if (activityGlobalKeywordSaving.value || !keywordTextIsValid(activityGlobalKeywordDraft.blacklistText, activityGlobalKeywordDraft.whitelistText)) return
   activityGlobalKeywordSaving.value = true
   try {
     const blacklistKeywords = flattenTelegramMonitorKeywordRows(
@@ -2177,9 +2158,6 @@ const togglePinnedRuleField = (fieldId) => {
 
 const handleActivityEventDocumentClick = (event) => {
   const target = event?.target
-  if (contentModeDropdownOpen.value && !contentModeSelectRef.value?.contains?.(target)) {
-    contentModeDropdownOpen.value = false
-  }
   if (languageDropdownOpen.value && !languageSelectRef.value?.contains?.(target)) {
     languageDropdownOpen.value = false
   }
@@ -2189,9 +2167,6 @@ const handleActivityEventDocumentClick = (event) => {
   if (excludedContentFeatureDropdownOpen.value && !excludedContentFeatureSelectRef.value?.contains?.(target)) {
     excludedContentFeatureDropdownOpen.value = false
   }
-  if (activityCardDropdownOpen.value && !activityCardSelectRef.value?.contains?.(target)) {
-    activityCardDropdownOpen.value = false
-  }
 }
 
 const selectAllContentModes = () => {
@@ -2200,23 +2175,11 @@ const selectAllContentModes = () => {
 }
 
 const toggleContentMode = (modeId) => {
-  if (!selectableContentModeIds.includes(modeId)) return
-  if (form.contentModeMatchMode === 'all') {
-    form.contentModeMatchMode = 'selected'
-    form.contentModes = []
-  }
-  const nextModes = form.contentModes.includes(modeId)
-    ? form.contentModes.filter((item) => item !== modeId)
-    : [...form.contentModes, modeId]
-  if (!nextModes.length) {
-    selectAllContentModes()
-    return
-  }
-  if (nextModes.length === selectableContentModeIds.length) {
-    selectAllContentModes()
-    return
-  }
-  form.contentModes = normalizeContentModes(nextModes)
+  const next = toggleTwitterFilteredMode(selectedContentModes.value, modeId)
+  if (next === null) return
+  if (!next.length) return selectAllContentModes()
+  form.contentModeMatchMode = 'selected'
+  form.contentModes = next
 }
 
 const selectAllLanguages = () => {
@@ -2264,53 +2227,26 @@ const selectActivityCard = (cardId) => {
   const normalizedCardId = String(cardId || '').trim()
   form.activityCardId = normalizedCardId
   writeDefaultActivityCardId(normalizedCardId)
-  activityCardDropdownOpen.value = false
 }
 
-const getMessageRecordTooltip = () => {
-  if (!canCurrentTaskUseMessageRecord.value) {
-    return tGlobal('ui.app.text.twitter_monitor_task_toggle_locked_by_activity_event', {
-      label: tGlobal('ui.app.text.twitter_monitor_task_message_record'),
-    })
-  }
-  const stateKey = effectiveTaskMessageRecord.value
-    ? 'ui.app.text.telegram_monitor_task_toggle_on'
-    : 'ui.app.text.telegram_monitor_task_toggle_off'
+
+const formatMediaDownloadTooltip = (allowed, enabled) => {
+  const label = tGlobal('ui.app.text.twitter_monitor_task_media_download')
+  if (!allowed) return tGlobal('ui.app.text.twitter_monitor_task_toggle_locked_by_activity_event', { label })
   return tGlobal('ui.app.text.telegram_monitor_task_toggle_tooltip', {
-    label: tGlobal('ui.app.text.twitter_monitor_task_message_record'),
-    state: tGlobal(stateKey),
+    label,
+    state: getSettingsToggleStateText(enabled),
   })
 }
 
-const getMediaDownloadTooltip = () => {
-  if (!canCurrentTaskUseMediaDownload.value) {
-    return tGlobal('ui.app.text.twitter_monitor_task_toggle_locked_by_activity_event', {
-      label: tGlobal('ui.app.text.twitter_monitor_task_media_download'),
-    })
-  }
-  const stateKey = effectiveTaskMediaDownload.value
-    ? 'ui.app.text.telegram_monitor_task_toggle_on'
-    : 'ui.app.text.telegram_monitor_task_toggle_off'
-  return tGlobal('ui.app.text.telegram_monitor_task_toggle_tooltip', {
-    label: tGlobal('ui.app.text.twitter_monitor_task_media_download'),
-    state: tGlobal(stateKey),
-  })
-}
+const getMediaDownloadTooltip = () =>
+  formatMediaDownloadTooltip(canCurrentTaskUseMediaDownload.value, effectiveTaskMediaDownload.value)
 
 const confirmMediaDownloadEnable = () => {
   if (typeof window === 'undefined') return true
   return window.confirm(tGlobal('ui.app.text.telegram_monitor_task_media_download_enable_confirm'))
 }
 
-const setMessageRecord = (value) => {
-  form.messageRecord = Boolean(value)
-  writeTwitterMonitorBooleanStorage(TWITTER_MONITOR_TASK_MESSAGE_RECORD_DEFAULT_STORAGE_KEY, form.messageRecord)
-}
-
-const toggleMessageRecord = () => {
-  if (!canCurrentTaskUseMessageRecord.value) return
-  setMessageRecord(!form.messageRecord)
-}
 
 const setMediaDownload = (value) => {
   const nextValue = Boolean(value)
@@ -2321,6 +2257,12 @@ const setMediaDownload = (value) => {
 
 const toggleMediaDownload = () => {
   if (!canCurrentTaskUseMediaDownload.value) return
+  if (isActivityPushEngineSelected.value) {
+    const field = activityMediaDownloadField.value
+    if (!form[field] && !confirmMediaDownloadEnable()) return
+    form[field] = !form[field]
+    return
+  }
   setMediaDownload(!form.mediaDownload)
 }
 
@@ -2328,20 +2270,6 @@ const getSettingsToggleStateText = (enabled) =>
   tGlobal(enabled
     ? 'ui.app.text.telegram_monitor_task_toggle_on'
     : 'ui.app.text.telegram_monitor_task_toggle_off')
-
-const settingsMessageRecordTooltip = computed(() =>
-  tGlobal('ui.app.text.telegram_monitor_task_toggle_tooltip', {
-    label: tGlobal('ui.app.text.twitter_monitor_task_message_record'),
-    state: getSettingsToggleStateText(settingsMessageRecord.value),
-  }),
-)
-
-const settingsMediaDownloadTooltip = computed(() =>
-  tGlobal('ui.app.text.telegram_monitor_task_toggle_tooltip', {
-    label: tGlobal('ui.app.text.twitter_monitor_task_media_download'),
-    state: getSettingsToggleStateText(settingsMediaDownload.value),
-  }),
-)
 
 const settingsActivityKeywordFilterOptions = computed(() => [
   { id: 'off', label: tGlobal('ui.app.text.telegram_monitor_task_keyword_filter_off') },
@@ -2352,11 +2280,21 @@ const settingsActivityTask = computed(() => getSettingsTask())
 const settingsActivityEventType = computed(() =>
   String(settingsActivityTask.value?.twitter_activity_event_types?.[0] || '').trim(),
 )
+const settingsActivityMediaDownloadAllowed = computed(() =>
+  isActivityMediaDownloadAllowed(settingsActivityEventType.value),
+)
+const settingsMediaDownloadTooltip = computed(() =>
+  formatMediaDownloadTooltip(settingsActivityMediaDownloadAllowed.value, settingsMediaDownload.value),
+)
 const settingsActivityKeywordAllowed = computed(() =>
-  TWITTER_MONITOR_ACTIVITY_LOCAL_FILTER_EVENT_TYPE_SET.has(settingsActivityEventType.value),
+  activityKeywordTargetKeys.has(settingsActivityEventType.value),
 )
 const settingsActivityKeywordActive = computed(() =>
   settingsActivityKeywordEnabled.value && settingsActivityKeywordAllowed.value,
+)
+const showSettingsDeletedPostId = computed(() =>
+  settingsActivityEventType.value === TWITTER_MONITOR_ACTIVITY_POST_DELETE
+  && !settingsActivityKeywordActive.value,
 )
 const settingsActivityGlobalKeywordInfluenceStateTextKey = computed(() =>
   settingsActivityUseGlobalKeywords.value
@@ -2377,6 +2315,7 @@ const showSettingsActivityGlobalKeywordText = computed(() => ({
 }))
 
 const toggleSettingsMediaDownload = () => {
+  if (!settingsActivityMediaDownloadAllowed.value || settingsSaving.value) return
   const nextValue = !settingsMediaDownload.value
   if (nextValue && !settingsMediaDownload.value && !confirmMediaDownloadEnable()) return
   settingsMediaDownload.value = nextValue
@@ -2446,14 +2385,6 @@ const getActivityCardLabel = (card) => {
 const getActivityCardDisplayName = (card) =>
   String(card?.twitter_card_name || card?.twitter_display_name || '').trim()
 
-const getActivityCardAvatarUrl = (card) =>
-  String(props.avatarUrls[String(card?.twitter_card_id || '').trim()] || '').trim()
-
-const activityCardSummaryText = computed(() =>
-  selectedActivityCard.value
-    ? getActivityCardDisplayName(selectedActivityCard.value)
-    : tGlobal('ui.app.text.twitter_monitor_activity_publisher_placeholder'),
-)
 
 const activityRulePreview = computed(() => {
   const eventTypes = selectedActivityEventTypes.value
@@ -2493,7 +2424,7 @@ const selectedTaskRuleFieldIds = computed(() =>
 
 const getRuleOperatorTerms = (model) =>
   parseRuleOperatorExpressions(form[String(model || '')])
-    .flatMap((expression) => parseTelegramMonitorKeywordExpressionTerms(expression))
+    .flatMap(parseTelegramMonitorKeywordExpressionTerms)
     .map((item) => String(item || '').trim())
     .filter(Boolean)
 
@@ -2576,7 +2507,9 @@ const canCreateTask = computed(() => {
     return Boolean(
       selectedActivityEventTypes.value.length
       && selectedActivityCards.value.length
-      && !activityKeywordFilterMissingSubmittedFields.value,
+      && !activityKeywordFilterMissingSubmittedFields.value
+      && (!showActivityDeletedPostId.value || validDeletedPostId(activityDeletedPostId.value))
+      && (!isActivityPostCreate.value || isTwitterActivityPostIdentityValid(activityPostFilter.value)),
     )
   }
   return Boolean(
@@ -2620,48 +2553,24 @@ const getAccountLabel = (accountId) => {
 
 const getTaskId = (task) => String(task?.twitter_monitor_task_id || '').trim()
 
+const { focusTaskFromHistory, highlightedTaskId, isGroupCollapsed, clearGroupExpansion } =
+  useMonitorTaskJump({
+    accountId: () => props.selectedAccountId,
+    groups: groupedTasks,
+    getTaskId,
+    elementAttribute: 'data-twitter-monitor-task-id',
+  })
+
 const getCurrentTwitterMonitorTaskGroupId = () =>
   String(defaultGroupId.value || taskGroups.value[0]?.id || '').trim()
 
 const isOptimisticTwitterMonitorTask = (task) =>
   Boolean(task?.is_optimistic || task?._is_frontend_optimistic_task)
 
-const getTaskAlias = (task) => String(task?.twitter_task_alias || '').trim()
-
 const getTaskLabel = (task) =>
   String(task?.twitter_task_alias || '').trim() ||
   String(task?.twitter_monitor_task_id || '').trim() ||
   '--'
-
-const hasTaskAlias = (task) => Boolean(getTaskAlias(task))
-
-const getTaskIdentityText = (task) => {
-  const taskId = getTaskId(task)
-  return getTaskAlias(task) || (taskId ? `ID: ${taskId}` : 'ID: --')
-}
-
-const getTaskIdentityTooltip = (task) => {
-  const taskId = getTaskId(task)
-  return taskId ? `ID: ${taskId}` : ''
-}
-
-const getTaskStatusLabelKey = (task) =>
-  isOptimisticTwitterMonitorTask(task)
-    ? 'ui.formatters.text.loading'
-    : task?.enabled === false
-      ? 'ui.app.text.telegram_monitor_task_state_disabled'
-      : !task?.twitter_task_runtime_ready
-        ? 'ui.formatters.text.pending'
-      : 'ui.app.text.telegram_monitor_task_state_enabled'
-
-const getTaskStatusClass = (task) =>
-  isOptimisticTwitterMonitorTask(task)
-    ? 'loading'
-    : task?.enabled === false
-      ? 'paused'
-      : !task?.twitter_task_runtime_ready
-        ? 'pending'
-      : 'running'
 
 const isTwitterTaskCardCollapsed = (task) => collapsedTwitterTaskIds.value.has(getTaskId(task))
 
@@ -2734,6 +2643,11 @@ const getTaskLimitMode = (task) => normalizeTwitterMonitorTaskLimitMode(task?.tw
 
 const isTaskLimitCountMode = (task) => getTaskLimitMode(task) === TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT
 
+const isTaskBudgetLocked = (task) =>
+  isActivityTask(task)
+  && task.twitter_activity_event_types?.[0] === TWITTER_MONITOR_ACTIVITY_POST_DELETE
+  && !isTaskLimitCountMode(task)
+
 const getTaskPushLimitCount = (task) => {
   const count = Number(task?.twitter_task_push_limit_count)
   return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
@@ -2787,21 +2701,27 @@ const handleSettingsBudgetBlur = () => {
 
 const getTaskConsumedBudgetText = (task) => {
   const consumedText = formatTaskCurrencyAmount(getTaskConsumedAmount(task), 3)
+  if (isTaskLimitCountMode(task) && !getTaskPushLimitCount(task)) {
+    return withUnlimitedPushLimit(consumedText)
+  }
   const budgetAmount = getTaskBudgetAmount(task)
-  if (!budgetAmount) return consumedText
   return tGlobal('ui.app.text.twitter_monitor_task_card_consumed_with_budget', {
     consumed: consumedText,
-    budget: formatTaskBudgetCurrencyAmount(budgetAmount),
+    budget: budgetAmount || isTaskBudgetLocked(task)
+      ? formatTaskBudgetCurrencyAmount(budgetAmount)
+      : tGlobal('ui.app.text.twitter_monitor_task_card_budget_unlimited'),
   })
 }
 
-const getTaskPushedLimitText = (task) => {
-  const pushedCount = getTaskPushCount(task)
+const withUnlimitedPushLimit = (text) =>
+  tGlobal('ui.app.text.twitter_monitor_task_card_with_unlimited_push_limit', { value: text })
+
+const getTaskPushedLimitText = (task, pushedCount = getTaskPushCount(task)) => {
   const pushLimitCount = getTaskPushLimitCount(task)
   if (!pushLimitCount) {
-    return tGlobal('ui.app.text.twitter_monitor_task_card_pushed_count_param0', {
+    return withUnlimitedPushLimit(tGlobal('ui.app.text.twitter_monitor_task_card_pushed_count_param0', {
       p0: pushedCount,
-    })
+    }))
   }
   return tGlobal('ui.app.text.twitter_monitor_task_card_pushed_with_limit_param0_param1', {
     p0: pushedCount,
@@ -2809,13 +2729,7 @@ const getTaskPushedLimitText = (task) => {
   })
 }
 
-const getTaskLimitMainLabelKey = (task) =>
-  isTaskLimitCountMode(task)
-    ? 'ui.app.text.twitter_monitor_task_card_pushed_amount'
-    : 'ui.app.text.twitter_monitor_task_card_consumed_amount'
-
-const getTaskLimitMainText = (task) =>
-  isTaskLimitCountMode(task) ? getTaskPushedLimitText(task) : getTaskConsumedBudgetText(task)
+const showPushLimitInCostRow = (task) => !isActivityTask(task) && isTaskLimitCountMode(task)
 
 const getTaskConsumedSubtext = (task) =>
   tGlobal('ui.app.text.twitter_monitor_task_card_consumed_subtext_param0', {
@@ -2852,17 +2766,10 @@ const getTaskActivityPublisherUserId = (task) => {
   return String(card?.twitter_user_id || '').trim()
 }
 
-const getTaskActivityPublisherUserIdText = (task) =>
-  tGlobal('ui.app.text.twitter_monitor_activity_publisher_user_id_subtext_param0', {
-    p0: getTaskActivityPublisherUserId(task) || '--',
-  })
-
 const getTaskActivityPushCountText = (task) =>
-  isTaskLimitCountMode(task)
-    ? getTaskConsumedSubtext(task)
-    : tGlobal('ui.app.text.twitter_monitor_activity_push_count_subtext_param0', {
-        p0: getTaskActivityPushCount(task),
-      })
+  isTaskLimitCountMode(task) && getTaskPushLimitCount(task)
+    ? getTaskPushedLimitText(task, getTaskActivityPushCount(task))
+    : getTaskActivityPushCount(task)
 
 const getTaskMonitorTriggerCountText = (task) =>
   tGlobal('ui.app.text.twitter_monitor_task_card_trigger_count_param0', {
@@ -2901,6 +2808,9 @@ const getTaskRuleFieldDisplayText = (task, fieldId) => {
   return values.map((item) => String(item || '').trim()).filter(Boolean).join(', ') || '--'
 }
 
+const displayTaskKeywordFields = (fields = []) =>
+  fields.map(displayTelegramMonitorKeywordExpression).filter(Boolean)
+
 const getTaskConditionFields = (task) => {
   if (isActivityTask(task)) {
     const filters = task?.twitter_activity_local_filters && typeof task.twitter_activity_local_filters === 'object'
@@ -2915,22 +2825,19 @@ const getTaskConditionFields = (task) => {
         },
       ]
     }
+    const globalKeywords = filters.use_global_keywords ? twitterMonitorGlobalKeywords.value : {}
     return [
       {
         id: 'activityLocalBlacklist',
-        labelKey: 'ui.app.text.twitter_monitor_activity_local_excludes_label',
-        value: (Array.isArray(filters.negative_keywords) ? filters.negative_keywords : [])
-          .map(displayTelegramMonitorKeywordExpression)
-          .filter(Boolean)
-          .join(', ') || '--',
+        kind: 'blacklist',
+        fields: displayTaskKeywordFields(filters.negative_keywords),
+        globalFields: displayTaskKeywordFields(globalKeywords.blacklistKeywords),
       },
       {
         id: 'activityLocalWhitelist',
-        labelKey: 'ui.app.text.twitter_monitor_activity_local_keywords_label',
-        value: (Array.isArray(filters.keywords) ? filters.keywords : [])
-          .map(displayTelegramMonitorKeywordExpression)
-          .filter(Boolean)
-          .join(', ') || '--',
+        kind: 'whitelist',
+        fields: displayTaskKeywordFields(filters.keywords),
+        globalFields: displayTaskKeywordFields(globalKeywords.whitelistKeywords),
       },
     ]
   }
@@ -2951,6 +2858,28 @@ const getTaskConditionRows = (task) => {
     rows.push(fields.slice(index, index + 2))
   }
   return rows
+}
+
+const getTaskCardSummary = (task) => {
+  const activity = isActivityTask(task)
+  const showPushLimit = showPushLimitInCostRow(task)
+  return {
+    accountLabel: getAccountLabel(task.twitter_account_id),
+    pushEngineLabel: getTaskPushEngineLabel(task),
+    publisher: getTaskPublisherText(task),
+    publisherUserId: activity ? getTaskActivityPublisherUserId(task) : '',
+    contentTypeLabelKey: getTaskContentTypeLabelKey(task),
+    contentType: getTaskContentTypeText(task),
+    triggerCountText: activity ? '' : getTaskMonitorTriggerCountText(task),
+    showPushLimit,
+    countLimit: isTaskLimitCountMode(task),
+    pushedLimitText: showPushLimit ? getTaskPushedLimitText(task) : '',
+    consumedSubtext: showPushLimit ? getTaskConsumedSubtext(task) : '',
+    consumedBudgetText: showPushLimit ? '' : getTaskConsumedBudgetText(task),
+    activityPushCountText: activity ? getTaskActivityPushCountText(task) : '',
+    activityMatchedCount: activity ? getTaskActivityMatchedCount(task) : '',
+    conditionRows: getTaskConditionRows(task),
+  }
 }
 
 const copyTextToClipboard = async (value) => {
@@ -3034,8 +2963,9 @@ const buildTwitterMonitorTaskSignature = (payload = {}) =>
     twitterActivityCardIds: normalizeTwitterMonitorTaskSignatureList(payload.twitterActivityCardIds),
     twitterActivityUserIds: normalizeTwitterMonitorTaskSignatureList(payload.twitterActivityUserIds),
     twitterActivityLocalFilters: normalizeTwitterMonitorTaskSignatureObject(payload.twitterActivityLocalFilters),
+    twitterActivityPostFilter: normalizeTwitterMonitorTaskSignatureObject(payload.twitterActivityPostFilter),
     twitterActivityRulePreview: String(payload.twitterActivityRulePreview || '').trim(),
-    twitterEnableMessageRecord: Boolean(payload.twitterEnableMessageRecord),
+    notification: normalizeTwitterMonitorTaskSignatureObject(payload.notification),
     twitterEnableMedia: Boolean(payload.twitterEnableMedia),
     twitterTaskLimitMode: String(payload.twitterTaskLimitMode || 'amount').trim() || 'amount',
     twitterTaskBudgetAmount: Number(payload.twitterTaskBudgetAmount || 0) || 0,
@@ -3054,8 +2984,9 @@ const buildTwitterMonitorTaskSignatureFromTask = (task) =>
     twitterActivityCardIds: task?.twitter_activity_card_ids,
     twitterActivityUserIds: task?.twitter_activity_user_ids,
     twitterActivityLocalFilters: task?.twitter_activity_local_filters,
+    twitterActivityPostFilter: task?.twitter_activity_post_filter,
     twitterActivityRulePreview: task?.twitter_activity_rule_preview,
-    twitterEnableMessageRecord: task?.twitter_enable_message_record,
+    notification: task?.notification,
     twitterEnableMedia: task?.twitter_enable_media,
     twitterTaskLimitMode: task?.twitter_task_limit_mode,
     twitterTaskBudgetAmount: task?.twitter_task_budget_amount,
@@ -3077,8 +3008,9 @@ const buildOptimisticTwitterMonitorTask = (tempTaskId, payload) => {
     twitter_activity_card_ids: normalizeTwitterMonitorTaskSignatureList(payload.twitterActivityCardIds),
     twitter_activity_user_ids: normalizeTwitterMonitorTaskSignatureList(payload.twitterActivityUserIds),
     twitter_activity_local_filters: normalizeTwitterMonitorTaskSignatureObject(payload.twitterActivityLocalFilters),
+    twitter_activity_post_filter: normalizeTwitterMonitorTaskSignatureObject(payload.twitterActivityPostFilter),
     twitter_activity_rule_preview: String(payload.twitterActivityRulePreview || '').trim(),
-    twitter_enable_message_record: Boolean(payload.twitterEnableMessageRecord),
+    notification: payload.notification,
     twitter_enable_media: Boolean(payload.twitterEnableMedia),
     twitter_task_limit_mode: taskLimitMode,
     twitter_task_budget_amount: taskLimitMode === TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT
@@ -3258,7 +3190,6 @@ const removeLocalTwitterMonitorTask = (taskId) => {
     settingsTaskId.value = ''
     settingsBudgetDraft.value = ''
   }
-  if (focusedTaskId.value === normalizedTaskId) focusedTaskId.value = ''
   emitTasksChange()
   return true
 }
@@ -3280,6 +3211,9 @@ const setTwitterMonitorTaskToggling = (taskId, toggling) => {
 
 const applyTaskSnapshot = (snapshot) => {
   const nextSnapshot = mergeOptimisticTwitterMonitorTasksIntoSnapshot(snapshot)
+  if (hasTaskSnapshotField(nextSnapshot, 'remoteStopPending')) {
+    remoteStopPending.value = nextSnapshot.remoteStopPending
+  }
   let changed = false
   if (hasTaskSnapshotField(nextSnapshot, 'tasks')) {
     tasks.value = Array.isArray(nextSnapshot.tasks) ? nextSnapshot.tasks : []
@@ -3349,8 +3283,13 @@ const handleTwitterMonitorTaskPollingSettingsUpdated = (event) => {
 }
 
 const resetTaskForm = () => {
+  filteredContentModeSelect.value?.close()
+  form.notification = readSocialMonitorNotification('twitter')
+  form.activityImageDownload = true
+  form.activityPostMediaDownload = false
+  activityPostFilter.value = { ...activityPostFilter.value, identity_value: '' }
+  activityDeletedPostId.value = ''
   selectAllContentModes()
-  contentModeDropdownOpen.value = false
   form.publisher = readDefaultFilteredPublisher()
   form.recipients = ''
   form.retweetsOf = ''
@@ -3382,11 +3321,12 @@ const joinTaskRuleDraftValues = (values) =>
     .join('\n')
 
 const copyTaskToForm = async (task) => {
+  filteredContentModeSelect.value?.close()
   const pushEngine = isActivityTask(task) ? PUSH_ENGINE_X_ACTIVITY_API : PUSH_ENGINE_FILTERED_STREAM
   form.pushEngine = pushEngine
   await nextTick()
-  form.messageRecord = Boolean(task?.twitter_enable_message_record)
-  form.mediaDownload = Boolean(task?.twitter_enable_media)
+  form.notification = { ...readSocialMonitorNotification(), ...task.notification }
+  if (pushEngine === PUSH_ENGINE_FILTERED_STREAM) form.mediaDownload = Boolean(task?.twitter_enable_media)
   form.taskLimitMode = getTaskLimitMode(task)
   writeTwitterMonitorTaskLimitMode(pushEngine, form.taskLimitMode)
   setTaskBudgetDraft(
@@ -3401,7 +3341,6 @@ const copyTaskToForm = async (task) => {
   const copiedRuleFieldIdSet = new Set(copiedRuleFieldIds)
   if (pushEngine === PUSH_ENGINE_X_ACTIVITY_API) {
     selectAllContentModes()
-    contentModeDropdownOpen.value = false
     form.publisher = ''
     TWITTER_MONITOR_OPERATOR_TEXTAREA_MODELS.forEach((model) => {
       form[model] = ''
@@ -3414,6 +3353,12 @@ const copyTaskToForm = async (task) => {
       .filter((eventType) => activityEventLabelKeyMap.has(eventType))
     form.activityEventSelectionMode = 'selected'
     form.activityEventTypes = eventTypes[0] ? [eventTypes[0]] : []
+    activityPostFilter.value = normalizeTwitterActivityPostFilter(task.twitter_activity_post_filter)
+    form.activityImageDownload = true
+    form.activityPostMediaDownload = false
+    if (canActivityEventUseMediaDownload.value) {
+      form[activityMediaDownloadField.value] = Boolean(task.twitter_enable_media)
+    }
     const activityCardIds = Array.isArray(task?.twitter_activity_card_ids) ? task.twitter_activity_card_ids : []
     form.activityCardId = String(activityCardIds[0] || '').trim()
     writeDefaultActivityCardId(form.activityCardId)
@@ -3421,6 +3366,7 @@ const copyTaskToForm = async (task) => {
       ? task.twitter_activity_local_filters
       : {}
     form.activityKeywordEnabled = String(filters.mode || 'off').trim() === 'on'
+    activityDeletedPostId.value = filters.deleted_post_id || ''
     syncActivityKeywordRowsFromFilters(filters)
     copyTaskRuleFieldLayoutToForm(copiedRuleFieldIds)
     return
@@ -3466,14 +3412,14 @@ const buildTwitterMonitorTaskPayload = () => {
   const commonPayload = {
     twitterPushEngine: form.pushEngine,
     twitterAccountId: props.selectedAccountId,
-    twitterEnableMessageRecord: effectiveTaskMessageRecord.value,
+    notification: { ...form.notification },
     twitterEnableMedia: effectiveTaskMediaDownload.value,
     twitterTaskLimitMode: normalizeTwitterMonitorTaskLimitMode(form.taskLimitMode),
   }
   if (commonPayload.twitterTaskLimitMode === TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT) {
     commonPayload.twitterTaskPushLimitCount = parseTaskPushLimitCount(form.taskBudget) ?? 0
   } else {
-    commonPayload.twitterTaskBudgetAmount = parseBudgetAmount(form.taskBudget) ?? 0
+    commonPayload.twitterTaskBudgetAmount = createBudgetLocked.value ? 0 : (parseBudgetAmount(form.taskBudget) ?? 0)
   }
   return form.pushEngine === PUSH_ENGINE_X_ACTIVITY_API
     ? {
@@ -3482,6 +3428,9 @@ const buildTwitterMonitorTaskPayload = () => {
         twitterActivityCardIds: selectedActivityCards.value.map((card) => card.twitter_card_id),
         twitterActivityUserIds: selectedActivityUserIds.value,
         twitterActivityLocalFilters: activityLocalFilters.value,
+        twitterActivityPostFilter: isActivityPostCreate.value
+          ? normalizeTwitterActivityPostFilter(activityPostFilter.value)
+          : {},
         twitterActivityRulePreview: activityRulePreview.value,
       }
     : {
@@ -3533,6 +3482,15 @@ const handleCreateTask = async () => {
     window.alert(tGlobal('ui.app.text.telegram_monitor_task_keyword_missing_alert'))
     return
   }
+  if (showActivityDeletedPostId.value && !validDeletedPostId(activityDeletedPostId.value)) {
+    window.alert(tGlobal('ui.app.text.twitter_monitor_activity_deleted_post_id_invalid'))
+    return
+  }
+  if (isActivityPushEngineSelected.value && isActivityPostCreate.value
+    && !isTwitterActivityPostIdentityValid(activityPostFilter.value)) {
+    window.alert(tGlobal('ui.app.text.twitter_monitor_activity_post_filter_identity_invalid'))
+    return
+  }
   if (form.pushEngine !== PUSH_ENGINE_X_ACTIVITY_API && !rulePreview.value) {
     window.alert(tGlobal('ui.app.text.twitter_monitor_task_rule_required'))
     return
@@ -3557,6 +3515,7 @@ const handleCreateTask = async () => {
   saving.value = true
   try {
     const payload = buildTwitterMonitorTaskPayload()
+    void requestSocialMonitorNotificationPermission(payload.notification)?.catch(() => {})
     const tempTaskId = `twitter_monitor_task_pending_${Date.now()}_${++optimisticTwitterMonitorTaskSeq}`
     insertOptimisticTwitterMonitorTask(buildOptimisticTwitterMonitorTask(tempTaskId, payload))
     resetTaskForm()
@@ -3677,8 +3636,7 @@ const openTaskSettings = (task) => {
   const taskId = getTaskId(task)
   if (!taskId || settingsSaving.value || isOptimisticTwitterMonitorTask(task)) return
   settingsTaskId.value = taskId
-  settingsMessageRecord.value = Boolean(task?.twitter_enable_message_record)
-  settingsMediaDownload.value = Boolean(task?.twitter_enable_media)
+  settingsMediaDownload.value = settingsActivityMediaDownloadAllowed.value && Boolean(task?.twitter_enable_media)
   settingsBudgetDraft.value = formatTaskLimitInputValue(
     isTaskLimitCountMode(task) ? task?.twitter_task_push_limit_count : task?.twitter_task_budget_amount,
     getTaskLimitMode(task),
@@ -3687,6 +3645,7 @@ const openTaskSettings = (task) => {
     ? task.twitter_activity_local_filters
     : {}
   settingsActivityKeywordEnabled.value = String(filters.mode || 'off').trim() === 'on'
+  settingsDeletedPostId.value = filters.deleted_post_id || ''
   settingsActivityKeywordTexts.blacklist = buildActivityKeywordTextFromFields(
     filters.blacklist_text,
     filters.negative_keywords,
@@ -3708,9 +3667,15 @@ const closeTaskSettings = () => {
 const saveTaskSettings = async () => {
   const taskId = settingsTaskId.value
   if (!taskId || settingsSaving.value) return
+  if (settingsActivityKeywordActive.value && !keywordTextIsValid(settingsActivityKeywordTexts.blacklist, settingsActivityKeywordTexts.whitelist)) return
   const task = getSettingsTask()
+  if (showSettingsDeletedPostId.value && !validDeletedPostId(settingsDeletedPostId.value)) {
+    window.alert(tGlobal('ui.app.text.twitter_monitor_activity_deleted_post_id_invalid'))
+    return
+  }
   const limitMode = getTaskLimitMode(task)
-  const limitValue = parseTaskLimitDraftValue(settingsBudgetDraft.value, limitMode)
+  const budgetLocked = isTaskBudgetLocked(task)
+  const limitValue = budgetLocked ? 0 : parseTaskLimitDraftValue(settingsBudgetDraft.value, limitMode)
   if (limitMode === TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT) {
     const pushedCount = getTaskPushCount(task)
     if ((isTaskLimitReached(task) && limitValue === null) || (limitValue !== null && limitValue <= pushedCount)) {
@@ -3719,7 +3684,7 @@ const saveTaskSettings = async () => {
       }))
       return
     }
-  } else {
+  } else if (!budgetLocked) {
     const consumedAmount = getTaskConsumedAmount(task)
     if ((isTaskLimitReached(task) && limitValue === null) || (limitValue !== null && limitValue <= consumedAmount)) {
       window.alert(tGlobal('ui.app.text.twitter_monitor_task_settings_budget_min_alert', {
@@ -3731,8 +3696,6 @@ const saveTaskSettings = async () => {
   settingsSaving.value = true
   try {
     const payload = {
-      twitterEnableMessageRecord: Boolean(settingsMessageRecord.value),
-      twitterEnableMedia: Boolean(settingsMediaDownload.value),
       twitterTaskLimitMode: limitMode,
     }
     if (limitMode === TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT) {
@@ -3741,6 +3704,7 @@ const saveTaskSettings = async () => {
       payload.twitterTaskBudgetAmount = limitValue ?? 0
     }
     if (isActivityTask(task)) {
+      payload.twitterEnableMedia = settingsActivityMediaDownloadAllowed.value && settingsMediaDownload.value
       const blacklistFields = flattenTelegramMonitorKeywordRows(
         parseTelegramMonitorKeywordText(settingsActivityKeywordTexts.blacklist),
       )
@@ -3754,6 +3718,9 @@ const saveTaskSettings = async () => {
         negativeKeywords: settingsActivityKeywordActive.value ? blacklistFields : [],
         keywords: settingsActivityKeywordActive.value ? whitelistFields : [],
         useGlobalKeywords: settingsActivityUseGlobalKeywords.value,
+        ...(showSettingsDeletedPostId.value && settingsDeletedPostId.value
+          ? { deleted_post_id: settingsDeletedPostId.value }
+          : {}),
       }
     }
     await updateTwitterMonitorTask(taskId, payload)
@@ -3784,7 +3751,8 @@ const handleDeleteGroup = async (group) => {
 
 const toggleGroupCollapsed = async (group) => {
   if (!group?.id || group.readonly) return
-  applyTaskSnapshot(await updateTwitterMonitorTaskGroup(group.id, { twitterTaskGroupCollapsed: !group.collapsed }))
+  applyTaskSnapshot(await updateTwitterMonitorTaskGroup(group.id, { twitterTaskGroupCollapsed: !isGroupCollapsed(group) }))
+  clearGroupExpansion(group.id)
 }
 
 const persistCurrentGroupLayout = async () => {
@@ -3808,176 +3776,6 @@ const saveTaskLayoutOptimistically = async (nextGroups, nextDefaultGroupId = def
   }
 }
 
-const getEmptyTaskDropTargetId = (groupId) => `group:${String(groupId || '').trim()}`
-
-const clearGroupDragState = () => {
-  draggingGroupId.value = ''
-  groupDropTargetId.value = ''
-  groupDropPlacement.value = ''
-}
-
-const handleGroupDragStart = (group, event) => {
-  if (!group?.id || group.readonly) return
-  draggingGroupId.value = group.id
-  event.dataTransfer?.setData('text/plain', group.id)
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
-}
-
-const handleGroupDragOver = (group, event) => {
-  if (!group?.id || group.readonly || !draggingGroupId.value || draggingGroupId.value === group.id) return
-  const bounds = event.currentTarget.getBoundingClientRect()
-  groupDropTargetId.value = group.id
-  groupDropPlacement.value = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after'
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-}
-
-const handleGroupDrop = async (targetGroup, event) => {
-  const sourceGroupId = draggingGroupId.value || event.dataTransfer?.getData('text/plain') || ''
-  const targetGroupId = String(targetGroup?.id || '').trim()
-  const placement = groupDropPlacement.value
-  clearGroupDragState()
-  if (!sourceGroupId || !targetGroupId || sourceGroupId === targetGroupId || !placement || targetGroup?.readonly) return
-  const sourceIndex = taskGroups.value.findIndex((group) => group.id === sourceGroupId)
-  const targetIndex = taskGroups.value.findIndex((group) => group.id === targetGroupId)
-  if (sourceIndex < 0 || targetIndex < 0) return
-  const nextGroups = [...taskGroups.value]
-  const [movingGroup] = nextGroups.splice(sourceIndex, 1)
-  const targetIndexAfterRemoval = nextGroups.findIndex((group) => group.id === targetGroupId)
-  const insertIndex = targetIndexAfterRemoval + (placement === 'after' ? 1 : 0)
-  nextGroups.splice(insertIndex, 0, movingGroup)
-  taskGroups.value = nextGroups
-  await persistCurrentGroupLayout()
-}
-
-const clearTaskDragState = () => {
-  draggingTaskId.value = ''
-  taskDropTargetGroupId.value = ''
-  taskDropTargetId.value = ''
-  taskDropPlacement.value = ''
-  taskPointerDragController.stop()
-}
-
-const handleTaskDragStart = (task, event) => {
-  const taskId = String(task?.twitter_monitor_task_id || '').trim()
-  if (!taskId) return
-  if (!taskPointerDragController.start(event)) return
-  draggingTaskId.value = taskId
-  updateTaskDropTargetFromEvent(event)
-}
-
-const setTaskDropTarget = ({ groupId, targetTaskId = '', placement = 'after' }) => {
-  const normalizedGroupId = String(groupId || '').trim()
-  if (!normalizedGroupId) return false
-  const normalizedTaskId = String(targetTaskId || '').trim()
-  taskDropTargetGroupId.value = normalizedGroupId
-  taskDropTargetId.value = normalizedTaskId || getEmptyTaskDropTargetId(normalizedGroupId)
-  taskDropPlacement.value = normalizedTaskId ? placement : 'inside'
-  return true
-}
-
-const getTaskListElements = () => {
-  if (typeof document === 'undefined') return []
-  return Array.from(document.querySelectorAll('[data-twitter-monitor-task-list="true"]'))
-    .filter((element) => element instanceof HTMLElement)
-}
-
-const getTaskDropTargetDistance = (element, clientY) => {
-  const rect = element.getBoundingClientRect()
-  const pointerY = Number(clientY)
-  if (!Number.isFinite(pointerY)) return 0
-  if (pointerY < rect.top) return rect.top - pointerY
-  if (pointerY > rect.bottom) return pointerY - rect.bottom
-  return 0
-}
-
-const resolveTaskDropTargetInList = (listElement, event) => {
-  const groupId = String(listElement?.dataset?.twitterMonitorTaskGroupId || '').trim()
-  if (!groupId) return null
-  const taskElements = Array.from(listElement.querySelectorAll('[data-twitter-monitor-task-id]'))
-    .filter((element) => element instanceof HTMLElement)
-  if (!taskElements.length) {
-    return { groupId, targetTaskId: '', placement: 'inside' }
-  }
-  const target = resolveLooseVerticalDropTarget({
-    containerEl: listElement,
-    itemSelector: '[data-twitter-monitor-task-id]',
-    sourceId: draggingTaskId.value,
-    clientY: event?.clientY,
-    getItemId: (element) => element?.dataset?.twitterMonitorTaskId,
-  })
-  if (!target?.targetId) return null
-  return { groupId, targetTaskId: target.targetId, placement: target.placement }
-}
-
-const resolveTaskDropTarget = (event) => {
-  const listElements = getTaskListElements()
-    .map((element) => ({
-      element,
-      distance: getTaskDropTargetDistance(element, event?.clientY),
-    }))
-    .sort((left, right) => left.distance - right.distance)
-
-  for (const { element } of listElements) {
-    const target = resolveTaskDropTargetInList(element, event)
-    if (target) return target
-  }
-  return null
-}
-
-const getActiveTaskDropTarget = () => {
-  const groupId = String(taskDropTargetGroupId.value || '').trim()
-  if (!groupId) return null
-  const targetId = String(taskDropTargetId.value || '').trim()
-  const emptyTargetId = getEmptyTaskDropTargetId(groupId)
-  return {
-    groupId,
-    targetTaskId: targetId && targetId !== emptyTargetId ? targetId : '',
-    placement: targetId && targetId !== emptyTargetId ? taskDropPlacement.value : 'inside',
-  }
-}
-
-const updateTaskDropTargetFromEvent = (event) => {
-  if (!draggingTaskId.value) return false
-  const target = resolveTaskDropTarget(event)
-  if (!target) return false
-  setTaskDropTarget(target)
-  if (event?.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  return true
-}
-
-const dropTaskOnTarget = async (target, event) => {
-  const taskId = draggingTaskId.value || event?.dataTransfer?.getData('text/plain') || ''
-  clearTaskDragState()
-  if (!taskId || !target?.groupId) return
-  await moveTaskToGroup({
-    taskId,
-    targetGroupId: target.groupId,
-    targetTaskId: target.targetTaskId,
-    placement: target.placement,
-  })
-}
-
-const handleTaskPointerMove = (event) => updateTaskDropTargetFromEvent(event)
-
-const handleTaskPointerEnd = (event) => {
-  if (!draggingTaskId.value) return false
-  const target = resolveTaskDropTarget(event) || getActiveTaskDropTarget()
-  if (!target?.groupId) {
-    clearTaskDragState()
-    return true
-  }
-  dropTaskOnTarget(target, event).catch(() => clearTaskDragState())
-  return true
-}
-
-const taskPointerDragController = createDocumentPointerDragController({
-  isActive: () => Boolean(draggingTaskId.value),
-  onMove: (event) => handleTaskPointerMove(event),
-  onEnd: (event) => handleTaskPointerEnd(event),
-  onCancel: () => clearTaskDragState(),
-  documentDraggingClass: 'social-monitor-task-card-dragging',
-})
-
 const moveTaskToGroup = async ({ taskId, targetGroupId, targetTaskId = '', placement = 'after' }) => {
   const sourceGroupIndex = taskGroups.value.findIndex((group) => group.taskIds.includes(taskId))
   const targetGroupIndex = taskGroups.value.findIndex((group) => group.id === targetGroupId)
@@ -3998,41 +3796,16 @@ const moveTaskToGroup = async ({ taskId, targetGroupId, targetTaskId = '', place
   await saveTaskLayoutOptimistically(nextGroups)
 }
 
-const handleTaskDragOver = (group, task, event) => {
-  if (!draggingTaskId.value || group?.readonly || draggingTaskId.value === task?.twitter_monitor_task_id) return
-  const bounds = event.currentTarget.getBoundingClientRect()
-  setTaskDropTarget({
-    groupId: group?.id,
-    targetTaskId: task.twitter_monitor_task_id,
-    placement: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
-  })
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-}
-
-const handleGroupTaskDragOver = (group, event) => {
-  if (!draggingTaskId.value || group?.readonly || group?.tasks?.length) return
-  setTaskDropTarget({ groupId: group.id, targetTaskId: '', placement: 'inside' })
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-}
-
-const handleTaskDrop = async (group, task, event) => {
-  const targetTaskId = String(task?.twitter_monitor_task_id || '').trim()
-  const placement = taskDropPlacement.value
-  if (!targetTaskId || draggingTaskId.value === targetTaskId || !placement || group?.readonly) return
-  await dropTaskOnTarget({ groupId: group.id, targetTaskId, placement }, event)
-}
-
-const handleGroupTaskDrop = async (group, event) => {
-  if (!draggingTaskId.value || group?.readonly) return
-  await dropTaskOnTarget({ groupId: group.id, targetTaskId: '', placement: 'inside' }, event)
-}
-
-const focusTaskFromHistory = (taskId) => {
-  focusedTaskId.value = String(taskId || '').trim()
-  window.setTimeout(() => {
-    if (focusedTaskId.value === taskId) focusedTaskId.value = ''
-  }, 2600)
-}
+const {
+  groupDropTargetId, groupDropPlacement, draggingTaskId, taskDropTargetId, taskDropPlacement,
+  getEmptyTaskDropTargetId, clearGroupDragState, clearTaskDragState,
+  handleGroupDragStart, handleGroupDragOver, handleGroupDrop,
+  handleTaskDragStart, handleTaskDragOver, handleTaskDrop, handleGroupTaskDragOver, handleGroupTaskDrop,
+} = useTwitterMonitorTaskDrag({
+  taskGroups,
+  persistCurrentGroupLayout,
+  moveTaskToGroup,
+})
 
 watch(
   () => [props.selectedAccountId, availableActivityCards.value.map((card) => card.twitter_card_id).join('|')],
@@ -4149,8 +3922,8 @@ defineExpose({
     @focusin="showTaskConfigTooltip"
     @focusout="hideTaskConfigTooltip"
   >
-    <section class="twitter-monitor-task-config__form-panel">
-      <section class="twitter-monitor-task-config__left">
+    <section v-order-entry-title class="twitter-monitor-task-config__form-panel">
+      <section class="twitter-monitor-task-config__left" :class="{ 'is-activity': isActivityPushEngineSelected }">
       <div
         class="twitter-monitor-task-config__engine-row"
         :class="{ 'twitter-monitor-task-config__engine-row--standalone': form.pushEngine !== PUSH_ENGINE_FILTERED_STREAM }"
@@ -4286,9 +4059,6 @@ defineExpose({
             <div class="twitter-monitor-budget-tooltip">
               <template v-if="form.taskLimitMode === TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT">
                 <p>{{ $t('ui.app.text.twitter_monitor_task_count_tooltip_intro') }}</p>
-                <p class="twitter-monitor-budget-tooltip__warning">
-                  {{ $t('ui.app.text.twitter_monitor_task_budget_tooltip_warning') }}
-                </p>
               </template>
               <template v-else>
                 <p>{{ $t('ui.app.text.twitter_monitor_task_budget_tooltip_intro') }}</p>
@@ -4298,10 +4068,10 @@ defineExpose({
                   <div>{{ $t('ui.app.text.twitter_monitor_task_budget_price_quote') }}</div>
                   <div>{{ $t('ui.app.text.twitter_monitor_task_budget_price_retweet') }}</div>
                 </div>
-                <p class="twitter-monitor-budget-tooltip__warning">
-                  {{ $t('ui.app.text.twitter_monitor_task_budget_tooltip_warning') }}
-                </p>
               </template>
+              <TwitterMonitorBudgetNotice
+                :shared-delivery-text="$t('ui.app.text.twitter_monitor_task_budget_tooltip_filtered_shared_delivery')"
+              />
             </div>
           </InfoIcon>
         </div>
@@ -4318,7 +4088,7 @@ defineExpose({
           <button
             type="button"
             class="twitter-monitor-task-config__budget-unit is-clickable"
-            :title="$t('ui.app.text.twitter_monitor_task_limit_unit_toggle_tooltip')"
+            :title="getTaskLimitUnitText(form.taskLimitMode) + ' · ' + $t('ui.app.text.twitter_monitor_task_limit_unit_toggle_tooltip')"
             tabindex="-1"
             @mousedown.prevent
             @click="toggleTaskLimitMode"
@@ -4409,7 +4179,6 @@ defineExpose({
         class="twitter-monitor-task-config__rule-grid"
       >
         <div
-          ref="contentModeSelectRef"
           class="twitter-monitor-task-config__field twitter-monitor-task-config__content-mode-select"
         >
           <div class="twitter-monitor-task-config__label-row">
@@ -4448,51 +4217,13 @@ defineExpose({
               </div>
             </InfoIcon>
           </div>
-          <button
-            type="button"
-            class="twitter-monitor-task-config__content-mode-trigger"
-            @click="contentModeDropdownOpen = !contentModeDropdownOpen"
-          >
-            <span>{{ contentModeSummaryText }}</span>
-            <svg
-              class="arrow"
-              viewBox="0 0 1024 1024"
-              width="10"
-              height="10"
-              :class="{ open: contentModeDropdownOpen }"
-            >
-              <path
-                d="M831.68 340.688l-296 296a31.968 31.968 0 0 1-45.248 0l-296-296a32 32 0 0 1 45.248-45.248L513.04 564.752l273.408-273.408a32 32 0 0 1 45.248 45.248z"
-                fill="currentColor"
-              ></path>
-            </svg>
-          </button>
-          <div
-            v-if="contentModeDropdownOpen"
-            class="twitter-monitor-task-config__content-mode-menu"
-          >
-            <button
-              type="button"
-              class="twitter-monitor-task-config__content-mode-option"
-              v-option-title
-              :class="{ active: form.contentModeMatchMode === 'all' }"
-              @click="selectAllContentModes"
-            >
-              {{ $t('ui.app.text.twitter_monitor_content_mode_all') }}
-            </button>
-            <div class="dropdown-exclusive-divider" role="separator"></div>
-            <button
-              v-for="option in selectableContentModeOptions"
-              :key="option.id"
-              type="button"
-              class="twitter-monitor-task-config__content-mode-option"
-              v-option-title
-              :class="{ active: form.contentModeMatchMode === 'selected' && form.contentModes.includes(option.id) }"
-              @click="toggleContentMode(option.id)"
-            >
-              {{ getContentModeLabel(option.id) }}
-            </button>
-          </div>
+          <ConditionMultiSelect
+            ref="filteredContentModeSelect"
+            :options="filteredContentModeOptions"
+            :selected-ids="selectedContentModes.length ? selectedContentModes : ['all']"
+            selection-separator=", "
+            @toggle-item="({ id }) => toggleContentMode(id)"
+          />
         </div>
         <template v-for="slot in filteredRuleLayoutSlots" :key="slot.key">
           <div
@@ -4520,6 +4251,7 @@ defineExpose({
               ></button>
               <span
                 class="twitter-monitor-task-config__check-label"
+                :title="$t(slot.field.labelKey)"
                 @click="togglePinnedRuleField(slot.field.id)"
               >
                 {{ $t(slot.field.labelKey) }}
@@ -4822,7 +4554,7 @@ defineExpose({
               :aria-expanded="filteredMoreExpanded"
               @click="toggleFilteredMore"
             >
-              <span>{{ $t('ui.app.text.api_accounts_more_button') }}</span>
+              <span>{{ $t('ui.app.text.twitter_monitor_more_button') }}</span>
               <span
                 class="more-toggle__chevron"
                 :class="{ 'is-expanded': filteredMoreExpanded }"
@@ -4842,17 +4574,9 @@ defineExpose({
         </template>
       </div>
 
-      <div v-else class="twitter-monitor-task-config__activity-grid">
-        <div class="twitter-monitor-task-config__field twitter-monitor-task-config__activity-event-field">
-          <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_activity_event_types_label') }}</label>
-          <CustomSelect
-            v-model="selectedActivityEventType"
-            :options="activityEventSelectOptions"
-            :storage-key="TWITTER_MONITOR_ACTIVITY_EVENT_TYPE_DEFAULT_STORAGE_KEY"
-          />
-        </div>
+      <template v-else>
         <div class="twitter-monitor-task-config__field twitter-monitor-task-config__publisher-field twitter-monitor-task-config__activity-publisher-field">
-          <div ref="activityCardSelectRef" class="twitter-monitor-task-config__activity-card-select">
+          <div>
             <div class="twitter-monitor-task-config__label-row">
               <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_rule_publisher') }}</label>
               <InfoIcon
@@ -4867,51 +4591,24 @@ defineExpose({
                 </div>
               </InfoIcon>
             </div>
-            <button
-              type="button"
-              class="twitter-monitor-task-config__activity-card-trigger"
-              :aria-expanded="activityCardDropdownOpen"
-              @click="activityCardDropdownOpen = !activityCardDropdownOpen"
-            >
-              <span v-if="selectedActivityCard" class="twitter-monitor-task-config__activity-card-avatar">
-                <img
-                  v-if="getActivityCardAvatarUrl(selectedActivityCard)"
-                  :src="getActivityCardAvatarUrl(selectedActivityCard)"
-                  alt=""
-                />
-                <span v-else>{{ activityCardSummaryText.slice(0, 1) }}</span>
-              </span>
-              <span class="twitter-monitor-task-config__activity-card-label">{{ activityCardSummaryText }}</span>
-              <svg class="arrow" viewBox="0 0 1024 1024" width="10" height="10" :class="{ open: activityCardDropdownOpen }">
-                <path
-                  d="M831.68 340.688l-296 296a31.968 31.968 0 0 1-45.248 0l-296-296a32 32 0 0 1 45.248-45.248L513.04 564.752l273.408-273.408a32 32 0 0 1 45.248 45.248z"
-                  fill="currentColor"
-                ></path>
-              </svg>
-            </button>
-            <div v-if="activityCardDropdownOpen" class="twitter-monitor-task-config__activity-card-menu">
-              <button
-                v-for="card in availableActivityCards"
-                :key="card.twitter_card_id"
-                type="button"
-                class="twitter-monitor-task-config__activity-card-option"
-                v-option-title="getActivityCardDisplayName(card)"
-                :class="{ active: card.twitter_card_id === form.activityCardId }"
-                @click="selectActivityCard(card.twitter_card_id)"
-              >
-                <span class="twitter-monitor-task-config__activity-card-avatar">
-                  <img v-if="getActivityCardAvatarUrl(card)" :src="getActivityCardAvatarUrl(card)" alt="" />
-                  <span v-else>{{ getActivityCardDisplayName(card).slice(0, 1) }}</span>
-                </span>
-                <span class="twitter-monitor-task-config__activity-card-label">{{ getActivityCardDisplayName(card) }}</span>
-              </button>
-              <span v-if="!availableActivityCards.length" class="twitter-monitor-task-config__activity-card-empty">
-                {{ $t('ui.app.text.twitter_monitor_activity_no_cards') }}
-              </span>
-            </div>
+            <TwitterPublisherSelect
+              :model-value="form.activityCardId"
+              :cards="availableActivityCards"
+              :avatar-urls="avatarUrls"
+              @update:model-value="selectActivityCard"
+            />
           </div>
         </div>
 
+        <div class="twitter-monitor-task-config__activity-grid" :class="{ 'is-post-create': isActivityPostCreate }">
+        <div class="twitter-monitor-task-config__field twitter-monitor-task-config__activity-event-field">
+          <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_activity_event_types_label') }}</label>
+          <CustomSelect
+            v-model="selectedActivityEventType"
+            :options="activityEventSelectOptions"
+            :storage-key="TWITTER_MONITOR_ACTIVITY_EVENT_TYPE_DEFAULT_STORAGE_KEY"
+          />
+        </div>
         <div class="twitter-monitor-task-config__activity-second-left">
           <div class="twitter-monitor-task-config__field twitter-monitor-task-config__budget-field">
             <div class="twitter-monitor-task-config__label-row">
@@ -4925,10 +4622,6 @@ defineExpose({
                 <div class="twitter-monitor-budget-tooltip">
                   <template v-if="form.taskLimitMode === TWITTER_MONITOR_TASK_LIMIT_MODE_COUNT">
                     <p>{{ $t('ui.app.text.twitter_monitor_task_count_tooltip_intro') }}</p>
-                    <p>{{ $t('ui.app.text.twitter_monitor_activity_budget_tooltip_local_filter') }}</p>
-                    <p class="twitter-monitor-budget-tooltip__warning">
-                      {{ $t('ui.app.text.twitter_monitor_task_budget_tooltip_warning') }}
-                    </p>
                   </template>
                   <template v-else>
                     <p>{{ $t('ui.app.text.twitter_monitor_activity_budget_tooltip_intro') }}</p>
@@ -4936,28 +4629,34 @@ defineExpose({
                       <div>{{ $t('ui.app.text.twitter_monitor_activity_budget_price_005') }}</div>
                       <div>{{ $t('ui.app.text.twitter_monitor_activity_budget_price_free') }}</div>
                     </div>
-                    <p>{{ $t('ui.app.text.twitter_monitor_activity_budget_tooltip_local_filter') }}</p>
-                    <p class="twitter-monitor-budget-tooltip__warning">
-                      {{ $t('ui.app.text.twitter_monitor_task_budget_tooltip_warning') }}
-                    </p>
                   </template>
+                  <p>{{ $t('ui.app.text.twitter_monitor_activity_budget_tooltip_local_filter') }}</p>
+                  <TwitterMonitorBudgetNotice
+                    :shared-delivery-text="$t('ui.app.text.twitter_monitor_task_budget_tooltip_activity_shared_delivery')"
+                  />
                 </div>
               </InfoIcon>
             </div>
-            <div class="twitter-monitor-task-config__budget-input">
-              <input
-                type="text"
-                :inputmode="getTaskLimitInputMode(form.taskLimitMode)"
-                autocomplete="off"
-                :value="form.taskBudget"
-                :placeholder="$t('ui.app.text.twitter_monitor_task_budget_placeholder')"
-                @input="handleBudgetInput"
-                @blur="handleBudgetBlur"
-              />
+            <div class="twitter-monitor-task-config__budget-control">
+              <div
+                class="twitter-monitor-task-config__budget-input"
+                :class="{ 'input-wrapper disabled': createBudgetLocked }"
+              >
+                <input
+                  type="text"
+                  :inputmode="getTaskLimitInputMode(form.taskLimitMode)"
+                  autocomplete="off"
+                  :value="createBudgetLocked ? 0 : form.taskBudget"
+                  :disabled="createBudgetLocked"
+                  :placeholder="$t('ui.app.text.twitter_monitor_task_budget_placeholder')"
+                  @input="handleBudgetInput"
+                  @blur="handleBudgetBlur"
+                />
+              </div>
               <button
                 type="button"
                 class="twitter-monitor-task-config__budget-unit is-clickable"
-                :title="$t('ui.app.text.twitter_monitor_task_limit_unit_toggle_tooltip')"
+                :title="getTaskLimitUnitText(form.taskLimitMode) + ' · ' + $t('ui.app.text.twitter_monitor_task_limit_unit_toggle_tooltip')"
                 tabindex="-1"
                 @mousedown.prevent
                 @click="toggleTaskLimitMode"
@@ -4966,7 +4665,7 @@ defineExpose({
               </button>
             </div>
           </div>
-          <div class="twitter-monitor-task-config__field">
+          <div class="twitter-monitor-task-config__field twitter-monitor-task-config__activity-keyword-field">
             <div class="twitter-monitor-task-config__label-row">
               <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_title') }}</label>
               <InfoIcon
@@ -4981,38 +4680,21 @@ defineExpose({
                     <p class="twitter-monitor-activity-keyword-tooltip__mapping-title">
                       {{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_mapping_title') }}
                     </p>
-                    <p class="twitter-monitor-activity-keyword-tooltip__mapping-line">
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_left') }}</span>
-                      <span class="twitter-monitor-activity-keyword-tooltip__event">{{ $t('ui.app.text.twitter_monitor_activity_event_post_create') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_right') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_and') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_left') }}</span>
-                      <span class="twitter-monitor-activity-keyword-tooltip__event">{{ $t('ui.app.text.twitter_monitor_activity_event_post_delete') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_right') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_colon') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_target_tweet') }}</span>
-                    </p>
-                    <p class="twitter-monitor-activity-keyword-tooltip__mapping-line">
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_left') }}</span>
-                      <span class="twitter-monitor-activity-keyword-tooltip__event">{{ $t('ui.app.text.twitter_monitor_activity_event_profile_bio') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_right') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_colon') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_target_bio') }}</span>
-                    </p>
-                    <p class="twitter-monitor-activity-keyword-tooltip__mapping-line">
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_left') }}</span>
-                      <span class="twitter-monitor-activity-keyword-tooltip__event">{{ $t('ui.app.text.twitter_monitor_activity_event_space_start') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_right') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_and') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_left') }}</span>
-                      <span class="twitter-monitor-activity-keyword-tooltip__event">{{ $t('ui.app.text.twitter_monitor_activity_event_space_end') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_quote_right') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_colon') }}</span>
-                      <span>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_target_space') }}</span>
+                    <p v-for="eventType in activityKeywordTargetKeys.keys()" :key="eventType">
+                      <span
+                        v-for="(segment, index) in getTwitterMonitorTooltipTokenSegments(activityKeywordTargetText(eventType))"
+                        :key="index"
+                        :class="getTwitterMonitorTooltipTokenSegmentClass(segment)"
+                      >{{ segment.text }}</span>
                     </p>
                   </div>
                   <p>{{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_lock_hint') }}</p>
                 </div>
+                <TwitterActivityFilterWarning
+                  :filter-label="$t('ui.app.text.twitter_monitor_activity_keyword_filter_title')"
+                  :free-delete-event="selectedActivityEventType === TWITTER_MONITOR_ACTIVITY_POST_DELETE"
+                  highlight-filter
+                />
               </InfoIcon>
             </div>
             <div
@@ -5039,8 +4721,63 @@ defineExpose({
             </div>
           </div>
         </div>
-        <div class="twitter-monitor-task-config__activity-row-spacer" aria-hidden="true"></div>
 
+        <TwitterActivityPostFilterFields
+          v-if="isActivityPostCreate"
+          v-model="activityPostFilter"
+          :keyword-filter-enabled="effectiveActivityKeywordEnabled"
+          creation
+        />
+        <div
+          v-if="isActivityPostCreate"
+          class="dashed-outline twitter-monitor-task-config__activity-filter-outline"
+          :class="{ 'includes-identity': canFilterTwitterActivityIdentity(activityPostFilter.post_type) }"
+          aria-hidden="true"
+        ></div>
+        <div class="social-monitor-order-actions twitter-monitor-task-config__activity-actions">
+          <SocialMonitorNotificationFields
+            v-model="form.notification"
+            class="twitter-monitor-task-config__activity-audio"
+            kind="audio"
+            storage-scope="twitter"
+          />
+          <div class="twitter-monitor-task-config__activity-submit-panel">
+            <SocialMonitorNotificationFields v-model="form.notification" kind="notify" storage-scope="twitter" />
+            <div class="twitter-monitor-task-config__field social-monitor-labeled-control">
+              <label>{{ $t('ui.app.text.twitter_monitor_task_media_download') }}</label>
+              <button
+                type="button"
+                :class="canCurrentTaskUseMediaDownload
+                  ? ['smart-btn', 'smart-btn-unified', { active: effectiveTaskMediaDownload }]
+                  : 'order-entry-locked-toggle'"
+                :title="getMediaDownloadTooltip()"
+                :aria-pressed="effectiveTaskMediaDownload ? 'true' : 'false'"
+                :disabled="!canCurrentTaskUseMediaDownload"
+                @click="toggleMediaDownload"
+              >
+                {{ effectiveTaskMediaDownload ? $t('ui.app.text.telegram_monitor_task_toggle_on') : $t('ui.app.text.telegram_monitor_task_toggle_off') }}
+              </button>
+            </div>
+            <div class="twitter-monitor-task-config__field twitter-monitor-task-config__field--action">
+              <button
+                type="button"
+                class="action-btn btn-purple twitter-monitor-task-config__create-task-btn"
+                :class="{ 'is-create-blocked': !canCreateTask }"
+                :disabled="saving"
+                :aria-disabled="saving || !canCreateTask ? 'true' : 'false'"
+                @click="handleCreateTask"
+              >
+                {{ $t('ui.app.text.twitter_monitor_task_create_button') }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <TwitterActivityDeletedPostIdField
+          v-if="showActivityDeletedPostId"
+          v-model="activityDeletedPostId"
+          class="twitter-monitor-task-config__deleted-post-id-field"
+          :disabled="saving"
+        />
         <div
           v-if="effectiveActivityKeywordEnabled"
           class="twitter-monitor-task-config__activity-keyword-entry-grid"
@@ -5051,7 +4788,7 @@ defineExpose({
               <button
                 type="button"
                 class="twitter-monitor-task-config__entry-btn is-blacklist"
-                :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
+                :title="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
                 @click="addActivityKeywordField('blacklist')"
               >
                 {{ $t('ui.app.text.telegram_monitor_task_add_field_button') }}
@@ -5091,7 +4828,7 @@ defineExpose({
               <button
                 type="button"
                 class="twitter-monitor-task-config__entry-btn is-whitelist"
-                :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
+                :title="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
                 @click="addActivityKeywordField('whitelist')"
               >
                 {{ $t('ui.app.text.telegram_monitor_task_add_field_button') }}
@@ -5124,54 +4861,6 @@ defineExpose({
                 @keydown.ctrl.enter.prevent="addActivityKeywordField('whitelist')"
               ></textarea>
             </div>
-          </div>
-        </div>
-        <div class="twitter-monitor-task-config__activity-submit-panel">
-          <div class="twitter-monitor-task-config__field">
-            <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_task_message_record') }}</label>
-            <button
-              type="button"
-              class="toggle-button twitter-monitor-task-config__message-record-btn"
-              :class="{
-                'is-active': effectiveTaskMessageRecord,
-                'disabled-mode': !canCurrentTaskUseMessageRecord,
-              }"
-              :title="getMessageRecordTooltip()"
-              :aria-pressed="effectiveTaskMessageRecord ? 'true' : 'false'"
-              :disabled="!canCurrentTaskUseMessageRecord"
-              @click="toggleMessageRecord"
-            >
-              {{ effectiveTaskMessageRecord ? $t('ui.app.text.telegram_monitor_task_toggle_on') : $t('ui.app.text.telegram_monitor_task_toggle_off') }}
-            </button>
-          </div>
-          <div class="twitter-monitor-task-config__field">
-            <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_task_media_download') }}</label>
-            <button
-              type="button"
-              class="toggle-button twitter-monitor-task-config__message-record-btn"
-              :class="{
-                'is-active': effectiveTaskMediaDownload,
-                'disabled-mode': !canCurrentTaskUseMediaDownload,
-              }"
-              :title="getMediaDownloadTooltip()"
-              :aria-pressed="effectiveTaskMediaDownload ? 'true' : 'false'"
-              :disabled="!canCurrentTaskUseMediaDownload"
-              @click="toggleMediaDownload"
-            >
-              {{ effectiveTaskMediaDownload ? $t('ui.app.text.telegram_monitor_task_toggle_on') : $t('ui.app.text.telegram_monitor_task_toggle_off') }}
-            </button>
-          </div>
-          <div class="twitter-monitor-task-config__field twitter-monitor-task-config__field--action">
-            <button
-              type="button"
-              class="action-btn btn-purple twitter-monitor-task-config__create-task-btn"
-              :class="{ 'is-create-blocked': !canCreateTask }"
-              :disabled="saving"
-              :aria-disabled="saving || !canCreateTask ? 'true' : 'false'"
-              @click="handleCreateTask"
-            >
-              {{ $t('ui.app.text.twitter_monitor_task_create_button') }}
-            </button>
           </div>
         </div>
         <template v-if="effectiveActivityKeywordEnabled">
@@ -5222,10 +4911,15 @@ defineExpose({
                   </svg>
                 </button>
               </div>
+              <MonitorKeywordRulePreview
+                :blacklist="[...activityBlacklistKeywordFields, ...twitterMonitorGlobalKeywords.blacklistKeywords]"
+                :whitelist="[...activityWhitelistKeywordFields, ...twitterMonitorGlobalKeywords.whitelistKeywords]"
+              />
             </div>
           </div>
         </template>
-      </div>
+        </div>
+      </template>
 
       <div
         v-if="form.pushEngine === PUSH_ENGINE_FILTERED_STREAM"
@@ -5248,29 +4942,17 @@ defineExpose({
       </div>
       <div
         v-if="form.pushEngine === PUSH_ENGINE_FILTERED_STREAM"
-        class="twitter-monitor-task-config__submit-row"
+        class="social-monitor-order-actions twitter-monitor-task-config__submit-row"
       >
-        <div class="twitter-monitor-task-config__submit-spacer"></div>
+        <SocialMonitorNotificationFields v-model="form.notification" kind="audio" storage-scope="twitter" />
         <div class="twitter-monitor-task-config__submit-actions">
-          <div class="twitter-monitor-task-config__field">
-            <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_task_message_record') }}</label>
+          <SocialMonitorNotificationFields v-model="form.notification" kind="notify" storage-scope="twitter" />
+          <div class="twitter-monitor-task-config__field social-monitor-labeled-control">
+            <label>{{ $t('ui.app.text.twitter_monitor_task_media_download') }}</label>
             <button
               type="button"
-              class="toggle-button twitter-monitor-task-config__message-record-btn"
-              :class="{ 'is-active': form.messageRecord }"
-              :title="getMessageRecordTooltip()"
-              :aria-pressed="form.messageRecord ? 'true' : 'false'"
-              @click="toggleMessageRecord"
-            >
-              {{ form.messageRecord ? $t('ui.app.text.telegram_monitor_task_toggle_on') : $t('ui.app.text.telegram_monitor_task_toggle_off') }}
-            </button>
-          </div>
-          <div class="twitter-monitor-task-config__field">
-            <label class="twitter-monitor-task-config__label">{{ $t('ui.app.text.twitter_monitor_task_media_download') }}</label>
-            <button
-              type="button"
-              class="toggle-button twitter-monitor-task-config__message-record-btn"
-              :class="{ 'is-active': form.mediaDownload }"
+              class="smart-btn smart-btn-unified"
+              :class="{ active: form.mediaDownload }"
               :title="getMediaDownloadTooltip()"
               :aria-pressed="form.mediaDownload ? 'true' : 'false'"
               @click="toggleMediaDownload"
@@ -5295,8 +4977,9 @@ defineExpose({
       </section>
     </section>
 
-    <Teleport :to="groupsTeleportTarget || 'body'" :disabled="!groupsTeleportTarget">
+    <Teleport defer :to="groupsTeleportTarget || 'body'" :disabled="!groupsTeleportTarget">
       <section
+        v-order-entry-title
         class="twitter-monitor-task-config twitter-monitor-task-config--detached-groups"
         @pointerover="showTaskConfigTooltip"
         @pointermove="moveTaskConfigTooltip"
@@ -5325,118 +5008,61 @@ defineExpose({
         </button>
       </div>
 
+      <TwitterRemoteStopNotice :pending="remoteStopPending" />
       <div class="twitter-monitor-task-config__groups" :class="{ 'is-loading': loading }">
-        <article
+        <TwitterMonitorTaskGroup
           v-for="group in groupedTasks"
           :key="group.id"
-          class="twitter-monitor-task-group"
-          :class="{
-            'has-drop-before': groupDropTargetId === group.id && groupDropPlacement === 'before',
-            'has-drop-after': groupDropTargetId === group.id && groupDropPlacement === 'after',
-          }"
-          @dragover.prevent="handleGroupDragOver(group, $event)"
-          @drop.prevent="handleGroupDrop(group, $event)"
+          :group="group"
+          :drop-before="groupDropTargetId === group.id && groupDropPlacement === 'before'"
+          :drop-after="groupDropTargetId === group.id && groupDropPlacement === 'after'"
+          :collapsed="isGroupCollapsed(group)"
+          :is-default="group.id === defaultGroupId"
+          :editing="editingGroupId === group.id"
+          :title-draft="editingGroupId === group.id ? editingGroupTitle : ''"
+          :task-dragging="Boolean(draggingTaskId)"
+          :empty-drop-target-active="taskDropTargetId === getEmptyTaskDropTargetId(group.id)"
+          @drag-over="handleGroupDragOver(group, $event)"
+          @drop="handleGroupDrop(group, $event)"
+          @drag-start="handleGroupDragStart(group, $event)"
+          @drag-end="clearGroupDragState"
+          @toggle-collapsed="toggleGroupCollapsed(group)"
+          @set-default="handleSetDefaultGroup(group)"
+          @update:title-draft="editingGroupTitle = $event"
+          @start-edit="startEditGroup(group)"
+          @cancel-edit="cancelEditGroup"
+          @save-title="saveGroupTitle(group)"
+          @delete="handleDeleteGroup(group)"
+          @task-drag-over="handleGroupTaskDragOver(group, $event)"
+          @task-drop="handleGroupTaskDrop(group, $event)"
         >
-          <header class="twitter-monitor-task-group__header">
-            <div class="twitter-monitor-task-group__leading">
-              <button
-                type="button"
-                class="twitter-monitor-task-group__leading-btn twitter-monitor-task-group__handle"
-                :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_group_drag_tooltip')"
-                :disabled="group.readonly"
-                draggable="true"
-                @dragstart.stop="handleGroupDragStart(group, $event)"
-                @dragend="clearGroupDragState"
-              >
-                <span></span><span></span><span></span><span></span>
-              </button>
-              <button
-                type="button"
-                class="twitter-monitor-task-group__leading-btn twitter-monitor-task-group__fold"
-                :class="{ collapsed: group.collapsed }"
-                :data-position-stats-tooltip="$t(group.collapsed ? 'ui.app.text.telegram_monitor_task_group_expand_tooltip' : 'ui.app.text.telegram_monitor_task_group_collapse_tooltip')"
-                :disabled="group.readonly"
-                @click="toggleGroupCollapsed(group)"
-              >
-                <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"></path></svg>
-              </button>
-            </div>
-            <button
-                type="button"
-                class="twitter-monitor-task-group__default"
-                :class="{ active: group.id === defaultGroupId }"
-                :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_default_group_tooltip')"
-                :disabled="group.readonly"
-                @click="handleSetDefaultGroup(group)"
-            ></button>
-            <input
-              v-if="editingGroupId === group.id"
-              v-model="editingGroupTitle"
-              class="twitter-monitor-task-group__input"
-              @keydown.enter.prevent="saveGroupTitle(group)"
-              @keydown.esc.prevent="cancelEditGroup"
-              @blur="cancelEditGroup"
-            />
-            <button
-              v-else
-              type="button"
-              class="twitter-monitor-task-group__title"
-              :disabled="group.readonly"
-              @dblclick="startEditGroup(group)"
-            >
-              {{ group.title || $t('ui.app.text.twitter_monitor_task_default_group_title') }}
-            </button>
-            <button
-              v-if="!group.readonly && editingGroupId !== group.id"
-              type="button"
-              class="twitter-monitor-task-group__mini twitter-monitor-task-group__edit-group-btn"
-              :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_group_rename_button')"
-              @click="startEditGroup(group)"
-            >
-              ✎
-            </button>
-            <button
-              v-else-if="!group.readonly"
-              type="button"
-              class="twitter-monitor-task-group__mini twitter-monitor-task-group__confirm-group-btn"
-              :data-position-stats-tooltip="$t('ui.app.text.position_stats_confirm_section_title_tooltip')"
-              @mousedown.prevent
-              @click="saveGroupTitle(group)"
-            >
-              <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.2 9.3 7.2 13.2 14.8 4.9"></path></svg>
-            </button>
-            <button
-              v-if="!group.readonly"
-              type="button"
-              class="twitter-monitor-task-group__mini twitter-monitor-task-group__delete-group-btn"
-              :class="{ 'is-disabled': group.id === defaultGroupId }"
-              :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_group_delete_button')"
-              :disabled="group.id === defaultGroupId"
-              @click="handleDeleteGroup(group)"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 7V18C6 19.1046 6.89543 20 8 20H16C17.1046 20 18 19.1046 18 18V7M6 7H5M6 7H8M18 7H19M18 7H16M10 11V16M14 11V16M8 7V5C8 3.89543 8.89543 3 10 3H14C15.1046 3 16 3.89543 16 5V7M8 7H16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-          </header>
-
-          <div
-            v-if="!group.collapsed && (group.tasks.length || draggingTaskId)"
-            class="twitter-monitor-task-group__body"
-            data-twitter-monitor-task-list="true"
-            :data-twitter-monitor-task-group-id="group.id"
-            :class="{
-              'is-empty-drop-target': !group.tasks.length && draggingTaskId,
-              'is-empty-drop-target-active': taskDropTargetId === getEmptyTaskDropTargetId(group.id),
-            }"
-            @dragover.stop.prevent="handleGroupTaskDragOver(group, $event)"
-            @drop.stop.prevent="handleGroupTaskDrop(group, $event)"
-          >
             <TwitterMonitorTaskCard
               v-for="task in group.tasks"
               :key="task._ui_key || task.twitter_monitor_task_id"
-              :task-id="task.twitter_monitor_task_id"
-              :focused="focusedTaskId === task.twitter_monitor_task_id"
+              :task="task"
+              :activity="isActivityTask(task)"
+              :optimistic="isOptimisticTwitterMonitorTask(task)"
+              :editing-alias="editingTaskId === task.twitter_monitor_task_id"
+              :settings-saving="settingsSaving"
+              :limit-reached="isTaskLimitReached(task)"
+              :start-blocked="isTaskStartBlocked(task)"
+              :toggling="isTwitterMonitorTaskToggling(task)"
+              :summary="isTwitterTaskCardCollapsed(task) ? null : getTaskCardSummary(task)"
+              :alias="editingTaskId === task.twitter_monitor_task_id ? editingTaskAlias : ''"
+              @update:alias="editingTaskAlias = $event"
+              @alias-input="setTaskAliasInputRef(task.twitter_monitor_task_id, $event)"
+              @edit-alias="startEditTaskAlias(task)"
+              @cancel-alias="cancelEditTaskAlias"
+              @save-alias="saveTaskAlias(task)"
+              @drag-start="handleTaskDragStart(task, $event)"
+              @toggle-collapsed="toggleTwitterTaskCardCollapsed(task)"
+              @open-settings="openTaskSettings(task)"
+              @copy-to-form="copyTaskToForm(task)"
+              @copy-id="copyTwitterMonitorTaskId(task)"
+              @toggle-enabled="handleToggleTask(task)"
+              @delete="handleDeleteTask(task)"
+              @updated="replaceTwitterMonitorTask"
+              :focused="highlightedTaskId === task.twitter_monitor_task_id"
               :disabled="task.enabled === false"
               :dragging="draggingTaskId === task.twitter_monitor_task_id"
               :collapsed="isTwitterTaskCardCollapsed(task)"
@@ -5445,221 +5071,10 @@ defineExpose({
               @drag-over="handleTaskDragOver(group, task, $event)"
               @drop="handleTaskDrop(group, task, $event)"
             >
-              <TwitterMonitorTaskCardHeader
-                :collapsed="isTwitterTaskCardCollapsed(task)"
-                @toggle-collapsed="toggleTwitterTaskCardCollapsed(task)"
-              >
-                <div class="twitter-monitor-task-card-header__left">
-                  <button
-                    type="button"
-                    class="twitter-monitor-task-card-header__drag-zone"
-                    :aria-label="$t('ui.app.text.telegram_monitor_task_drag_label')"
-                    :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_drag_label')"
-                    :disabled="isOptimisticTwitterMonitorTask(task)"
-                    @click.stop
-                    @pointerdown.stop.prevent="handleTaskDragStart(task, $event)"
-                  >
-                    <span
-                      class="twitter-monitor-task-card-header__logo"
-                      :style="twitterTaskLogoMaskStyle"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="twitter-monitor-task-card-header__drag" aria-hidden="true">
-                      <span></span><span></span><span></span><span></span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="twitter-monitor-task-card-header__icon-btn twitter-monitor-task-card-header__gear"
-                    :class="{ 'add-slot-hint-anchor': isTaskLimitReached(task) }"
-                    :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_settings_button')"
-                    :disabled="settingsSaving || isOptimisticTwitterMonitorTask(task)"
-                    @click.stop="openTaskSettings(task)"
-                  >
-                    <span v-if="isTaskLimitReached(task)" class="exclamation-icon">!</span>
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <circle cx="12" cy="12" r="3"></circle>
-                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                    </svg>
-                  </button>
-                  <span class="twitter-monitor-task-card-header__type-tag">WATCH</span>
-                  <span
-                    class="twitter-monitor-task-card-header__status-tag"
-                    :class="getTaskStatusClass(task)"
-                  >
-                    {{ $t(getTaskStatusLabelKey(task)) }}
-                  </span>
-                  <div class="twitter-monitor-task-card-header__alias-wrap">
-                  <button
-                    type="button"
-                    class="twitter-monitor-task-card-header__icon-btn twitter-monitor-task-card-header__alias-btn"
-                    :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_alias_button')"
-                    :disabled="isOptimisticTwitterMonitorTask(task)"
-                    @click.stop="startEditTaskAlias(task)"
-                  >
-                      <svg viewBox="0.09 0.09 23 23" aria-hidden="true">
-                        <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
-                        <line x1="7" y1="7" x2="7.01" y2="7"></line>
-                      </svg>
-                    </button>
-                    <div
-                      v-if="editingTaskId === task.twitter_monitor_task_id"
-                      class="twitter-monitor-task-card-header__alias-popup"
-                      @click.stop
-                      @keydown.esc.stop="cancelEditTaskAlias"
-                    >
-                      <input
-                        :ref="(element) => setTaskAliasInputRef(task.twitter_monitor_task_id, element)"
-                        v-model="editingTaskAlias"
-                        class="twitter-monitor-task-card-header__alias-input"
-                        type="text"
-                        :placeholder="$t('ui.app.text.twitter_monitor_task_alias_placeholder')"
-                        maxlength="32"
-                        @keydown.enter.stop.prevent="saveTaskAlias(task)"
-                      />
-                      <button
-                        type="button"
-                        class="twitter-monitor-task-card-header__alias-confirm"
-                        @click.stop="saveTaskAlias(task)"
-                      >
-                        OK
-                      </button>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    class="twitter-monitor-task-card-header__icon-btn twitter-monitor-task-card-header__copy-btn"
-                    :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_copy_button')"
-                    @click.stop="copyTaskToForm(task)"
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                  </button>
-                </div>
-                <div class="twitter-monitor-task-card-header__right">
-                  <button
-                    type="button"
-                    class="twitter-monitor-task-card-header__identity"
-                    :class="[
-                      hasTaskAlias(task) ? 'is-alias' : 'is-id',
-                      { 'fake-identity-text': isOptimisticTwitterMonitorTask(task) },
-                    ]"
-                    :data-position-stats-tooltip="getTaskIdentityTooltip(task)"
-                    :disabled="isOptimisticTwitterMonitorTask(task)"
-                    @click.stop="copyTwitterMonitorTaskId(task)"
-                  >
-                    {{ isOptimisticTwitterMonitorTask(task) ? $t('ui.task_card.text.fake') : getTaskIdentityText(task) }}
-                  </button>
-                  <button
-                    type="button"
-                    class="twitter-monitor-task-card-header__action"
-                    :class="[
-                      task.enabled !== false ? 'is-pause' : 'is-start',
-                      {
-                        'is-limit-blocked': isTaskStartBlocked(task),
-                        'is-pending': isTwitterMonitorTaskToggling(task),
-                      },
-                    ]"
-                    :data-position-stats-tooltip="$t(task.enabled !== false ? 'ui.app.text.telegram_monitor_task_disable_button' : 'ui.app.text.telegram_monitor_task_enable_button')"
-                    :disabled="isOptimisticTwitterMonitorTask(task) || isTwitterMonitorTaskToggling(task)"
-                    @click.stop="handleToggleTask(task)"
-                  >
-                    {{ task.enabled !== false ? $t('ui.app.text.telegram_monitor_task_disable_button') : $t('ui.app.text.telegram_monitor_task_enable_button') }}
-                  </button>
-                  <button
-                    type="button"
-                    class="twitter-monitor-task-card-header__action is-delete"
-                    :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_delete_button')"
-                    :disabled="isOptimisticTwitterMonitorTask(task)"
-                    @click.stop="handleDeleteTask(task)"
-                  >
-                    {{ $t('ui.app.text.telegram_monitor_task_delete_button') }}
-                  </button>
-                </div>
-              </TwitterMonitorTaskCardHeader>
-              <div v-if="!isTwitterTaskCardCollapsed(task)" class="twitter-monitor-task-card__body">
-                <div class="twitter-monitor-task-card__meta-row">
-                  <div class="twitter-monitor-task-card__meta-item">
-                    <span class="twitter-monitor-task-card__label">{{ $t('ui.app.text.twitter_monitor_push_engine_label') }}:</span>
-                    <strong>{{ getTaskPushEngineLabel(task) }}</strong>
-                  </div>
-                  <div class="twitter-monitor-task-card__meta-item">
-                    <span class="twitter-monitor-task-card__label">{{ $t('ui.app.text.twitter_monitor_rule_publisher') }}:</span>
-                    <strong>{{ getTaskPublisherText(task) }}</strong>
-                    <span
-                      v-if="isActivityTask(task)"
-                      class="task-subtext twitter-monitor-task-card__trigger-count"
-                    >
-                      {{ getTaskActivityPublisherUserIdText(task) }}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  v-if="isActivityTask(task)"
-                  class="twitter-monitor-task-card__meta-row"
-                >
-                  <div class="twitter-monitor-task-card__meta-item">
-                    <span class="twitter-monitor-task-card__label">{{ $t(getTaskContentTypeLabelKey(task)) }}:</span>
-                    <strong>{{ getTaskContentTypeText(task) }}</strong>
-                    <span class="task-subtext twitter-monitor-task-card__trigger-count">
-                      {{ getTaskMonitorTriggerCountText(task) }}
-                    </span>
-                  </div>
-                  <div class="twitter-monitor-task-card__meta-item">
-                    <span class="twitter-monitor-task-card__label">{{ $t(getTaskLimitMainLabelKey(task)) }}:</span>
-                    <strong :class="{ 'is-limit-reached': isTaskLimitReached(task) }">{{ getTaskLimitMainText(task) }}</strong>
-                    <span class="task-subtext twitter-monitor-task-card__trigger-count">
-                      {{ getTaskActivityPushCountText(task) }}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  v-else
-                  class="twitter-monitor-task-card__meta-row"
-                >
-                  <div class="twitter-monitor-task-card__meta-item">
-                    <span class="twitter-monitor-task-card__label">{{ $t(getTaskContentTypeLabelKey(task)) }}:</span>
-                    <strong>{{ getTaskContentTypeText(task) }}</strong>
-                    <span class="task-subtext twitter-monitor-task-card__trigger-count">
-                      {{ getTaskMonitorTriggerCountText(task) }}
-                    </span>
-                  </div>
-                  <div class="twitter-monitor-task-card__meta-item">
-                    <span class="twitter-monitor-task-card__label">{{ $t(getTaskLimitMainLabelKey(task)) }}:</span>
-                    <strong :class="{ 'is-limit-reached': isTaskLimitReached(task) }">{{ getTaskLimitMainText(task) }}</strong>
-                    <span
-                      v-if="isTaskLimitCountMode(task)"
-                      class="task-subtext twitter-monitor-task-card__trigger-count"
-                    >
-                      {{ getTaskConsumedSubtext(task) }}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  v-for="(row, rowIndex) in getTaskConditionRows(task)"
-                  :key="`${task.twitter_monitor_task_id}-condition-row-${rowIndex}`"
-                  class="twitter-monitor-task-card__meta-row"
-                >
-                  <div
-                    v-for="field in row"
-                    :key="field.id"
-                    class="twitter-monitor-task-card__meta-item"
-                  >
-                    <span class="twitter-monitor-task-card__label">{{ $t(field.labelKey) }}:</span>
-                    <strong>{{ field.value }}</strong>
-                  </div>
-                  <div
-                    v-if="row.length === 1"
-                    class="twitter-monitor-task-card__meta-item twitter-monitor-task-card__meta-item--empty"
-                    aria-hidden="true"
-                  ></div>
-                </div>
-              </div>
               <TwitterMonitorTaskSettingsModal
                 v-if="settingsTaskId === task.twitter_monitor_task_id"
                 :title="$t('ui.app.text.twitter_monitor_task_settings_title')"
+                :save-disabled="settingsSaving || (settingsActivityKeywordActive && !keywordTextIsValid(settingsActivityKeywordTexts.blacklist, settingsActivityKeywordTexts.whitelist))"
                 :compact-body="!isActivityTask(task) || !settingsActivityKeywordActive"
                 @close="closeTaskSettings"
                 @save="saveTaskSettings"
@@ -5668,13 +5083,16 @@ defineExpose({
                   <label class="twitter-monitor-task-card__settings-label">
                     {{ $t(getTaskLimitLabelKeyByMode(getTaskLimitMode(task))) }}
                   </label>
-                  <div class="twitter-monitor-task-config__budget-input twitter-monitor-task-config__budget-input--compact">
+                  <div
+                    class="twitter-monitor-task-config__budget-input twitter-monitor-task-config__budget-input--compact"
+                    :class="{ 'input-wrapper disabled': isTaskBudgetLocked(task) }"
+                  >
                     <input
                       type="text"
                       :inputmode="getTaskLimitInputMode(getTaskLimitMode(task))"
                       autocomplete="off"
-                      :value="settingsBudgetDraft"
-                      :disabled="settingsSaving"
+                      :value="isTaskBudgetLocked(task) ? 0 : settingsBudgetDraft"
+                      :disabled="settingsSaving || isTaskBudgetLocked(task)"
                       :placeholder="getSettingsBudgetPlaceholder(task)"
                       @input="handleSettingsBudgetInput"
                       @blur="handleSettingsBudgetBlur"
@@ -5721,36 +5139,10 @@ defineExpose({
                       <button
                         type="button"
                         class="twitter-monitor-task-card__settings-inline-toggle-btn"
-                        :class="{ 'is-active': settingsMessageRecord }"
-                        :aria-pressed="settingsMessageRecord"
-                        :aria-label="$t('ui.app.text.twitter_monitor_task_message_record')"
-                        :disabled="settingsSaving"
-                        @click="settingsMessageRecord = !settingsMessageRecord"
-                      >
-                        <svg viewBox="1.2 1.2 21.6 21.6" fill="none" aria-hidden="true">
-                          <path d="M8 12H8.01M12 12H12.01M16 12H16.01M21.0039 12C21.0039 16.9706 16.9745 21 12.0039 21C9.9675 21 3.00463 21 3.00463 21C3.00463 21 4.56382 17.2561 3.93982 16.0008C3.34076 14.7956 3.00391 13.4372 3.00391 12C3.00391 7.02944 7.03334 3 12.0039 3C16.9745 3 21.0039 7.02944 21.0039 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-                        </svg>
-                      </button>
-                      <template #content>
-                        <div class="tt-desc twitter-monitor-task-card__settings-toggle-tooltip">
-                          {{ settingsMessageRecordTooltip }}
-                        </div>
-                      </template>
-                    </FloatingTooltip>
-                    <FloatingTooltip
-                      placement="top"
-                      align="center"
-                      tooltip-class="dense-floating-tooltip"
-                      trigger-tag="span"
-                      trigger-class="twitter-monitor-task-card__settings-toggle-tooltip-trigger"
-                    >
-                      <button
-                        type="button"
-                        class="twitter-monitor-task-card__settings-inline-toggle-btn"
-                        :class="{ 'is-active': settingsMediaDownload }"
-                        :aria-pressed="settingsMediaDownload"
+                        :class="{ 'is-active': settingsActivityMediaDownloadAllowed && settingsMediaDownload }"
+                        :aria-pressed="settingsActivityMediaDownloadAllowed && settingsMediaDownload"
                         :aria-label="$t('ui.app.text.twitter_monitor_task_media_download')"
-                        :disabled="settingsSaving"
+                        :disabled="settingsSaving || !settingsActivityMediaDownloadAllowed"
                         @click="toggleSettingsMediaDownload"
                       >
                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -5772,13 +5164,18 @@ defineExpose({
                     {{ $t('ui.app.text.twitter_monitor_activity_keyword_filter_locked_short') }}
                   </span>
                 </div>
+                <TwitterActivityDeletedPostIdField
+                  v-if="isActivityTask(task) && showSettingsDeletedPostId"
+                  v-model="settingsDeletedPostId"
+                  :disabled="settingsSaving"
+                />
                 <div
                   v-if="isActivityTask(task) && settingsActivityKeywordActive"
                   class="twitter-monitor-task-card__settings-keyword-grid"
                 >
                   <div class="twitter-monitor-task-card__settings-keyword-field">
                     <label class="twitter-monitor-task-card__settings-label">
-                      {{ $t('ui.app.text.twitter_monitor_activity_local_excludes_label') }}
+                      {{ $t('ui.app.text.telegram_monitor_task_settings_blacklist_field') }}
                     </label>
                     <div class="twitter-monitor-task-card__settings-keyword-scroll">
                       <div class="twitter-monitor-task-card__settings-textarea-shell">
@@ -5812,7 +5209,7 @@ defineExpose({
                   </div>
                   <div class="twitter-monitor-task-card__settings-keyword-field">
                     <label class="twitter-monitor-task-card__settings-label is-right">
-                      {{ $t('ui.app.text.twitter_monitor_activity_local_keywords_label') }}
+                      {{ $t('ui.app.text.telegram_monitor_task_settings_whitelist_field') }}
                     </label>
                     <div class="twitter-monitor-task-card__settings-keyword-scroll">
                       <div class="twitter-monitor-task-card__settings-textarea-shell">
@@ -5845,6 +5242,14 @@ defineExpose({
                     </div>
                   </div>
                 </div>
+                <MonitorKeywordRulePreview
+                  v-if="isActivityTask(task) && settingsActivityKeywordActive"
+                  compact-title
+                  :blacklist-text="settingsActivityKeywordTexts.blacklist"
+                  :whitelist-text="settingsActivityKeywordTexts.whitelist"
+                  :blacklist="settingsActivityUseGlobalKeywords ? twitterMonitorGlobalKeywords.blacklistKeywords : []"
+                  :whitelist="settingsActivityUseGlobalKeywords ? twitterMonitorGlobalKeywords.whitelistKeywords : []"
+                />
                 <template #footer-leading>
                   <FloatingTooltip
                     v-if="isActivityTask(task)"
@@ -5895,8 +5300,7 @@ defineExpose({
                 </template>
               </TwitterMonitorTaskSettingsModal>
             </TwitterMonitorTaskCard>
-          </div>
-        </article>
+        </TwitterMonitorTaskGroup>
       </div>
         </section>
       </section>
@@ -5905,6 +5309,7 @@ defineExpose({
       v-if="showActivityGlobalKeywordModal"
       :title="$t('ui.app.text.twitter_monitor_global_keyword_title')"
       title-icon="global-keyword"
+      :save-disabled="activityGlobalKeywordSaving || !keywordTextIsValid(activityGlobalKeywordDraft.blacklistText, activityGlobalKeywordDraft.whitelistText)"
       @close="closeActivityGlobalKeywordModal"
       @save="saveActivityGlobalKeywordSettings"
     >
@@ -5968,6 +5373,11 @@ defineExpose({
           </div>
         </div>
       </div>
+      <MonitorKeywordRulePreview
+        compact-title
+        :blacklist-text="activityGlobalKeywordDraft.blacklistText"
+        :whitelist-text="activityGlobalKeywordDraft.whitelistText"
+      />
     </TelegramMonitorTaskSettingsModal>
     <Teleport to="body">
       <div
@@ -5986,2958 +5396,11 @@ defineExpose({
   </div>
 </template>
 
-<style scoped>
-.twitter-monitor-task-config {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.twitter-monitor-task-config--detached-groups {
-  gap: 10px;
-}
-
-.twitter-monitor-task-config__floating-tooltip {
-  position: fixed;
-  z-index: var(--z-floating-tooltip, 2147483000);
-  max-width: min(320px, calc(100vw - 20px));
-  min-width: 76px;
-  padding: 6px 8px;
-  border: 1px solid var(--border-color);
-  border-radius: 5px;
-  background: var(--bg-segment);
-  color: var(--text-primary);
-  font-size: 11px;
-  line-height: 1.35;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  text-align: left;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-  pointer-events: auto;
-  user-select: text;
-  transform: translateY(-100%);
-}
-
-.twitter-monitor-task-config__form-panel {
-  padding: 0;
-  overflow: visible;
-}
-
-.twitter-monitor-task-config__left {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 11px 14px;
-}
-
-.twitter-monitor-task-config__right {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.twitter-monitor-task-config__form-grid,
-.twitter-monitor-task-config__rule-grid {
-  display: contents;
-}
-
-.twitter-monitor-task-config__engine-row {
-  display: flex;
-  grid-column: span 3;
-  order: 1;
-  min-width: 0;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-}
-
-.twitter-monitor-task-config__engine-row--standalone {
-  grid-column: span 3;
-}
-
-.twitter-monitor-task-config__field {
-  grid-column: span 3;
-  order: 10;
-  min-width: 0;
-}
-
-.twitter-monitor-task-config__content-mode-select {
-  grid-column: span 3;
-  order: 2;
-}
-
-.twitter-monitor-task-config__budget-field {
-  grid-column: span 3;
-  order: 3;
-}
-
-.twitter-monitor-task-config__publisher-field {
-  grid-column: span 3;
-  order: 4;
-}
-
-.twitter-monitor-task-config__controlled-field {
-  grid-column: span 3;
-}
-
-.twitter-monitor-task-config__controlled-field.is-pinned {
-  order: 10;
-}
-
-.twitter-monitor-task-config__controlled-field.is-in-more {
-  order: 21;
-}
-
-.twitter-monitor-task-config__more-inactive-input {
-  height: 40px;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__more-inactive-input input.no-border {
-  flex: 1;
-  width: auto;
-  height: 100%;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  -webkit-text-fill-color: var(--text-secondary);
-  text-align: center;
-  font-size: 14px;
-  font-weight: 500;
-  outline: none;
-}
-
-.twitter-monitor-task-config__more-row,
-.twitter-monitor-task-config__preview-row,
-.twitter-monitor-task-config__submit-row {
-  grid-column: 1 / -1;
-}
-
-.twitter-monitor-task-config__more-row {
-  display: flex;
-  order: 20;
-  align-items: center;
-  justify-content: space-between;
-  margin: -4px 0;
-}
-
-.twitter-monitor-task-config__submit-row {
-  order: 30;
-}
-
-.twitter-monitor-task-config__label,
-.twitter-monitor-task-config__label-row .twitter-monitor-task-config__label {
-  display: block;
-  margin-bottom: 5px;
-}
-
-.twitter-monitor-task-config__label-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.twitter-monitor-task-config label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-config__label-row-check {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 17px;
-  margin-bottom: 6px;
-}
-
-.twitter-monitor-task-config__custom-check-box {
-  position: relative;
-  flex: 0 0 auto;
-  width: 14px !important;
-  height: 14px !important;
-  min-height: 14px !important;
-  margin: 0 5px -2px 1px;
-  padding: 0 !important;
-  border: 1px solid var(--text-tertiary) !important;
-  border-radius: 2px !important;
-  background: transparent !important;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 0 6px 1px rgba(255, 255, 255, 0.15);
-  cursor: pointer;
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s,
-    background-color 0.2s;
-}
-
-.twitter-monitor-task-config__custom-check-box:hover {
-  border-color: var(--text-primary) !important;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.2),
-    0 0 8px 2px rgba(255, 255, 255, 0.25);
-}
-
-.twitter-monitor-task-config__custom-check-box.checked {
-  border-color: var(--accent-gold) !important;
-  background: var(--accent-gold) !important;
-  box-shadow: none;
-}
-
-.twitter-monitor-task-config__custom-check-box.checked::after {
-  content: '';
-  position: absolute;
-  left: 4px;
-  top: 1px;
-  width: 4px;
-  height: 8px;
-  border: solid #1e2329;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
-
-[data-theme='light'] .twitter-monitor-task-config__custom-check-box {
-  box-shadow:
-    0 0 0 1px rgba(15, 23, 42, 0.08),
-    0 0 6px 1px rgba(15, 23, 42, 0.1);
-}
-
-[data-theme='light'] .twitter-monitor-task-config__custom-check-box:hover {
-  box-shadow:
-    0 0 0 1px rgba(15, 23, 42, 0.14),
-    0 0 8px 2px rgba(15, 23, 42, 0.16);
-}
-
-.twitter-monitor-task-config__check-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1;
-  user-select: none;
-  cursor: pointer;
-  transition: color 0.2s;
-}
-
-.twitter-monitor-task-config__check-label:hover {
-  color: var(--text-primary);
-}
-
-.twitter-monitor-task-config input,
-.twitter-monitor-task-config select,
-.twitter-monitor-task-config textarea {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-  box-sizing: border-box;
-}
-
-.twitter-monitor-task-config input,
-.twitter-monitor-task-config select {
-  height: 40px;
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-trigger--more-inactive,
-.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-trigger--more-inactive:disabled {
-  background: var(--bg-segment);
-  color: var(--text-tertiary);
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.twitter-monitor-task-config__rule-select-trigger--more-inactive span,
-.twitter-monitor-task-config__rule-select-trigger--more-inactive .arrow {
-  color: var(--text-tertiary);
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-option.is-disabled,
-.twitter-monitor-task-config .twitter-monitor-task-config__rule-select-option:disabled {
-  color: var(--text-tertiary);
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-config textarea {
-  min-height: 40px;
-  max-height: 108px;
-  padding: 10px;
-  font-size: 11px;
-  line-height: 17px;
-  resize: none;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-tertiary) transparent;
-}
-
-.twitter-monitor-task-config textarea::-webkit-scrollbar {
-  width: 8px;
-}
-
-.twitter-monitor-task-config textarea::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.twitter-monitor-task-config textarea::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background: var(--text-tertiary);
-  background-clip: padding-box;
-}
-
-.twitter-monitor-task-config__operator-field {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-entry {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 40px;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  min-height: 40px;
-  max-height: 108px;
-  box-sizing: border-box;
-  padding: 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 11px;
-  letter-spacing: 0;
-  line-height: 17px;
-  overflow-y: hidden;
-  resize: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-tertiary) transparent;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea::-webkit-scrollbar {
-  width: 8px;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background: var(--text-tertiary);
-  background-clip: padding-box;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  margin: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-input {
-  position: relative;
-  z-index: 1;
-  border-color: transparent;
-  background: transparent;
-  color: transparent;
-  caret-color: var(--text-primary);
-  -webkit-text-fill-color: transparent;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-input::placeholder {
-  color: var(--text-tertiary);
-  -webkit-text-fill-color: var(--text-tertiary);
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight-segment.is-text {
-  color: var(--text-primary);
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight-segment.is-operator {
-  color: #3390ec;
-  font-weight: inherit;
-  text-shadow:
-    0.22px 0 0 currentColor,
-    -0.22px 0 0 currentColor;
-}
-
-[data-theme='light'] .twitter-monitor-task-config .twitter-monitor-task-config__operator-textarea-highlight-segment.is-operator {
-  color: #229ed9;
-}
-
-.twitter-monitor-task-config__publisher-input {
-  display: flex;
-  align-items: stretch;
-  height: 40px;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-input);
-}
-
-.twitter-monitor-task-config__publisher-input:focus-within {
-  outline: none !important;
-  box-shadow: none !important;
-}
-
-.twitter-monitor-task-config__publisher-prefix {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  padding-left: 10px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.twitter-monitor-task-config__publisher-control {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.twitter-monitor-task-config__publisher-ghost,
-.twitter-monitor-task-config__publisher-real {
-  position: absolute;
-  inset: 0;
-  width: 100% !important;
-  height: 100% !important;
-  padding: 0 10px 0 3px !important;
-  border: none !important;
-  background: transparent !important;
-  font-size: 13px !important;
-  outline: none !important;
-  box-shadow: none !important;
-  appearance: none;
-  -webkit-appearance: none;
-}
-
-.twitter-monitor-task-config__publisher-ghost:focus,
-.twitter-monitor-task-config__publisher-real:focus {
-  outline: none !important;
-  box-shadow: none !important;
-}
-
-.twitter-monitor-task-config__publisher-ghost {
-  color: var(--text-tertiary) !important;
-  -webkit-text-fill-color: var(--text-tertiary);
-  opacity: 1;
-}
-
-.twitter-monitor-task-config__publisher-real {
-  color: var(--text-primary) !important;
-}
-
-.twitter-monitor-task-config__budget-input {
-  position: relative;
-  display: block;
-  height: 40px;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-input);
-}
-
-.twitter-monitor-task-config__budget-input--compact {
-  flex: 0 1 240px;
-  height: 26px;
-}
-
-.twitter-monitor-task-config__budget-input:focus-within {
-  border-color: color-mix(in srgb, var(--accent-gold) 70%, var(--border-color));
-}
-
-.twitter-monitor-task-config__budget-unit {
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  z-index: 1;
-  display: inline-flex;
-  min-width: 0;
-  height: auto;
-  align-items: center;
-  justify-content: center;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--text-secondary) !important;
-  font: inherit;
-  font-size: 13px !important;
-  font-weight: 700 !important;
-  line-height: 1;
-  outline: none !important;
-  pointer-events: none;
-  transform: translateY(-50%);
-  appearance: none;
-  -webkit-appearance: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.twitter-monitor-task-config__budget-unit.is-clickable {
-  pointer-events: auto;
-  cursor: pointer;
-  transition: color 0.16s ease;
-}
-
-.twitter-monitor-task-config__budget-unit.is-clickable:hover {
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--accent-gold) !important;
-}
-
-.twitter-monitor-task-config__budget-unit.is-clickable:focus,
-.twitter-monitor-task-config__budget-unit.is-clickable:focus-visible,
-.twitter-monitor-task-config__budget-unit.is-clickable:active {
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  outline: none !important;
-}
-
-.twitter-monitor-task-config__budget-input input {
-  width: 100%;
-  height: 100%;
-  padding: 0 28px 0 10px;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  -webkit-text-fill-color: var(--text-primary);
-  outline: none;
-}
-
-.twitter-monitor-budget-tooltip {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: var(--tooltip-text-secondary);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.twitter-monitor-budget-tooltip p {
-  margin: 0;
-}
-
-.twitter-monitor-budget-tooltip__price-list {
-  display: grid;
-  gap: 3px;
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.twitter-monitor-budget-tooltip__warning {
-  color: #ef4444;
-  font-weight: 700;
-}
-
-[data-theme='light'] .twitter-monitor-budget-tooltip__warning {
-  color: #b91c1c;
-}
-
-.twitter-monitor-task-config__preview-row {
-  order: 29;
-}
-
-.twitter-monitor-task-config__preview {
-  padding: 10px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--bg-input) 58%, transparent);
-}
-
-.twitter-monitor-task-config__preview {
-  display: flex;
-  grid-column: 1 / -1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--text-primary);
-}
-
-.twitter-monitor-task-config__preview code {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.twitter-monitor-task-config__preview span,
-.twitter-monitor-task-config__empty,
-.twitter-monitor-task-config__empty-inline {
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-
-.twitter-monitor-task-config__submit-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px;
-  align-items: stretch;
-  order: 30;
-}
-
-.twitter-monitor-task-config__submit-spacer {
-  min-width: 0;
-}
-
-.twitter-monitor-task-config button {
-  min-height: 24px;
-  padding: 3px 9px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-config button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-config__create-task-btn {
-  width: 112px;
-  height: 40px;
-  min-height: 40px !important;
-  box-sizing: border-box;
-  font-size: 13px !important;
-}
-
-.twitter-monitor-task-config__create-task-btn.is-create-blocked,
-.twitter-monitor-task-config__create-task-btn.is-create-blocked:hover {
-  border-color: #111827 !important;
-  background: #05070a !important;
-  color: var(--text-tertiary) !important;
-  box-shadow: none !important;
-  cursor: not-allowed !important;
-}
-
-[data-theme='light'] .twitter-monitor-task-config__create-task-btn.is-create-blocked,
-[data-theme='light'] .twitter-monitor-task-config__create-task-btn.is-create-blocked:hover {
-  border-color: #111827 !important;
-  background: #1f2937 !important;
-  color: #e5e7eb !important;
-}
-
-.twitter-monitor-task-config__submit-actions {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: end;
-}
-
-.twitter-monitor-task-config__submit-actions .twitter-monitor-task-config__field {
-  grid-column: auto;
-  order: 0;
-}
-
-.twitter-monitor-task-config__field--action {
-  display: flex;
-  min-width: 0;
-  justify-content: flex-end;
-}
-
-.twitter-monitor-task-config__message-record-btn {
-  width: 100%;
-  min-height: 40px !important;
-  color: var(--text-tertiary) !important;
-  font-weight: 700 !important;
-}
-
-.twitter-monitor-task-config__message-record-btn:hover {
-  color: var(--text-primary) !important;
-}
-
-.twitter-monitor-task-config__message-record-btn.is-active,
-.twitter-monitor-task-config__message-record-btn.is-active:hover {
-  border-color: var(--text-primary) !important;
-  background: var(--bg-input) !important;
-  color: var(--text-primary) !important;
-}
-
-.twitter-monitor-task-config__message-record-btn.disabled-mode,
-.twitter-monitor-task-config__message-record-btn.disabled-mode:hover,
-.twitter-monitor-task-config__message-record-btn.disabled-mode:disabled {
-  opacity: 0.6;
-  border-color: var(--border-color) !important;
-  background: var(--bg-segment) !important;
-  color: var(--text-tertiary) !important;
-  box-shadow: none !important;
-  filter: none !important;
-  cursor: not-allowed !important;
-}
-
-.twitter-monitor-task-config__activity-event-select {
-  position: relative;
-}
-
-.twitter-monitor-task-config__activity-event-field {
-  grid-column: 4 / span 3;
-  order: 3;
-}
-
-.twitter-monitor-task-config__activity-event-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-width: 0;
-  height: 40px;
-  padding: 0 12px !important;
-  background: var(--bg-input) !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
-}
-
-.twitter-monitor-task-config__activity-event-trigger > span {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-config__activity-event-trigger .arrow {
-  flex: 0 0 10px;
-  margin-left: 8px;
-  color: var(--text-secondary);
-  transition: transform 0.2s;
-}
-
-.twitter-monitor-task-config__activity-event-trigger .arrow.open {
-  transform: rotate(180deg);
-}
-
-.twitter-monitor-task-config__activity-event-menu {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  max-height: 220px;
-  overflow-y: auto;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-card);
-  box-shadow: 0 4px 12px color-mix(in srgb, #000 30%, transparent);
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-tertiary) transparent;
-}
-
-.twitter-monitor-task-config__activity-event-option {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  min-height: 34px !important;
-  padding: 0 12px !important;
-  border: none !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: var(--text-primary) !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
-  line-height: 34px;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-config__activity-event-option--all {
-  border-bottom: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent) !important;
-}
-
-.twitter-monitor-task-config__activity-event-option:hover {
-  background: var(--bg-segment) !important;
-}
-
-.twitter-monitor-task-config__activity-event-option.active {
-  color: var(--accent-gold) !important;
-  font-weight: 600 !important;
-}
-
-.twitter-monitor-task-config__activity-card-select {
-  position: relative;
-}
-
-.twitter-monitor-task-config__activity-card-trigger {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  height: 40px;
-  gap: 8px;
-  padding: 0 12px !important;
-  background: var(--bg-input) !important;
-  color: var(--text-primary) !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
-  text-align: left;
-}
-
-.twitter-monitor-task-config__activity-card-avatar {
-  display: inline-flex;
-  flex: 0 0 22px;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  overflow: hidden;
-  border-radius: 50%;
-  background: var(--bg-segment);
-  color: var(--text-secondary);
-  font-size: 10px;
-  line-height: 1;
-}
-
-.twitter-monitor-task-config__activity-card-avatar img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.twitter-monitor-task-config__activity-card-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-config__activity-card-trigger .arrow {
-  flex: 0 0 10px;
-  width: 10px;
-  height: 10px;
-  margin-left: 8px;
-  color: var(--text-secondary);
-  transition: transform 0.2s;
-}
-
-.twitter-monitor-task-config__activity-card-trigger .arrow.open {
-  transform: rotate(180deg);
-}
-
-.twitter-monitor-task-config__activity-card-menu {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  max-height: 220px;
-  overflow-y: auto;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-card);
-  box-shadow: 0 4px 12px color-mix(in srgb, #000 30%, transparent);
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-tertiary) transparent;
-}
-
-.twitter-monitor-task-config__activity-card-option {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  min-height: 34px !important;
-  gap: 8px;
-  padding: 0 12px !important;
-  border: none !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: var(--text-primary) !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
-  text-align: left;
-}
-
-.twitter-monitor-task-config__activity-card-option:hover {
-  background: var(--bg-segment) !important;
-}
-
-.twitter-monitor-task-config__activity-card-option.active {
-  color: var(--accent-gold) !important;
-  font-weight: 600 !important;
-}
-
-.twitter-monitor-task-config__activity-card-empty {
-  display: block;
-  padding: 10px 12px;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.twitter-monitor-task-config__activity-grid {
-  display: contents;
-  grid-column: 1 / -1;
-}
-
-.twitter-monitor-task-config__activity-second-left,
-.twitter-monitor-task-config__activity-submit-panel,
-.twitter-monitor-task-config__activity-keyword-entry-grid {
-  min-width: 0;
-}
-
-.twitter-monitor-task-config__activity-publisher-field {
-  grid-column: 4 / span 3;
-  order: 1;
-}
-
-.twitter-monitor-task-config__activity-second-left {
-  display: grid;
-  grid-column: 1 / span 3;
-  order: 2;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-}
-
-.twitter-monitor-task-config__activity-second-left .twitter-monitor-task-config__field {
-  grid-column: auto;
-  order: 1;
-}
-
-.twitter-monitor-task-config__activity-second-left .twitter-monitor-task-config__budget-field {
-  grid-column: auto;
-  order: 2;
-}
-
-.twitter-monitor-task-config__activity-row-spacer {
-  display: none;
-}
-
-.twitter-monitor-task-config__activity-keyword-entry-grid {
-  display: grid;
-  grid-column: 1 / span 3;
-  order: 4;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-}
-
-.twitter-monitor-task-config__activity-submit-panel {
-  display: grid;
-  grid-column: 4 / span 3;
-  order: 4;
-  grid-template-columns: minmax(64px, 1fr) minmax(64px, 0.9fr) 112px;
-  align-items: end;
-  gap: 6px;
-}
-
-.twitter-monitor-task-config__activity-submit-panel .twitter-monitor-task-config__field {
-  grid-column: auto;
-  order: 0;
-}
-
-.twitter-monitor-task-config__activity-submit-panel .twitter-monitor-task-config__field--action {
-  justify-content: flex-end;
-}
-
-.twitter-monitor-task-config__activity-filter-tabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  height: 40px;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 6px;
-  background: var(--bg-segment);
-}
-
-.twitter-monitor-task-config__activity-filter-tabs button {
-  min-height: 0 !important;
-  border: none !important;
-  border-radius: 4px !important;
-  background: transparent !important;
-  color: var(--text-secondary) !important;
-  font-size: 12px !important;
-  font-weight: 700 !important;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-config__activity-filter-tabs button.is-active {
-  color: var(--text-primary) !important;
-  background: var(--bg-segment-active) !important;
-  box-shadow: var(--shadow-segment);
-}
-
-.twitter-monitor-task-config__activity-filter-option.is-active {
-  color: #fff !important;
-  box-shadow: none;
-}
-
-.twitter-monitor-task-config__activity-filter-option.is-off.is-active {
-  background: var(--accent-red) !important;
-}
-
-.twitter-monitor-task-config__activity-filter-option.is-on.is-active {
-  background: var(--accent-green) !important;
-}
-
-.twitter-monitor-task-config__activity-filter-tabs.disabled-mode {
-  opacity: 0.58;
-}
-
-.twitter-monitor-task-config__activity-filter-tabs.disabled-mode,
-.twitter-monitor-task-config__activity-filter-tabs.disabled-mode button {
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-config__activity-keyword-entry {
-  position: relative;
-}
-
-.twitter-monitor-task-config__activity-keyword-entry-field {
-  min-width: 0;
-}
-
-.twitter-monitor-task-config__activity-keyword-entry-field .twitter-monitor-task-config__label-row {
-  align-items: center;
-  margin-bottom: 5px;
-}
-
-.twitter-monitor-task-config__activity-keyword-entry-field .twitter-monitor-task-config__label {
-  margin-bottom: 0;
-}
-
-.twitter-monitor-task-config__activity-keyword-textarea {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 40px;
-  height: 40px;
-  max-height: 108px;
-  padding: 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 17px;
-  letter-spacing: 0;
-  overflow-y: hidden;
-  resize: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-tertiary) transparent;
-}
-
-.twitter-monitor-task-config__keyword-textarea-highlight {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  margin: 0;
-  overflow: hidden;
-  pointer-events: none;
-  white-space: pre-wrap;
-}
-
-.twitter-monitor-task-config__keyword-textarea-input {
-  position: relative;
-  z-index: 1;
-  border-color: transparent !important;
-  background: transparent !important;
-  color: transparent !important;
-  caret-color: var(--text-primary);
-  -webkit-text-fill-color: transparent;
-}
-
-.twitter-monitor-task-config__keyword-textarea-input::placeholder {
-  color: var(--text-tertiary);
-  -webkit-text-fill-color: var(--text-tertiary);
-}
-
-.twitter-monitor-task-config__keyword-textarea-highlight-segment.is-text {
-  color: var(--text-primary);
-}
-
-.twitter-monitor-task-config__keyword-textarea-highlight-segment.is-operator {
-  color: #3390ec;
-  text-shadow:
-    0.22px 0 0 currentColor,
-    -0.22px 0 0 currentColor;
-}
-
-[data-theme='light'] .twitter-monitor-task-config__keyword-textarea-highlight-segment.is-operator {
-  color: #229ed9;
-}
-
-.twitter-monitor-task-config__entry-btn {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  padding: 0 !important;
-  border: none !important;
-  background: transparent !important;
-  font-size: 12px !important;
-  font-weight: 800 !important;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-config__entry-btn.is-blacklist {
-  color: var(--accent-red) !important;
-}
-
-.twitter-monitor-task-config__entry-btn.is-whitelist {
-  color: #3390ec !important;
-}
-
-.twitter-monitor-task-config__entry-btn:hover {
-  color: var(--accent-gold) !important;
-}
-
-.twitter-monitor-task-config__activity-keyword-chip-area {
-  grid-column: 1 / -1;
-  order: 5;
-  min-width: 0;
-}
-
-.twitter-monitor-task-config__chips {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.twitter-monitor-task-config__chip-row {
-  position: relative;
-  display: flex;
-  min-height: 28px;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  align-items: center;
-  padding: 3px 8px;
-  border: none;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--bg-input) 68%, var(--text-tertiary) 32%);
-}
-
-[data-theme='light'] .twitter-monitor-task-config__chip-row {
-  background: color-mix(in srgb, var(--bg-input) 78%, var(--text-tertiary) 22%);
-}
-
-.twitter-monitor-task-config__chip-row.is-empty {
-  min-height: 28px;
-  padding-right: 28px;
-}
-
-.twitter-monitor-task-config__chip {
-  --twitter-monitor-chip-color: #3390ec;
-  position: relative;
-  display: inline-flex;
-  min-width: 0;
-  max-width: 240px;
-  min-height: 24px !important;
-  align-items: center;
-  overflow: hidden;
-  padding: 2px 6px !important;
-  border: 1px solid var(--twitter-monitor-chip-color) !important;
-  border-radius: 6px !important;
-  background: var(--twitter-monitor-chip-color) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
-    0 2px 0 rgba(0, 0, 0, 0.22),
-    0 5px 10px rgba(0, 0, 0, 0.22);
-  color: #f8fbff !important;
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-config__chip::before,
-.twitter-monitor-task-config__chip::after {
-  content: '';
-  position: absolute;
-  left: 1px;
-  right: 1px;
-  pointer-events: none;
-}
-
-.twitter-monitor-task-config__chip::before {
-  top: 1px;
-  height: 44%;
-  border-radius: 5px 5px 4px 4px;
-  background: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.28),
-    rgba(255, 255, 255, 0.12) 48%,
-    rgba(255, 255, 255, 0)
-  );
-}
-
-.twitter-monitor-task-config__chip::after {
-  bottom: 1px;
-  height: 8px;
-  border-radius: 0 0 5px 5px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0));
-}
-
-.twitter-monitor-task-config__chip.is-blacklist {
-  --twitter-monitor-chip-color: #dc2626;
-}
-
-.twitter-monitor-task-config__chip.is-whitelist {
-  --twitter-monitor-chip-color: #3390ec;
-}
-
-[data-theme='light'] .twitter-monitor-task-config__chip {
-  --twitter-monitor-chip-color: #229ed9;
-  color: #f8fbff !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -2px 0 rgba(0, 83, 130, 0.26),
-    0 2px 0 rgba(0, 94, 148, 0.18),
-    0 5px 10px rgba(0, 94, 148, 0.16);
-}
-
-[data-theme='light'] .twitter-monitor-task-config__chip.is-blacklist {
-  --twitter-monitor-chip-color: #b91c1c;
-}
-
-.twitter-monitor-task-config__chip-text {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  overflow: hidden;
-  padding: 3px 4px 3px 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-config__chip-text span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.twitter-monitor-task-config__chip-operator {
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  padding: 0 3px;
-  color: #9ca3af;
-  font-style: normal;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.twitter-monitor-task-config__chip strong {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 8px 3px 4px;
-  color: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.twitter-monitor-task-config__chip-empty {
-  display: block;
-  width: 1px;
-  height: 24px;
-}
-
-.twitter-monitor-task-config__chip-row-delete {
-  position: absolute;
-  right: 5px;
-  top: 50%;
-  width: 18px;
-  height: 18px;
-  min-height: 18px !important;
-  padding: 0 !important;
-  transform: translateY(-50%);
-  border: none !important;
-  background: none !important;
-  color: var(--text-tertiary) !important;
-  cursor: pointer;
-  transition: color 0.2s ease;
-}
-
-.twitter-monitor-task-config__chip-row-delete:hover {
-  color: var(--accent-gold) !important;
-}
-
-.twitter-monitor-task-config__chip-row-delete svg {
-  width: 12px;
-  height: 12px;
-}
-
-.twitter-monitor-task-config__chip-row-delete polyline,
-.twitter-monitor-task-config__chip-row-delete path {
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.twitter-monitor-task-config__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-color: color-mix(in srgb, var(--twitter-monitor-chip-color) 35%, var(--border-color)) !important;
-}
-
-.twitter-monitor-task-config__chip.is-whitelist strong {
-  color: var(--accent-red);
-}
-
-.twitter-monitor-task-config__chip.is-blacklist strong {
-  color: #fff;
-}
-
-.twitter-monitor-task-config__global-keyword-pill {
-  margin-left: auto;
-}
-
-.twitter-monitor-task-config__global-keyword-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-}
-
-.twitter-monitor-task-config__global-keyword-field {
-  min-width: 0;
-}
-
-.twitter-monitor-task-config__global-keyword-label {
-  display: block;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.twitter-monitor-task-config__global-keyword-label.is-right {
-  text-align: right;
-}
-
-.twitter-monitor-task-config__global-keyword-textarea-shell {
-  position: relative;
-}
-
-.twitter-monitor-task-config__global-keyword-textarea {
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 92px;
-  max-height: 106px;
-  padding: 9px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 17px;
-  letter-spacing: 0.55px;
-  overflow-y: hidden;
-  resize: none;
-}
-
-.twitter-monitor-task-config__groups {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.twitter-monitor-task-config__groups-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 24px;
-}
-
-.twitter-monitor-task-config__add-group-pill {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 24px;
-  padding: 3px 8px;
-  border: 1px dashed var(--border-color) !important;
-  border-radius: 6px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    border-color 0.2s ease,
-    color 0.2s ease,
-    background-color 0.2s ease;
-}
-
-.twitter-monitor-task-config__add-group-pill:hover {
-  color: var(--accent-gold);
-  border-color: var(--accent-gold) !important;
-}
-
-.twitter-monitor-task-group {
-  position: relative;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-}
-
-.twitter-monitor-task-group::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  left: 0;
-  height: 2px;
-  border-radius: 999px;
-  opacity: 0;
-  background: var(--drag-drop-indicator-color);
-  box-shadow: var(--drag-drop-indicator-shadow);
-}
-
-.twitter-monitor-task-group.has-drop-before::after {
-  top: -6px;
-  opacity: 1;
-}
-
-.twitter-monitor-task-group.has-drop-after::after {
-  bottom: -6px;
-  opacity: 1;
-}
-
-.twitter-monitor-task-group__header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 40px;
-  padding: 4px 0;
-}
-
-.twitter-monitor-task-group__leading {
-  display: grid;
-  grid-template-rows: 10px 10px;
-  flex: 0 0 10px;
-  width: 10px;
-  height: 24px;
-  gap: 4px;
-}
-
-.twitter-monitor-task-group__leading-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 10px;
-  height: 10px;
-  min-height: 0 !important;
-  padding: 0 !important;
-  border: none !important;
-  border-radius: 2px !important;
-  background: transparent !important;
-  color: var(--text-secondary) !important;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-group__leading-btn:hover:not(:disabled) {
-  color: var(--accent-gold) !important;
-  background: transparent !important;
-}
-
-.twitter-monitor-task-group__handle {
-  display: grid;
-  grid-template-columns: repeat(2, 2px);
-  grid-template-rows: repeat(2, 2px);
-  place-content: center;
-  place-items: center;
-  gap: 2px;
-  cursor: grab;
-  transform: translateY(1px);
-}
-
-.twitter-monitor-task-group__handle span {
-  display: block;
-  width: 2px;
-  height: 2px;
-  border-radius: 999px;
-  background: currentColor;
-}
-
-.twitter-monitor-task-group__fold svg {
-  width: 8px;
-  height: 8px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 0.16s ease;
-}
-
-.twitter-monitor-task-group__fold.collapsed svg {
-  transform: rotate(-90deg);
-}
-
-.twitter-monitor-task-group__default {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  min-height: 22px !important;
-  padding: 0 !important;
-  border: 1px solid var(--border-color) !important;
-  border-radius: 8px !important;
-  background: var(--bg-input) !important;
-}
-
-.twitter-monitor-task-group__default.active {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath fill='none' stroke='%2322c55e' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.8' d='M3.2 9.3 7.2 13.2 14.8 4.9'/%3E%3C/svg%3E") !important;
-  background-repeat: no-repeat !important;
-  background-position: center !important;
-  background-size: 14px 14px !important;
-}
-
-.twitter-monitor-task-group__title {
-  flex: 1;
-  min-width: 0;
-  min-height: 0 !important;
-  padding: 0 !important;
-  border: none !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: var(--text-primary);
-  font-size: 20px !important;
-  font-weight: 700 !important;
-  line-height: 1.2;
-  text-align: left;
-  cursor: text !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-group__input {
-  flex: 1;
-  height: 28px !important;
-  min-width: 0;
-  padding: 0 8px !important;
-  border: 1px solid var(--border-color) !important;
-  border-radius: 6px !important;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-size: 20px !important;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.twitter-monitor-task-group__mini {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  min-height: 0 !important;
-  padding: 0 !important;
-  border: none !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: var(--text-secondary) !important;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-group__mini:disabled,
-.twitter-monitor-task-group__mini.is-disabled {
-  color: color-mix(in srgb, var(--text-secondary) 45%, transparent) !important;
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-group__mini:hover:not(:disabled):not(.is-disabled) {
-  color: var(--accent-gold) !important;
-  background: transparent !important;
-}
-
-.twitter-monitor-task-group__confirm-group-btn {
-  color: var(--accent-green) !important;
-}
-
-.twitter-monitor-task-group__confirm-group-btn:hover:not(:disabled) {
-  color: var(--accent-gold) !important;
-}
-
-.twitter-monitor-task-group__delete-group-btn:hover:not(:disabled):not(.is-disabled) {
-  color: var(--accent-red) !important;
-}
-
-.twitter-monitor-task-group__confirm-group-btn svg,
-.twitter-monitor-task-group__delete-group-btn svg {
-  display: block;
-  width: 17px;
-  height: 17px;
-  fill: none;
-}
-
-.twitter-monitor-task-group__confirm-group-btn path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.twitter-monitor-task-group__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 10px 0 0;
-}
-
-.twitter-monitor-task-group__body.is-empty-drop-target {
-  position: relative;
-  min-height: 14px;
-}
-
-.twitter-monitor-task-group__body.is-empty-drop-target::before {
-  content: '';
-  display: block;
-  height: 2px;
-  border-radius: 999px;
-  background: transparent;
-}
-
-.twitter-monitor-task-group__body.is-empty-drop-target-active::before {
-  background: var(--drag-drop-indicator-color);
-  box-shadow: var(--drag-drop-indicator-shadow);
-}
-
-.twitter-monitor-task-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-card);
-  overflow: visible;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    opacity 0.16s ease,
-    transform 0.16s ease;
-}
-
-.twitter-monitor-task-card.is-disabled {
-  opacity: 0.66;
-}
-
-.twitter-monitor-task-card.is-dragging {
-  opacity: 0.42;
-}
-
-.twitter-monitor-task-card::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 2px;
-  border-radius: 999px;
-  opacity: 0;
-  background: var(--drag-drop-indicator-color);
-  box-shadow: var(--drag-drop-indicator-shadow);
-}
-
-.twitter-monitor-task-card.has-drop-before::after {
-  top: -6px;
-  opacity: 1;
-}
-
-.twitter-monitor-task-card.has-drop-after::after {
-  bottom: -6px;
-  opacity: 1;
-}
-
-.twitter-monitor-task-card.is-focused {
-  border-color: var(--accent-gold);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-gold) 38%, transparent);
-}
-
-.twitter-monitor-task-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  padding: 5px 8px 5px 5px;
-  border-bottom: 1px solid var(--border-color);
-  border-top-left-radius: 8px;
-  border-top-right-radius: 8px;
-  background: var(--bg-header);
-  cursor: pointer;
-  user-select: none;
-}
-
-.twitter-monitor-task-card.is-collapsed .twitter-monitor-task-card-header {
-  border-bottom-color: transparent;
-  border-bottom-left-radius: 8px;
-  border-bottom-right-radius: 8px;
-}
-
-.twitter-monitor-task-card-header__left,
-.twitter-monitor-task-card-header__right {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.twitter-monitor-task-card-header__left {
-  gap: 4.5px;
-}
-
-.twitter-monitor-task-card-header__right {
-  gap: 4px;
-  margin-left: auto;
-}
-
-.twitter-monitor-task-config .twitter-monitor-task-card-header button {
-  min-height: 0 !important;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.twitter-monitor-task-card-header__logo {
-  display: inline-flex;
-  flex: 0 0 auto;
-  width: 19px;
-  height: 19px;
-  margin-left: 0;
-  margin-right: 0;
-  opacity: 0.96;
-  background:
-    linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.96) 0%,
-      rgba(214, 220, 228, 0.94) 24%,
-      rgba(168, 176, 187, 0.9) 52%,
-      rgba(116, 124, 136, 0.86) 76%,
-      rgba(228, 233, 240, 0.9) 100%
-    );
-  -webkit-mask-image: var(--twitter-monitor-task-logo-mask);
-  mask-image: var(--twitter-monitor-task-logo-mask);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-  -webkit-mask-size: 88% auto;
-  mask-size: 88% auto;
-  filter:
-    drop-shadow(0 0 0.55px rgba(255, 255, 255, 0.55))
-    drop-shadow(0 1px 1px rgba(0, 0, 0, 0.58))
-    drop-shadow(0 0 8px rgba(255, 255, 255, 0.08));
-}
-
-.twitter-monitor-task-card-header__drag-zone {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5px;
-  height: 20px;
-  margin-left: -5px;
-  padding: 0 0 0 5px !important;
-  border: none !important;
-  border-radius: 3px !important;
-  background: transparent !important;
-  color: var(--text-tertiary) !important;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.twitter-monitor-task-card-header__drag-zone:active {
-  cursor: grabbing;
-}
-
-.twitter-monitor-task-card-header__drag {
-  display: grid;
-  grid-template-columns: repeat(2, 4px);
-  grid-template-rows: repeat(2, 4px);
-  place-content: center;
-  place-items: center;
-  gap: 3px;
-  width: 20px;
-  height: 20px;
-}
-
-.twitter-monitor-task-card-header__drag span {
-  display: block;
-  width: 4px;
-  height: 4px;
-  border-radius: 999px;
-  background: currentColor;
-}
-
-.twitter-monitor-task-card-header__icon-btn {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  margin-left: 0;
-  padding: 0 !important;
-  border: none !important;
-  background: transparent !important;
-  color: var(--text-tertiary) !important;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.twitter-monitor-task-card-header__icon-btn svg {
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.twitter-monitor-task-card-header__icon-btn:hover {
-  color: var(--text-primary) !important;
-  transform: scale(1.1);
-}
-
-.twitter-monitor-task-card-header__icon-btn:disabled,
-.twitter-monitor-task-card-header__action:disabled {
-  cursor: wait;
-  opacity: 0.55;
-  transform: none;
-}
-
-.twitter-monitor-task-card-header__gear {
-  width: 16px;
-  height: 16px;
-  margin-left: -2px;
-  margin-right: 0;
-}
-
-.twitter-monitor-task-card-header__gear:hover {
-  color: var(--accent-gold) !important;
-  transform: rotate(30deg);
-}
-
-.twitter-monitor-task-card-header__type-tag {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 2px 6px;
-  border: 1px solid var(--border-color);
-  border-radius: 3px;
-  background: var(--bg-segment);
-  color: var(--text-primary);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0;
-}
-
-.twitter-monitor-task-card-header__status-tag {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  text-transform: uppercase;
-  opacity: 0.9;
-}
-
-.twitter-monitor-task-card-header__status-tag.running {
-  background: var(--accent-green);
-  color: #fff;
-}
-
-.twitter-monitor-task-card-header__status-tag.paused {
-  background: var(--status-paused-bg);
-  color: var(--status-paused-color);
-}
-
-.twitter-monitor-task-card-header__status-tag.pending {
-  background: #455a64;
-  color: #fff;
-}
-
-.twitter-monitor-task-card-header__status-tag.loading {
-  background: #607d8b;
-  color: #fff;
-  animation: pulse-opacity 1.5s infinite;
-}
-
-.twitter-monitor-task-card-header__alias-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  margin-left: 3.5px;
-}
-
-.twitter-monitor-task-card-header__alias-btn {
-  position: relative;
-  width: 13px;
-  height: 13px;
-}
-
-.twitter-monitor-task-card-header__alias-btn::after,
-.twitter-monitor-task-card-header__copy-btn::after {
-  content: '';
-  position: absolute;
-  inset: -8px;
-}
-
-.twitter-monitor-task-card-header__alias-btn svg,
-.twitter-monitor-task-card-header__copy-btn svg {
-  width: 11px;
-  height: 11px;
-}
-
-.twitter-monitor-task-card-header__copy-btn {
-  position: relative;
-  width: 13px;
-  height: 13px;
-  margin-left: 1px;
-}
-
-.twitter-monitor-task-card-header__alias-popup {
-  position: absolute;
-  top: 130%;
-  left: 50%;
-  z-index: 1400;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 190px;
-  padding: 4px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background-color: #2b3139;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  transform: translateX(-50%);
-}
-
-.twitter-monitor-task-card-header__alias-popup::after {
-  content: '';
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  margin-left: -5px;
-  border-width: 5px;
-  border-style: solid;
-  border-color: transparent transparent #2b3139 transparent;
-}
-
-.twitter-monitor-task-card-header__alias-input {
-  width: 150px !important;
-  height: auto !important;
-  min-height: 0 !important;
-  padding: 2px 6px !important;
-  border: 1px solid #474d57 !important;
-  border-radius: 2px !important;
-  outline: none;
-  background-color: #1e2329 !important;
-  color: var(--text-primary) !important;
-  font-size: 12px !important;
-  font-weight: 400 !important;
-  line-height: normal !important;
-}
-
-.twitter-monitor-task-card-header__alias-input:focus {
-  border-color: var(--accent-gold) !important;
-}
-
-.twitter-monitor-task-card-header__alias-confirm {
-  min-width: 24px;
-  height: auto !important;
-  min-height: 0 !important;
-  padding: 2px 4px !important;
-  border: 1px solid var(--border-color) !important;
-  border-radius: 2px !important;
-  background-color: transparent !important;
-  color: var(--text-secondary) !important;
-  font-size: 10px;
-  font-weight: 400 !important;
-  line-height: 1.2;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.twitter-monitor-task-card-header__alias-confirm:hover {
-  border-color: var(--accent-gold) !important;
-  color: var(--accent-gold) !important;
-}
-
-.twitter-monitor-task-card-header__identity {
-  display: inline-flex;
-  align-items: center;
-  max-width: 180px;
-  margin-right: 6px;
-  padding: 0 !important;
-  border: none !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-card-header__identity.is-alias {
-  padding: 1px 6px !important;
-  border-radius: 4px !important;
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: var(--text-primary) !important;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.twitter-monitor-task-card-header__identity.is-id {
-  color: var(--text-tertiary) !important;
-  font-family: monospace;
-  font-size: 12px;
-  font-weight: 400 !important;
-}
-
-.twitter-monitor-task-card-header__identity.fake-identity-text.is-alias,
-.twitter-monitor-task-card-header__identity.fake-identity-text.is-id {
-  color: var(--accent-gold) !important;
-  cursor: default;
-}
-
-.twitter-monitor-task-card-header__identity:active {
-  transform: translateY(1px);
-}
-
-.twitter-monitor-task-card-header__action {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px !important;
-  border: 1px solid currentColor !important;
-  border-radius: 4px !important;
-  background: none !important;
-  font-size: 11px;
-  line-height: 1.2;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.twitter-monitor-task-card-header__action.is-pause {
-  color: #3390ec !important;
-}
-
-.twitter-monitor-task-card-header__action.is-pause:hover {
-  border-color: #3390ec !important;
-  background: #3390ec !important;
-  color: #fff !important;
-}
-
-.twitter-monitor-task-card-header__action.is-start {
-  color: var(--accent-green) !important;
-}
-
-.twitter-monitor-task-card-header__action.is-start:hover {
-  border-color: var(--accent-green) !important;
-  background: var(--accent-green) !important;
-  color: #fff !important;
-}
-
-.twitter-monitor-task-card-header__action.is-start:disabled {
-  border-color: color-mix(in srgb, var(--accent-red) 65%, var(--border-color)) !important;
-  background: transparent !important;
-  color: var(--text-tertiary) !important;
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-card-header__action.is-start.is-limit-blocked {
-  border-color: color-mix(in srgb, var(--accent-red) 65%, var(--border-color)) !important;
-  background: transparent !important;
-  color: var(--text-tertiary) !important;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-card-header__action.is-start.is-limit-blocked:hover {
-  border-color: color-mix(in srgb, var(--accent-red) 65%, var(--border-color)) !important;
-  background: transparent !important;
-  color: var(--text-tertiary) !important;
-}
-
-.twitter-monitor-task-card-header__action.is-pause.is-pending:disabled,
-.twitter-monitor-task-card-header__action.is-start.is-pending:disabled {
-  background: transparent !important;
-  cursor: not-allowed;
-  opacity: 0.62;
-}
-
-.twitter-monitor-task-card-header__action.is-pause.is-pending:disabled {
-  border-color: #3390ec !important;
-  color: #3390ec !important;
-}
-
-.twitter-monitor-task-card-header__action.is-start.is-pending:disabled {
-  border-color: var(--accent-green) !important;
-  color: var(--accent-green) !important;
-}
-
-.twitter-monitor-task-card-header__action.is-delete {
-  color: var(--accent-red) !important;
-}
-
-.twitter-monitor-task-card-header__action.is-delete:hover {
-  border-color: var(--accent-red) !important;
-  background: var(--accent-red) !important;
-  color: #fff !important;
-}
-
-.twitter-monitor-task-card__body {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  border-bottom-left-radius: 8px;
-  border-bottom-right-radius: 8px;
-  background: var(--bg-body);
-  font-size: 13px;
-}
-
-.twitter-monitor-task-card__meta-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px 16px;
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
-.twitter-monitor-task-card__meta-item {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.twitter-monitor-task-card__label {
-  flex: 0 0 auto;
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
-.twitter-monitor-task-card__meta-item strong {
-  min-width: 0;
-  color: inherit;
-  font-family: var(--font-binance);
-  font-size: inherit;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.twitter-monitor-task-card__meta-item strong.is-limit-reached {
-  color: var(--accent-red);
-}
-
-.twitter-monitor-task-card__trigger-count {
-  flex: 0 0 auto;
-  margin-left: 6px;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-card__settings-budget-row {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 0 2px;
-}
-
-.twitter-monitor-task-card__settings-label {
-  display: block;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.twitter-monitor-task-card__settings-label.is-right {
-  text-align: right;
-}
-
-.twitter-monitor-task-card__settings-toggle-group {
-  display: inline-flex;
-  height: 18px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 9px;
-  margin-left: auto;
-  order: 4;
-}
-
-.twitter-monitor-task-card__settings-toggle-tooltip-trigger {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
-}
-
-.twitter-monitor-task-card__settings-inline-toggle-btn {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  transition:
-    color 0.16s ease,
-    transform 0.16s ease,
-    opacity 0.16s ease;
-}
-
-.twitter-monitor-task-card__settings-inline-toggle-btn.is-active {
-  color: #3390ec;
-}
-
-.twitter-monitor-task-card__settings-inline-toggle-btn:hover:not(:disabled) {
-  color: var(--text-secondary);
-  transform: translateY(-0.5px);
-}
-
-.twitter-monitor-task-card__settings-inline-toggle-btn.is-active:hover:not(:disabled) {
-  color: #3390ec;
-}
-
-.twitter-monitor-task-card__settings-inline-toggle-btn:disabled {
-  opacity: 0.58;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.twitter-monitor-task-card__settings-inline-toggle-btn svg {
-  display: block;
-  width: 18px;
-  height: 18px;
-}
-
-.twitter-monitor-task-card__settings-toggle-tooltip {
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-card__settings-top-row {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 0 6px;
-}
-
-.twitter-monitor-task-card__settings-filter-label,
-.twitter-monitor-task-card__settings-lock-hint {
-  flex: 0 0 auto;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-card__settings-filter-label {
-  order: 1;
-}
-
-.twitter-monitor-task-card__settings-lock-hint {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  order: 3;
-}
-
-.twitter-monitor-task-card__settings-mode-group {
-  display: flex;
-  flex-direction: row;
-  min-width: 0;
-  align-items: center;
-  gap: 14px;
-  padding: 0;
-  order: 2;
-}
-
-.twitter-monitor-task-card__settings-mode-group.disabled-mode {
-  opacity: 0.58;
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-card__settings-mode-group label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.twitter-monitor-task-card__settings-mode-group input[type='radio'] {
-  position: relative;
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  margin: 0;
-  border: 1px solid var(--border-color);
-  border-radius: 50%;
-  appearance: none;
-  -webkit-appearance: none;
-  background-color: var(--bg-input);
-  cursor: pointer;
-}
-
-.twitter-monitor-task-card__settings-mode-group input[type='radio']:checked {
-  border-color: var(--accent-gold);
-  background-color: var(--accent-gold);
-}
-
-.twitter-monitor-task-card__settings-mode-group input[type='radio']:checked::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 6px;
-  height: 6px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background-color: var(--bg-card);
-}
-
-.twitter-monitor-task-card__settings-mode-group input[type='radio']:disabled,
-.twitter-monitor-task-card__settings-mode-group input[type='radio']:disabled + span {
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-card__settings-keyword-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-}
-
-.twitter-monitor-task-card__settings-keyword-field {
-  min-width: 0;
-}
-
-.twitter-monitor-task-card__settings-keyword-scroll {
-  width: 100%;
-  box-sizing: border-box;
-  max-height: 106px;
-  padding: 9px 10px;
-  overflow-y: auto;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-input);
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-tertiary) transparent;
-}
-
-.twitter-monitor-task-card__settings-textarea-shell {
-  position: relative;
-}
-
-.twitter-monitor-task-card__settings-textarea {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  caret-color: var(--text-primary);
-  font-family: inherit;
-  font-size: 11px;
-  letter-spacing: 0.55px;
-  line-height: 17px;
-  overflow-y: hidden;
-  outline: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-tertiary) transparent;
-  resize: none;
-  white-space: pre-wrap;
-}
-
-.twitter-monitor-task-card__settings-textarea-highlight {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  margin: 0;
-  overflow: hidden;
-  pointer-events: none;
-  white-space: pre-wrap;
-}
-
-.twitter-monitor-task-card__settings-textarea-input {
-  position: relative;
-  z-index: 1;
-  color: transparent;
-  caret-color: var(--text-primary);
-  -webkit-text-fill-color: transparent;
-}
-
-.twitter-monitor-task-card__settings-textarea-input::placeholder {
-  color: var(--text-tertiary);
-  -webkit-text-fill-color: var(--text-tertiary);
-}
-
-.twitter-monitor-task-card__settings-textarea-highlight-segment.is-text {
-  color: var(--text-primary);
-}
-
-.twitter-monitor-task-card__settings-textarea-highlight-segment.is-operator {
-  color: #3390ec;
-  font-weight: inherit;
-  text-shadow:
-    0.22px 0 0 currentColor,
-    -0.22px 0 0 currentColor;
-}
-
-[data-theme='light'] .twitter-monitor-task-card__settings-textarea-highlight-segment.is-operator {
-  color: #229ed9;
-}
-
-.twitter-monitor-task-card__settings-global-keyword-text {
-  margin: 2px 0 0;
-  padding: 0;
-  border-top: none;
-  color: color-mix(in srgb, var(--text-secondary) 68%, var(--text-tertiary));
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 17px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-[data-theme='light'] .twitter-monitor-task-card__settings-global-keyword-text {
-  color: color-mix(in srgb, var(--text-secondary) 76%, var(--text-tertiary));
-}
-
-.twitter-monitor-task-card__global-influence-tooltip-trigger {
-  display: inline-flex;
-}
-
-.twitter-monitor-task-card__global-influence-btn {
-  position: relative;
-  display: inline-flex;
-  width: 26px;
-  height: 26px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: #3390ec;
-  cursor: pointer;
-}
-
-.twitter-monitor-task-card__global-influence-btn.is-muted {
-  color: var(--accent-red);
-}
-
-.twitter-monitor-task-card__global-influence-btn:disabled {
-  opacity: 0.58;
-  cursor: not-allowed;
-}
-
-.twitter-monitor-task-card__global-influence-btn svg {
-  display: block;
-  width: 26px;
-  height: 26px;
-}
-
-.twitter-monitor-task-card__global-influence-btn path:not([fill='none']) {
-  fill: currentColor;
-}
-
-.twitter-monitor-task-card__global-influence-btn line {
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-}
-
-.twitter-monitor-task-card__global-influence-tooltip {
-  display: grid;
-  gap: 8px;
-  white-space: pre-line;
-}
-
-.twitter-monitor-task-card__global-influence-state {
-  color: var(--accent-green);
-}
-
-.twitter-monitor-task-card__global-influence-state.is-muted {
-  color: var(--accent-red);
-}
-
-.twitter-monitor-task-card__global-influence-tooltip p {
-  margin: 0;
-}
-
-@media (max-width: 640px) {
-  .twitter-monitor-task-config__activity-grid,
-  .twitter-monitor-task-config__activity-second-left,
-  .twitter-monitor-task-config__activity-keyword-entry-grid,
-  .twitter-monitor-task-config__activity-submit-panel,
-  .twitter-monitor-task-config__global-keyword-grid,
-  .twitter-monitor-task-card__settings-keyword-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .twitter-monitor-task-config__activity-second-left,
-  .twitter-monitor-task-config__activity-row-spacer,
-  .twitter-monitor-task-config__activity-keyword-entry-grid,
-  .twitter-monitor-task-config__activity-submit-panel,
-  .twitter-monitor-task-config__activity-keyword-chip-area {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .twitter-monitor-task-card__settings-top-row {
-    flex-wrap: wrap;
-    align-items: center;
-  }
-
-  .twitter-monitor-task-card-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .twitter-monitor-task-card-header__right {
-    width: 100%;
-  }
-
-  .twitter-monitor-task-card-header__identity {
-    max-width: none;
-    flex: 1 1 auto;
-    text-align: left;
-  }
-}
-
-:global(.twitter-monitor-task-config__content-mode-tooltip) {
-  line-height: 1.5;
-}
-
-:global(.twitter-monitor-task-config__publisher-tooltip),
-:global(.twitter-monitor-task-config__rule-field-tooltip) {
-  line-height: 1.55;
-}
-
-:global(.twitter-monitor-task-config__more-tooltip) {
-  line-height: 1.55;
-}
-
-.twitter-monitor-task-config__rule-field-info-slot {
-  display: inline-flex;
-  flex: 0 0 auto;
-  margin-left: auto;
-}
-
-.twitter-monitor-task-config__rule-field-info {
-  margin-left: 0;
-}
-
-.twitter-monitor-tooltip-token {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--tooltip-tag-bg);
-  color: var(--text-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.96em;
-  line-height: 1.35;
-  vertical-align: baseline;
-}
-
-.twitter-monitor-tooltip-token--plain {
-  padding: 0;
-  background: transparent;
-  font-family: inherit;
-}
-
-.twitter-monitor-tooltip-token--white {
-  color: var(--tooltip-text-primary);
-  font-family: inherit;
-  font-weight: inherit;
-}
-
-.twitter-monitor-publisher-tooltip,
-.twitter-monitor-rule-field-tooltip {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  color: var(--tooltip-text-secondary);
-  font-size: 12px;
-}
-
-.twitter-monitor-publisher-tooltip p,
-.twitter-monitor-rule-field-tooltip p {
-  margin: 0;
-  white-space: pre-line;
-}
-
-.twitter-monitor-publisher-tooltip__image {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 6px;
-  background: #05070a;
-}
-
-.twitter-monitor-rule-field-tooltip__body-image {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  max-height: 190px;
-  object-fit: contain;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 6px;
-  background: #05070a;
-}
-
-.twitter-monitor-tooltip-title-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.twitter-monitor-tooltip-title-row h4,
-.twitter-monitor-tooltip-title-row strong {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.twitter-monitor-tooltip-title-row h4,
-.twitter-monitor-tooltip-title-row strong {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.twitter-monitor-tooltip-operator {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
-  color: var(--tooltip-text-tertiary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.2;
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-
-.twitter-monitor-rule-field-tooltip__example-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.twitter-monitor-rule-field-tooltip__example {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--tooltip-muted-border);
-  border-radius: 6px;
-  background: var(--tooltip-muted-bg);
-  color: var(--tooltip-text-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-}
-
-.twitter-monitor-rule-field-tooltip__formula {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--tooltip-muted-border);
-  border-radius: 6px;
-  background: var(--tooltip-muted-bg);
-  color: var(--tooltip-text-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-}
-
-.twitter-monitor-rule-field-tooltip__formula-segment.is-token {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--tooltip-tag-bg);
-  color: var(--text-primary);
-  line-height: 1.35;
-}
-
-.twitter-monitor-rule-field-tooltip__note {
-  white-space: pre-line;
-}
-
-.twitter-monitor-rule-field-tooltip .tooltip-divider {
-  height: 1px;
-  background-color: var(--tooltip-border);
-  margin: 8px 0;
-}
-
-.twitter-monitor-more-tooltip {
-  color: var(--tooltip-text-secondary);
-  font-size: 12px;
-  white-space: pre-line;
-}
-
-.twitter-monitor-content-mode-tooltip {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  color: var(--tooltip-text-secondary);
-}
-
-.twitter-monitor-content-mode-tooltip__item {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-}
-
-.twitter-monitor-content-mode-tooltip__body {
-  min-width: 0;
-  color: inherit;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.twitter-monitor-content-mode-tooltip__note-prefix {
-  color: var(--text-primary);
-  font-weight: 800;
-}
-
-:global(.twitter-monitor-task-config__engine-tooltip) {
-  line-height: 1.55;
-}
-
-.twitter-monitor-engine-tooltip {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  color: var(--tooltip-text-secondary);
-}
-
-.twitter-monitor-engine-tooltip__section {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.twitter-monitor-engine-tooltip h3 {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 0;
-}
-
-.twitter-monitor-engine-tooltip h3 small {
-  color: var(--tooltip-text-tertiary);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.twitter-monitor-engine-tooltip p {
-  margin: 0;
-  color: inherit;
-  font-size: 12px;
-}
-
-.twitter-monitor-engine-tooltip__divider {
-  height: 1px;
-  background: var(--tooltip-border);
-  opacity: 0.8;
-}
-
-.twitter-monitor-engine-tooltip__price-title,
-.twitter-monitor-engine-tooltip__price-line {
-  color: inherit;
-  font-size: 12px;
-}
-
-.twitter-monitor-engine-tooltip__price-title {
-  margin-top: 2px;
-  color: var(--text-primary);
-  font-weight: 700;
-}
-
-.twitter-monitor-engine-tooltip__price-line {
-  overflow-wrap: anywhere;
-}
-
-.twitter-monitor-engine-tooltip__primary-text,
-.twitter-monitor-engine-tooltip__price-item {
-  color: var(--text-primary);
-}
-
-.twitter-monitor-engine-tooltip__price-prefix {
-  margin-right: 4px;
-}
-
-.twitter-monitor-engine-tooltip__price-separator {
-  color: inherit;
-}
-
-.twitter-monitor-engine-tooltip__notes {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  padding: 9px 10px;
-  border: 1px solid var(--tooltip-border);
-  border-radius: 6px;
-  background: var(--tooltip-muted-bg);
-  color: var(--tooltip-text-secondary);
-}
-
-.twitter-monitor-engine-tooltip__note-block {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.twitter-monitor-engine-tooltip__note {
-  color: inherit !important;
-  font-size: 11px !important;
-  font-style: normal;
-}
-
-.twitter-monitor-engine-tooltip__inline-tag {
-  display: inline-flex;
-  align-items: center;
-  margin: 0 2px;
-  padding: 0 6px;
-  border: 1px solid var(--tooltip-tag-border);
-  border-radius: 5px;
-  background: var(--tooltip-tag-bg);
-  color: var(--tooltip-tag-text);
-  font-size: 10.5px;
-  font-style: normal;
-  font-weight: 700;
-  line-height: 1.55;
-}
-
-.twitter-monitor-activity-keyword-tooltip {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: var(--tooltip-text-secondary);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.twitter-monitor-activity-keyword-tooltip p {
-  margin: 0;
-  white-space: pre-line;
-}
-
-.twitter-monitor-activity-keyword-tooltip__mapping {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.twitter-monitor-activity-keyword-tooltip__mapping-title {
-  color: var(--text-primary);
-  font-weight: 800;
-}
-
-.twitter-monitor-activity-keyword-tooltip__event {
-  color: var(--tooltip-text-primary);
-  font-weight: 700;
-}
-
-@media (max-width: 640px) {
-  .twitter-monitor-task-config__left {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .twitter-monitor-task-config__engine-row,
-  .twitter-monitor-task-config__field,
-  .twitter-monitor-task-config__activity-second-left,
-  .twitter-monitor-task-config__activity-keyword-entry-grid,
-  .twitter-monitor-task-config__activity-submit-panel,
-  .twitter-monitor-task-config__activity-keyword-chip-area,
-  .twitter-monitor-task-config__more-row,
-  .twitter-monitor-task-config__preview-row,
-  .twitter-monitor-task-config__submit-row {
-    grid-column: 1 / -1;
-  }
-
-  .twitter-monitor-task-config__submit-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .twitter-monitor-task-config__submit-spacer {
-    display: none;
-  }
-
-  .twitter-monitor-task-card__meta-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-}
-</style>
+<style scoped src="./twitter-monitor-task-layout.css"></style>
+<style scoped src="./twitter-monitor-task-buttons.css"></style>
+<style scoped src="./twitter-monitor-task-form.css"></style>
+<style scoped src="./twitter-monitor-task-settings.css"></style>
+<style scoped src="./twitter-monitor-task-form-details.css"></style>
 <style scoped src="@/assets/styles/filter-select.css"></style>
+<style scoped src="./twitter-monitor-tooltip-tokens.css"></style>
 <style scoped src="@/assets/styles/more-toggle.css"></style>

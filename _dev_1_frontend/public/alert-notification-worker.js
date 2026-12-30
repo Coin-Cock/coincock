@@ -3,13 +3,18 @@ self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()))
 
 self.addEventListener('push', (event) => {
   if (!event.data) return
-  const { title, body, event: alertId } = event.data.json()
+  const { title, body, sound, event: alertId } = event.data.json()
   if (typeof title !== 'string' || typeof body !== 'string' || typeof alertId !== 'string') return
-  event.waitUntil(self.registration.showNotification(title, {
-    body,
-    tag: `alert-${alertId}`,
-    data: { url: new URL('../', self.registration.scope).href },
-  }))
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    const foreground = windows.some((client) => client.visibilityState === 'visible')
+    await self.registration.showNotification(title, {
+      body,
+      tag: `alert-${alertId}`,
+      silent: !sound || foreground,
+      data: { url: new URL('../', self.registration.scope).href },
+    })
+  })())
 })
 
 self.addEventListener('notificationclick', (event) => {

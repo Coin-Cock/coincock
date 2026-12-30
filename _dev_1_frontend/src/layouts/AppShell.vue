@@ -11,6 +11,7 @@ import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMo
 import ToastManager from '@/components/shared/ToastManager.vue'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
 import LanguageGlobeIcon from '@/components/shared/LanguageGlobeIcon.vue'
+import PageRefreshIcon from '@/components/shared/PageRefreshIcon.vue'
 import AppSidebar from '@/components/sidebar/AppSidebar.vue'
 import MobileNavigation from '@/components/sidebar/MobileNavigation.vue'
 import MobileAppHeader from '@/components/sidebar/MobileAppHeader.vue'
@@ -21,6 +22,7 @@ import { confirmDiscardSettings } from '@/composables/settings/settingsUnsavedCh
 import LogViewer from '@/components/debug/LogViewer.vue'
 import EntityLogWindows from '@/components/debug/entityLogs/EntityLogWindows.vue'
 import TradingWorkbenchView from '@/views/trading/TradingWorkbenchView.vue'
+import { useGlobalTaskPolling } from '@/composables/tasks/useGlobalTaskPolling'
 import { useAlertNotificationRuntime } from '@/components/strategies/alert/notifications/useAlertNotificationRuntime'
 import { pendingNoticeJump, requestNoticeJump } from '@/views/guide/notifications/noticeJump'
 import { useOfficialNoticePolling } from '@/views/guide/notifications/useOfficialNoticePolling'
@@ -116,6 +118,7 @@ watch(authorizationState, (value) => {
 })
 if (!isWebsiteDemo) {
   useAuthorizationPresence(activeNavId, selectNav)
+  useGlobalTaskPolling()
   useAlertNotificationRuntime()
 }
 const { configuringTask: configuringHotkeyTask, modalOpen: hotkeyModalOpen, resetDraft: resetHotkeyDraft } = useHotkeys()
@@ -939,7 +942,8 @@ onBeforeUnmount(() => {
       </template>
     </main>
     <EntityLogWindows v-if="!systemPowerLocked"
-      :visible="activeNavId === 'trading-panel' && !showMobileLogs" />
+      :visible="activeNavId === 'trading-panel' && !showMobileLogs"
+      :monitor-visible="activeNavId === 'social-media-monitor' && !showMobileLogs" />
 
     <FloatingTooltip
       v-if="!compactMobile"
@@ -956,9 +960,7 @@ onBeforeUnmount(() => {
         :aria-label="$t('ui.app.text.page_refresh')"
         @click="refreshActivePage"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12C21 16.9706 16.9706 21 12 21C9.69494 21 7.59227 20.1334 6 18.7083L3 16M3 12C3 7.02944 7.02944 3 12 3C14.3051 3 16.4077 3.86656 18 5.29168L21 8M3 21V16M3 16H8M21 3V8M21 8H16" />
-        </svg>
+        <PageRefreshIcon />
       </button>
       <template #content>
         <span class="tt-desc">{{ $t(activePageRefreshing ? 'ui.app.text.page_refreshing' : 'ui.app.text.page_refresh') }}</span>

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 from main_modules.monitor_task_group_titles import next_task_group_title, task_group_title_identity
+from main_modules.social_monitor_keyword_rules import validate_keyword_fields
 from main_app.atomic_json import write_json_atomically
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from main_app.monitor_credentials import MonitorCredentialError
+from strategies.alert_modules.social_monitor_notifications import SocialMonitorNotification
 
 
 from copy import deepcopy
@@ -38,7 +40,7 @@ DISCORD_MONITOR_CARD_BUCKETS = {
     "thread": "threads",
     "member": "members",
 }
-DISCORD_MONITOR_KEYWORD_MODES = {"off", "blacklist", "whitelist"}
+DISCORD_MONITOR_KEYWORD_MODES = {"off", "on"}
 
 
 def discord_monitor_utc_now_iso() -> str:
@@ -473,11 +475,12 @@ class DiscordMonitorStore:
             whitelist_text = str(payload.get("whitelist_text") or "").replace("\r\n", "\n")
             blacklist_keywords = _clean_text_list(payload.get("blacklist_keywords"))
             whitelist_keywords = _clean_text_list(payload.get("whitelist_keywords"))
+            validate_keyword_fields(blacklist_keywords, whitelist_keywords, plus_is_and=False)
             keywords = {
                 "blacklist_text": blacklist_text,
-                "blacklist_keywords": blacklist_keywords or [line.strip() for line in blacklist_text.splitlines() if line.strip()],
+                "blacklist_keywords": blacklist_keywords,
                 "whitelist_text": whitelist_text,
-                "whitelist_keywords": whitelist_keywords or [line.strip() for line in whitelist_text.splitlines() if line.strip()],
+                "whitelist_keywords": whitelist_keywords,
                 "updated_at": discord_monitor_utc_now_iso(),
             }
             self.discord_payload["discord_monitor_global_keywords"] = keywords
@@ -587,24 +590,16 @@ class DiscordMonitorStore:
         keyword_mode = _clean_text(payload.get("discord_keyword_mode")).lower()
         if keyword_mode not in DISCORD_MONITOR_KEYWORD_MODES:
             keyword_mode = "off"
-        keyword_text = _clean_text(payload.get("discord_keyword_text"))
         blacklist_text = _clean_text(payload.get("discord_keyword_blacklist_text"))
         whitelist_text = _clean_text(payload.get("discord_keyword_whitelist_text"))
-        if keyword_mode == "blacklist" and not blacklist_text:
-            blacklist_text = keyword_text
-        if keyword_mode == "whitelist" and not whitelist_text:
-            whitelist_text = keyword_text
         keywords = _clean_text_list(payload.get("discord_keywords"))
         negative_keywords = _clean_text_list(payload.get("discord_negative_keywords"))
-        if keyword_mode == "whitelist" and not keywords:
-            keywords = [line.strip() for line in whitelist_text.splitlines() if line.strip()]
-        if keyword_mode == "blacklist" and not negative_keywords:
-            negative_keywords = [line.strip() for line in blacklist_text.splitlines() if line.strip()]
+        if keyword_mode == "on":
+            validate_keyword_fields(negative_keywords, keywords, plus_is_and=False)
         try:
             cooldown = max(0.0, float(payload.get("discord_trigger_cool_down_seconds") or 0))
         except (TypeError, ValueError):
             cooldown = 0.0
-        record_enabled = bool(payload.get("discord_enable_message_record"))
         return {
             "description": _clean_text(payload.get("description")),
             "enabled": bool(payload.get("enabled", True)),
@@ -619,12 +614,9 @@ class DiscordMonitorStore:
             "discord_thread_id": thread_id,
             "discord_sender_id": sender_id,
             "discord_enable_media": bool(payload.get("discord_enable_media", True)),
-            "discord_enable_message_record": record_enabled,
-            "discord_message_record_ever_enabled": bool(
-                payload.get("discord_message_record_ever_enabled") or record_enabled
-            ),
+            "notification": SocialMonitorNotification.model_validate(payload.get("notification", {})).model_dump(),
+            "discord_enable_message_record": True,
             "discord_keyword_mode": keyword_mode,
-            "discord_keyword_text": blacklist_text if keyword_mode == "blacklist" else whitelist_text if keyword_mode == "whitelist" else "",
             "discord_keyword_blacklist_text": blacklist_text,
             "discord_keyword_whitelist_text": whitelist_text,
             "discord_keywords": keywords,
@@ -675,6 +667,8 @@ class DiscordMonitorStore:
             if not isinstance(previous, dict):
                 raise KeyError("discord_monitor_task_not_found")
             merged = {**previous, **{key: value for key, value in payload.items() if value is not None}}
+            if payload.get("notification") is not None:
+                merged["notification"] = {**previous["notification"], **payload["notification"]}
             task = self._normalize_task_payload_locked(merged)
             task["discord_task_group_id"] = self._assign_task_group_locked(
                 task_id,

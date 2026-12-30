@@ -71,6 +71,7 @@ const showTwitterAccountError = (error, fallbackKey = 'ui.app.text.social_accoun
   const detailMessageKeyMap = {
     twitter_account_label_required: 'ui.app.text.social_accounts_twitter_label_required_alert',
     twitter_account_bearer_token_required: 'ui.app.text.social_accounts_twitter_bearer_token_required_alert',
+    twitter_monitor_remote_stop_account_locked: 'ui.app.text.twitter_monitor_remote_stop_account_locked',
   }
   const messageKey = detailMessageKeyMap[detail]
   window.alert(messageKey ? tGlobal(messageKey) : detail || tGlobal(fallbackKey))
@@ -272,6 +273,9 @@ const handleDeleteAccount = async (accountId) => {
     if (selectedAccountId.value === currentAccount.id) selectedAccountId.value = ''
     ensureLayoutRows()
   } catch (error) {
+    if (getTwitterAccountErrorDetail(error) === 'twitter_monitor_remote_stop_account_locked') {
+      await refreshTwitterAccounts()
+    }
     showTwitterAccountError(error)
   }
 }

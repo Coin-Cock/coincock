@@ -1,12 +1,13 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 
-defineProps({ options: Array, selectedIds: Array, selectionSeparator: String })
+defineProps({ options: Array, selectedIds: Array, selectionSeparator: String, disabled: Boolean })
 const emit = defineEmits(['toggle-item'])
 const root = ref(null)
 const open = ref(false)
+defineExpose({ close: () => { open.value = false } })
 const closeOutside = (event) => {
-  if (!root.value.contains(event.target)) open.value = false
+  if (!root.value?.contains(event.target)) open.value = false
 }
 onMounted(() => window.addEventListener('pointerdown', closeOutside))
 onUnmounted(() => window.removeEventListener('pointerdown', closeOutside))
@@ -14,7 +15,7 @@ onUnmounted(() => window.removeEventListener('pointerdown', closeOutside))
 
 <template>
   <div ref="root" class="filter-select">
-    <button type="button" class="filter-select-trigger" :aria-expanded="open" @click="open = !open">
+    <button type="button" class="filter-select-trigger" :disabled="disabled" :aria-expanded="open && !disabled" @click="open = !open">
       <span>
         <template
           v-for="(item, index) in options.filter((option) => selectedIds.includes(option.id))"
@@ -31,7 +32,7 @@ onUnmounted(() => window.removeEventListener('pointerdown', closeOutside))
         />
       </svg>
     </button>
-    <div v-if="open" class="filter-select-menu">
+    <div v-if="open && !disabled" class="filter-select-menu">
       <template v-for="item in options" :key="item.id">
         <button
           type="button"

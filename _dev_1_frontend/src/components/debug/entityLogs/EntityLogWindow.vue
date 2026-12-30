@@ -10,9 +10,10 @@ import { useToast } from '@/composables/shared/useToast'
 const props = defineProps({
   entry: { type: Object, required: true },
   layer: { type: Number, required: true },
+  visible: { type: Boolean, required: true },
 })
 const emit = defineEmits(['activate', 'close'])
-const { downloading, showChildren, download, isChild, visibleEntries } = useEntityLogEntries(props.entry)
+const { downloading, showChildren, download, isChild, visibleEntries } = useEntityLogEntries(props.entry, () => props.visible)
 const element = ref(null)
 const body = ref(null)
 const x = ref(0)

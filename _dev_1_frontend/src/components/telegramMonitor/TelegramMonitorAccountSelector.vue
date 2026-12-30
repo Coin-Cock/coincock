@@ -79,30 +79,4 @@ const getAccountLabel = (account) => account?.nickname || account?.name || accou
   </div>
 </template>
 
-<style scoped>
-.telegram-monitor-account-panel {
-  padding: 0 6px 6px;
-}
-
-.telegram-monitor-account-panel__header {
-  margin-bottom: 0;
-  padding: 0;
-}
-
-.telegram-monitor-account-selector {
-  --account-selector-inline-end-reserve: 0;
-}
-
-.telegram-monitor-account-selector__chip {
-  border-color: color-mix(in srgb, #3390ec 72%, var(--border-color));
-  background: color-mix(in srgb, #3390ec 10%, var(--bg-input));
-  color: var(--text-primary);
-}
-
-.account-radio-input:checked + .telegram-monitor-account-selector__chip {
-  color: #3390ec;
-  border-color: #3390ec;
-  background: color-mix(in srgb, #3390ec 16%, var(--bg-card));
-  font-weight: 700;
-}
-</style>
+<style scoped src="./telegramMonitorAccountSelector.css"></style>

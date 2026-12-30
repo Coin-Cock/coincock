@@ -24,7 +24,15 @@
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
-  gap: 10px 14px;
+  gap: var(--order-entry-row-gap, 20px) var(--order-entry-column-gap, 20px);
+}
+
+.is-app-mobile-compact .social-monitor-order-panel .discord-monitor-task-config__form {
+  padding-inline: var(--order-entry-content-inset);
+}
+
+.discord-monitor-task-config__form > .social-monitor-task-settings-notifications {
+  margin-top: var(--order-entry-row-gap);
 }
 
 .discord-monitor-task-config label,
@@ -51,8 +59,6 @@
 }
 
 .discord-monitor-task-config__keywords {
-  display: grid;
-  gap: 6px;
   margin-top: 14px;
 }
 
@@ -341,7 +347,7 @@
 .discord-monitor-task-config__task-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 12px;
   padding: 10px 0 0;
 }
 
@@ -443,7 +449,7 @@
 }
 
 .discord-monitor-task-card-header__left {
-  gap: 4.5px;
+  gap: var(--task-card-drawer-icon-gap);
 }
 
 .discord-monitor-task-card-header__right {
@@ -620,7 +626,6 @@
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  margin-left: 3.5px;
 }
 
 .discord-monitor-task-card-header__alias-btn,
@@ -628,6 +633,10 @@
   position: relative;
   width: 13px;
   height: 13px;
+}
+
+.discord-monitor-task-card-header__copy-btn {
+  margin-inline-start: -2px;
 }
 
 .discord-monitor-task-card-header__alias-btn::after,
@@ -641,10 +650,6 @@
 .discord-monitor-task-card-header__copy-btn svg {
   width: 11px;
   height: 11px;
-}
-
-.discord-monitor-task-card-header__copy-btn {
-  margin-left: 1px;
 }
 
 .discord-monitor-task-card-header__alias-popup {
@@ -842,7 +847,7 @@
   display: flex;
   min-width: 0;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--task-card-label-gap);
 }
 
 .discord-monitor-task-card__label {
@@ -868,8 +873,7 @@
 }
 
 .discord-monitor-task-card__settings-label,
-.discord-monitor-task-card__settings-check,
-.discord-monitor-task-card__settings-keywords {
+.discord-monitor-task-card__settings-check {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
@@ -880,16 +884,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.discord-monitor-task-card__settings-keywords {
-  display: grid;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.discord-monitor-task-card__settings-keywords textarea {
-  min-height: 72px;
 }
 
 .discord-monitor-task-card__settings-toggle-group {
@@ -983,7 +977,7 @@
     justify-content: flex-end;
   }
 
-  .discord-monitor-task-card__meta-row {
+  .discord-monitor-task-card__meta-row:not(.has-keyword-fields) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

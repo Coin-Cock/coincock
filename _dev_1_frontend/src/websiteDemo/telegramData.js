@@ -42,6 +42,7 @@ export const telegramDemoResponses = [
     default_task_group_id: groupId,
   })],
   ['/telegram-monitor/chat-records', () => ({
+    pagination: { page: 1, total: 1, total_pages: 1 },
     records: [{
       telegram_record_id: 'demo-message-1', telegram_message_id: 1, telegram_monitor_task_id: taskId,
       telegram_account_id: accountId, telegram_target_card_id: channelId,

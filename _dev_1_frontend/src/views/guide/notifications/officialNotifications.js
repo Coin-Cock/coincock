@@ -120,25 +120,44 @@ async function fetchWithFreshIndex(load, signal) {
   }
 }
 
-async function loadOfficialNoticePage(requestedPage, pageSize, locale, signal, targetId) {
+async function loadOfficialNoticePage(requestedPage, pageSize, locale, signal, targetId, pageCache) {
   const { count, revision, notices: index } = await fetchOfficialNoticeIndex(signal)
   const targetPosition = targetId ? index.findIndex(({ id }) => id === targetId) : -1
   const totalPages = Math.max(1, Math.ceil(count / pageSize))
   const page = targetPosition >= 0
     ? Math.floor(targetPosition / pageSize) + 1
     : Math.min(requestedPage, totalPages)
-  const start = (page - 1) * pageSize
-  const end = Math.min(start + pageSize, count)
-  const notices = await fetchOfficialNoticeRange(revision, locale, start, end, signal)
-  if (notices.some(({ id }, offset) => id !== index[start + offset].id)) {
-    throw new Error('Notification page does not match the index')
+  const key = (number) => `${revision}:${locale}:${pageSize}:${number}`
+  const neighbors = [page - 1, page + 1].filter((number) => number >= 1 && number <= totalPages)
+  const keep = new Set([page, ...neighbors].map(key))
+  for (const cacheKey of pageCache.keys()) {
+    if (!keep.has(cacheKey)) pageCache.delete(cacheKey)
   }
-  return { page, totalPages, notices, targetFound: targetPosition >= 0 }
+
+  const loadPageBody = async (number, pageSignal) => {
+    const cacheKey = key(number)
+    if (pageCache.has(cacheKey)) return pageCache.get(cacheKey)
+    const start = (number - 1) * pageSize
+    const end = Math.min(start + pageSize, count)
+    const notices = await fetchOfficialNoticeRange(revision, locale, start, end, pageSignal)
+    if (notices.some(({ id }, offset) => id !== index[start + offset].id)) {
+      throw new Error('Notification page does not match the index')
+    }
+    pageSignal.throwIfAborted()
+    pageCache.set(cacheKey, notices)
+    return notices
+  }
+
+  const notices = await loadPageBody(page, signal)
+  const prefetch = (prefetchSignal) => Promise.allSettled(neighbors.map((number) =>
+    loadPageBody(number, prefetchSignal),
+  ))
+  return { page, totalPages, notices, targetFound: targetPosition >= 0, prefetch }
 }
 
-export function fetchOfficialNoticePage(requestedPage, pageSize, locale, signal, targetId) {
+export function fetchOfficialNoticePage(requestedPage, pageSize, locale, signal, targetId, pageCache) {
   return fetchWithFreshIndex((attemptSignal) =>
-    loadOfficialNoticePage(requestedPage, pageSize, locale, attemptSignal, targetId), signal)
+    loadOfficialNoticePage(requestedPage, pageSize, locale, attemptSignal, targetId, pageCache), signal)
 }
 
 export function fetchPublishedNoticeIds(signal) {

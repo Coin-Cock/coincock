@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 from main_modules.monitor_archive_store import MonitorArchive, delete_unused_attachments
+from main_modules.social_monitor_keyword_rules import match_keyword_lists
 from main_app.log_text import log_message
+from main_app.social_monitor_log_text import monitor_log_entry, monitor_log_field
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from main_app.monitor_credentials import MonitorCredentialError
 
@@ -20,6 +22,8 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from telethon import TelegramClient, errors, functions, types
+from telegram_monitor.telegram_past_search import TelegramPastSearch, message_topic
+from telegram_monitor.telegram_monitor_paths import TELEGRAM_MONITOR_HOME_DIR
 
 from telegram_monitor.telegram_monitor_paths import (
     TELEGRAM_MONITOR_CHAT_RECORD_DIR,
@@ -46,6 +50,7 @@ from telegram_monitor.telegram_monitor_store import (
     telegram_monitor_utc_now_iso,
 )
 from telegram_monitor.telegram_monitor_bridge import dispatch_telegram_monitor_event
+from strategies.alert_modules.social_monitor_notifications import notification_changes, notify_social_monitor_trigger
 from telegram_monitor.telegram_monitor_id import normalize_telegram_monitor_id
 
 
@@ -271,12 +276,20 @@ def _telegram_monitor_log_change(label: str, before: Any, after: Any) -> str:
 
 
 def _telegram_monitor_log_join(parts: List[str]) -> str:
-    return " | ".join(part for part in parts if str(part or "").strip())
+    lines = [part for part in parts if str(part or "").strip()]
+    return monitor_log_entry(*lines) if lines else ""
 
 
 def _telegram_monitor_task_tag(task_id: Any) -> str:
     normalized_id = normalize_telegram_monitor_id(task_id)
     return f"{TELEGRAM_MONITOR_LOG_TAG_TASK}-{normalized_id}" if normalized_id else TELEGRAM_MONITOR_LOG_TAG_TASK
+
+
+def _telegram_task_log(task: Dict[str, Any], title: str, *sections: str) -> None:
+    telegram_monitor_log(
+        _telegram_monitor_task_tag(task.get("telegram_monitor_task_id")),
+        monitor_log_entry(title, monitor_log_field("account", task.get("telegram_account_id")), *sections, prefix="TG"),
+    )
 
 
 def _telegram_monitor_task_status_text(task: Dict[str, Any]) -> str:
@@ -482,35 +495,6 @@ def _telegram_monitor_topic_name_map(task: Dict[str, Any]) -> Dict[int, str]:
     return result
 
 
-def _telegram_monitor_int_or_none(value: Any) -> Optional[int]:
-    if value in [None, ""]:
-        return None
-    try:
-        normalized_value = int(value)
-    except (TypeError, ValueError):
-        return None
-    return normalized_value if normalized_value > 0 else None
-
-
-def _telegram_monitor_task_has_initial_topic(task: Dict[str, Any]) -> bool:
-    return 1 in _telegram_monitor_topic_name_map(task)
-
-
-def _telegram_monitor_message_topic_id(task: Dict[str, Any], message: Any, is_private: bool) -> Optional[int]:
-    if is_private or message is None:
-        return None
-    reply_to = getattr(message, "reply_to", None)
-    reply_to_top_id = _telegram_monitor_int_or_none(getattr(reply_to, "reply_to_top_id", None)) if reply_to else None
-    if reply_to_top_id is not None:
-        return reply_to_top_id
-    reply_to_msg_id = _telegram_monitor_int_or_none(getattr(reply_to, "reply_to_msg_id", None)) if reply_to else None
-    if reply_to_msg_id is not None:
-        return reply_to_msg_id
-    if _telegram_monitor_task_has_initial_topic(task):
-        return 1
-    return None
-
-
 def _telegram_monitor_task_topics_text(task: Dict[str, Any]) -> str:
     if str(task.get("telegram_target_kind") or "").strip().lower() != "group":
         return fi18n('ui.backend.text.telegram_monitor_service_telegram_monitor_task_topics_text_001')
@@ -559,7 +543,7 @@ def _telegram_monitor_task_summary(task: Dict[str, Any]) -> str:
         cooldown_seconds = 0
     if cooldown_seconds > 0:
         parts.append(fi18n('ui.backend.text.telegram_monitor_service_telegram_monitor_task_summary_008', {'p0': str(_telegram_monitor_log_text(task.get('telegram_trigger_cool_down_seconds')))}))
-    return _telegram_monitor_log_join(parts)
+    return "\n".join(parts)
 
 
 def _telegram_monitor_task_changes(before: Dict[str, Any], after: Dict[str, Any]) -> List[str]:
@@ -696,98 +680,16 @@ def _telegram_monitor_match_keywords(
     telegram_negative_keywords: List[str],
     telegram_enable_keyword: bool,
 ) -> Dict[str, Any]:
-    text_lower = str(telegram_text or "").lower()
-    if not telegram_enable_keyword:
-        return {
-            "matched": True,
-            "negative_keyword": "",
-            "negative_keywords": [],
-            "keyword": "",
-            "keywords": [],
-        }
-
-    negative_matches = [
-        keyword_text
-        for keyword_text in telegram_negative_keywords
-        if _telegram_monitor_keyword_expression_matches(telegram_text=text_lower, expression=keyword_text)
-    ]
-    if negative_matches:
-        return {
-            "matched": False,
-            "negative_keyword": negative_matches[0],
-            "negative_keywords": negative_matches,
-            "keyword": "",
-            "keywords": [],
-        }
-
-    whitelist_expressions = [
-        str(telegram_keyword or "").strip()
-        for telegram_keyword in telegram_keywords
-        if str(telegram_keyword or "").strip()
-    ]
-    if not whitelist_expressions:
-        return {
-            "matched": True,
-            "negative_keyword": "",
-            "negative_keywords": [],
-            "keyword": "",
-            "keywords": [],
-        }
-
-    matched_keywords = [
-        keyword_text
-        for keyword_text in whitelist_expressions
-        if _telegram_monitor_keyword_expression_matches(telegram_text=text_lower, expression=keyword_text)
-    ]
-    if matched_keywords:
-        return {
-            "matched": True,
-            "negative_keyword": "",
-            "negative_keywords": [],
-            "keyword": matched_keywords[0],
-            "keywords": matched_keywords,
-        }
+    matched, whitelist, blacklist = match_keyword_lists(
+        telegram_text, telegram_keywords, telegram_negative_keywords
+    ) if telegram_enable_keyword else (True, [], [])
     return {
-        "matched": False,
-        "negative_keyword": "",
-        "negative_keywords": [],
-        "keyword": "",
-        "keywords": [],
+        "matched": matched,
+        "negative_keyword": blacklist[0] if blacklist else "",
+        "negative_keywords": blacklist,
+        "keyword": whitelist[0] if whitelist else "",
+        "keywords": whitelist,
     }
-
-
-def _telegram_monitor_keyword_expression_terms(expression: Any) -> List[str]:
-    text = str(expression or "").strip()
-    terms: List[str] = []
-    current = ""
-    index = 0
-    while index < len(text):
-        char = text[index]
-        next_char = text[index + 1] if index + 1 < len(text) else ""
-        if char == "\\" and next_char == "+":
-            current += "+"
-            index += 2
-            continue
-        if char == "+":
-            term = current.strip()
-            if term:
-                terms.append(term)
-            current = ""
-            index += 1
-            continue
-        current += char
-        index += 1
-    tail = current.strip()
-    if tail:
-        terms.append(tail)
-    return terms
-
-
-def _telegram_monitor_keyword_expression_matches(*, telegram_text: str, expression: Any) -> bool:
-    terms = _telegram_monitor_keyword_expression_terms(expression)
-    if not terms:
-        return False
-    return all(term.lower() in telegram_text for term in terms)
 
 
 def _telegram_monitor_trigger_keyword_summary(
@@ -808,27 +710,16 @@ def _telegram_monitor_trigger_log_message(
     telegram_event: Dict[str, Any],
 ) -> str:
     media_metadata = _telegram_monitor_media_metadata(telegram_event.get("telegram_media_path"))
+    parts = []
     if media_metadata.get("telegram_file_available"):
         file_label = log_message('telegram_monitor_telegram_monitor_service.telegram_monitor_trigger_log_message_04') if media_metadata.get("telegram_file_is_image") else log_message('telegram_monitor_telegram_monitor_service.telegram_monitor_trigger_log_message_03')
-        trigger_text = (
-            log_message(
-                'telegram_monitor_telegram_monitor_service.telegram_monitor_trigger_log_message_02',
-                f"{file_label}",
-                f"{_telegram_monitor_log_text(media_metadata.get('telegram_file_name'))}",
-            )
-        )
-    else:
-        trigger_text = log_message(
-            'telegram_monitor_telegram_monitor_service.telegram_monitor_trigger_log_message_01',
-            f"{_telegram_monitor_log_text(telegram_event.get('telegram_text'))}",
-        )
-    parts = [
-        trigger_text,
-    ]
+        parts.append(f"{file_label}: {_telegram_monitor_log_text(media_metadata.get('telegram_file_name'))}")
+    if telegram_event.get("telegram_text"):
+        parts.append(monitor_log_field("content", telegram_event["telegram_text"]))
     keyword_summary = _telegram_monitor_trigger_keyword_summary(telegram_task, telegram_event)
     if keyword_summary:
         parts.append(keyword_summary)
-    return _telegram_monitor_log_join(parts)
+    return "\n".join(parts)
 
 
 class TelegramMonitorService:
@@ -840,6 +731,11 @@ class TelegramMonitorService:
         self.telegram_service_lock = asyncio.Lock()
         self.telegram_capture_locks: Dict[str, asyncio.Lock] = {}
         self.telegram_chat_record_lock = threading.RLock()
+        self.past = TelegramPastSearch(
+            TELEGRAM_MONITOR_HOME_DIR / "past_messages", self._run_past_search,
+            telegram_monitor_store.get_telegram_monitor_card,
+            lambda key, *args: telegram_monitor_log("TG-PAST", log_message("telegram_past." + key, *args)),
+        )
         self._chat_archive = MonitorArchive(TELEGRAM_MONITOR_CHAT_RECORD_DIR / "telegram_messages.sqlite3", "telegram")
         telegram_log_settings = telegram_monitor_store.get_telegram_log_settings()
         telegram_monitor_log_manager.apply_telegram_log_settings(
@@ -879,6 +775,7 @@ class TelegramMonitorService:
 
     async def stop_telegram_runtime(self, *, persist_disabled: bool = True) -> Dict[str, Any]:
         async with self.telegram_service_lock:
+            await self.past.stop(self.past.state["job"])
             self.telegram_runtime_running = False
             try:
                 if persist_disabled:
@@ -901,11 +798,13 @@ class TelegramMonitorService:
             }
 
     async def _start_enabled_telegram_runners_locked(self, accounts: list[tuple[dict, str]]) -> List[Dict[str, Any]]:
-        start_results = []
+        runners = []
         for account, api_hash in accounts:
             if not account.get("enabled") or not account.get("authorized"):
                 continue
             telegram_account_id = str(account.get("telegram_account_id") or "").strip()
+            if telegram_account_id in self.telegram_auth_clients:
+                continue
             runner = self.telegram_runners.get(telegram_account_id)
             if runner is None:
                 runner = TelegramMonitorAccountRunner(
@@ -914,8 +813,23 @@ class TelegramMonitorService:
                     telegram_event_callback=self.process_telegram_event,
                 )
                 self.telegram_runners[telegram_account_id] = runner
-            start_results.append(await runner.start_telegram_runner())
-        return start_results
+            runners.append(runner)
+        return await asyncio.gather(*(runner.start_telegram_runner() for runner in runners))
+
+    async def _stop_telegram_account_runner_locked(self, account_id: str) -> None:
+        runner = self.telegram_runners.pop(account_id, None)
+        if runner is not None:
+            await runner.stop_telegram_runner()
+
+    async def _sync_telegram_account_runner(self, account_id: str) -> None:
+        async with self.telegram_service_lock:
+            await self._stop_telegram_account_runner_locked(account_id)
+            if not self.telegram_runtime_running or account_id in self.telegram_auth_clients:
+                return
+            account = telegram_monitor_store.get_telegram_account(account_id)
+            if account and account["enabled"] and account["authorized"]:
+                api_hash = telegram_monitor_store.get_telegram_account_api_hash(account)
+                await self._start_enabled_telegram_runners_locked([(account, api_hash)])
 
     async def _disconnect_all_telegram_runners(self) -> List[Dict[str, Any]]:
         stop_results = []
@@ -983,8 +897,6 @@ class TelegramMonitorService:
                 f"{_telegram_monitor_account_summary(telegram_account)}",
             ),
         )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
         return {"status": "ok", "account": telegram_account}
 
     async def update_telegram_account(self, telegram_account_id: str, payload: Any) -> Dict[str, Any]:
@@ -1004,16 +916,16 @@ class TelegramMonitorService:
                 '；'.join(changes) if changes else log_message('telegram_monitor_telegram_monitor_service.update_telegram_monitor_task_01'),
             ]),
         )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
+        connection_fields = ("enabled", "authorized", "api_id", "proxy")
+        if any(before_account.get(field) != telegram_account.get(field) for field in connection_fields):
+            await self._sync_telegram_account_runner(telegram_account["telegram_account_id"])
         return {"status": "ok", "account": telegram_account}
 
     async def delete_telegram_account(self, telegram_account_id: str) -> Dict[str, Any]:
         normalized_id = str(telegram_account_id or "").strip()
         account = telegram_monitor_store.delete_telegram_account(normalized_id)
-        runner = self.telegram_runners.pop(normalized_id, None)
-        if runner is not None:
-            await runner.stop_telegram_runner()
+        async with self.telegram_service_lock:
+            await self._stop_telegram_account_runner_locked(normalized_id)
         auth_state = self.telegram_auth_clients.pop(normalized_id, None)
         auth_client = auth_state.get("client") if isinstance(auth_state, dict) else None
         if auth_client is not None:
@@ -1051,8 +963,6 @@ class TelegramMonitorService:
                 f"{_telegram_monitor_account_summary(account)}",
             ),
         )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
         return {
             "status": "ok",
             "account": account,
@@ -1089,6 +999,13 @@ class TelegramMonitorService:
             telegram_lock = asyncio.Lock()
             self.telegram_capture_locks[normalized_id] = telegram_lock
         return telegram_lock
+
+    async def _run_past_search(self, account_id, fetch):
+        # Do not hold the capture lock during pagination or flood waits.
+        runner = self.telegram_runners.get(account_id)
+        if runner and runner.telegram_client and runner.telegram_client.is_connected():
+            return await fetch(runner.telegram_client)
+        return await self._run_with_telegram_capture_client(account_id, fetch)
 
     async def _run_with_telegram_capture_client(self, telegram_account_id: str, callback: Any) -> Any:
         normalized_id = str(telegram_account_id or "").strip()
@@ -1141,7 +1058,13 @@ class TelegramMonitorService:
                 "bots": [],
             }
 
-        return await self._run_with_telegram_capture_client(telegram_account_id, collect_dialogs)
+        result = await self._run_with_telegram_capture_client(telegram_account_id, collect_dialogs)
+        telegram_monitor_log(TELEGRAM_MONITOR_LOG_TAG_API, monitor_log_entry(
+            log_message("social_monitor.capture_completed"),
+            monitor_log_field("account", telegram_account_id),
+            monitor_log_field("count", sum(len(result[key]) for key in ("groups", "channels", "private_chats"))),
+        ))
+        return result
 
     async def list_telegram_capture_participants(self, telegram_account_id: str, peer_id: Any) -> Dict[str, Any]:
         normalized_peer_id = int(peer_id or 0)
@@ -1188,7 +1111,14 @@ class TelegramMonitorService:
                 "reason": "",
             }
 
-        return await self._run_with_telegram_capture_client(telegram_account_id, collect_participants)
+        result = await self._run_with_telegram_capture_client(telegram_account_id, collect_participants)
+        if not result.get("unavailable"):
+            telegram_monitor_log(TELEGRAM_MONITOR_LOG_TAG_API, monitor_log_entry(
+                log_message("social_monitor.capture_members_completed"),
+                monitor_log_field("account", telegram_account_id), monitor_log_field("target", normalized_peer_id),
+                monitor_log_field("count", len(result["items"])),
+            ))
+        return result
 
     async def list_telegram_capture_topics(self, telegram_account_id: str, peer_id: Any) -> Dict[str, Any]:
         normalized_peer_id = int(peer_id or 0)
@@ -1261,7 +1191,14 @@ class TelegramMonitorService:
                 "reason": "",
             }
 
-        return await self._run_with_telegram_capture_client(telegram_account_id, collect_topics)
+        result = await self._run_with_telegram_capture_client(telegram_account_id, collect_topics)
+        if not result.get("unavailable"):
+            telegram_monitor_log(TELEGRAM_MONITOR_LOG_TAG_API, monitor_log_entry(
+                log_message("social_monitor.capture_topics_completed"),
+                monitor_log_field("account", telegram_account_id), monitor_log_field("target", normalized_peer_id),
+                monitor_log_field("count", len(result["items"])),
+            ))
+        return result
 
     def list_telegram_monitor_cards(self) -> Dict[str, Any]:
         return {
@@ -1356,10 +1293,18 @@ class TelegramMonitorService:
         )
         return {"status": "ok", "card": card}
 
-    def delete_telegram_monitor_card(self, telegram_card_id: str) -> Dict[str, Any]:
+    def delete_telegram_monitor_card(self, telegram_card_id: str, confirm_past: bool) -> Dict[str, Any]:
+        telegram_card_id = telegram_card_id.strip()
+        self.past.guard(telegram_card_id)
         before_card = telegram_monitor_store.get_telegram_monitor_card(telegram_card_id) or {}
+        has_history = (before_card.get("telegram_card_type") == "private_chat"
+                       and self.past.store.page(telegram_card_id, 1, 1)["total"])
+        if has_history and not confirm_past:
+            raise ValueError("confirm_past")
         try:
             card = telegram_monitor_store.delete_telegram_monitor_card(telegram_card_id)
+            if has_history:
+                self.past.store.delete(telegram_card_id)
         except ValueError as exc:
             if str(exc) == "telegram_monitor_card_in_use":
                 telegram_monitor_log(
@@ -1598,6 +1543,8 @@ class TelegramMonitorService:
         phone = str(request_payload.get("phone") or telegram_account.get("phone") or "").strip()
         if not phone:
             raise ValueError("telegram_phone_required")
+        async with self.telegram_service_lock:
+            await self._stop_telegram_account_runner_locked(telegram_account_id)
         existing_auth = self.telegram_auth_clients.pop(telegram_account_id, None)
         if existing_auth and existing_auth.get("client"):
             try:
@@ -1609,8 +1556,7 @@ class TelegramMonitorService:
             me = await telegram_client.get_me()
             await telegram_client.disconnect()
             telegram_account = self._mark_telegram_account_authorized_from_user(telegram_account_id, me)
-            if self.telegram_runtime_running:
-                await self.reload_telegram_runtime()
+            await self._sync_telegram_account_runner(telegram_account["telegram_account_id"])
             return {"status": "authorized", "account": telegram_account}
         sent_code = await telegram_client.send_code_request(
             phone,
@@ -1670,8 +1616,7 @@ class TelegramMonitorService:
                 f"{_telegram_monitor_account_summary(telegram_account)}",
             ),
         )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
+        await self._sync_telegram_account_runner(telegram_account["telegram_account_id"])
         return {
             "status": "authorized",
             "account": telegram_account,
@@ -1696,8 +1641,7 @@ class TelegramMonitorService:
                 f"{_telegram_monitor_account_summary(telegram_account)}",
             ),
         )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
+        await self._sync_telegram_account_runner(telegram_account["telegram_account_id"])
         return {
             "status": "authorized",
             "account": telegram_account,
@@ -1773,7 +1717,7 @@ class TelegramMonitorService:
         if changes:
             telegram_monitor_log(
                 TELEGRAM_MONITOR_LOG_TAG_SYS,
-                _telegram_monitor_log_join([log_message('telegram_monitor_telegram_monitor_service.update_telegram_log_settings_01'), '；'.join(changes)]),
+                monitor_log_entry(log_message("social_monitor.settings_updated"), *changes, prefix="TG"),
             )
         return response
 
@@ -1823,49 +1767,32 @@ class TelegramMonitorService:
 
     async def create_telegram_monitor_task(self, payload: Any) -> Dict[str, Any]:
         task = telegram_monitor_store.create_telegram_monitor_task(_telegram_monitor_model_dict(payload))
-        telegram_monitor_log(
-            _telegram_monitor_task_tag(task.get("telegram_monitor_task_id")),
-            log_message(
-                'telegram_monitor_telegram_monitor_service.create_telegram_monitor_task_01',
-                f"{_telegram_monitor_task_summary(task)}",
-            ),
-        )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
+        _telegram_task_log(task, log_message("social_monitor.task_created"), _telegram_monitor_task_summary(task))
         return {"status": "ok", "task": self._telegram_monitor_task_public_snapshot(task)}
 
     async def update_telegram_monitor_task(self, telegram_monitor_task_id: str, payload: Any) -> Dict[str, Any]:
         before_task = telegram_monitor_store.get_telegram_monitor_task(telegram_monitor_task_id) or {}
+        updates = _telegram_monitor_model_dict(payload)
         task = telegram_monitor_store.update_telegram_monitor_task(
             telegram_monitor_task_id,
-            _telegram_monitor_model_dict(payload),
+            updates,
         )
         changes = _telegram_monitor_task_changes(before_task, task)
-        action = fi18n('ui.backend.text.telegram_monitor_service_update_telegram_monitor_task_001')
+        changes.extend(notification_changes(before_task["notification"], task["notification"]))
+        action = "task_updated"
         if before_task.get("enabled") != task.get("enabled"):
-            action = fi18n('ui.backend.text.telegram_monitor_service_telegram_monitor_task_status_text_001') if bool(task.get("enabled")) else fi18n('ui.backend.text.telegram_monitor_service_telegram_monitor_task_status_text_002')
-        telegram_monitor_log(
-            _telegram_monitor_task_tag(task.get("telegram_monitor_task_id") or telegram_monitor_task_id),
-            _telegram_monitor_log_join([
-                log_message('telegram_monitor_telegram_monitor_service.update_telegram_monitor_task_02', f"{action}"),
-                '；'.join(changes) if changes else log_message('telegram_monitor_telegram_monitor_service.update_telegram_monitor_task_01'),
-            ]),
+            action = "task_resumed" if task.get("enabled") else "task_paused"
+        _telegram_task_log(
+            task, log_message(f"social_monitor.{action}"),
+            monitor_log_field("task", _telegram_monitor_task_display_label(task)),
+            *(changes or [log_message('telegram_monitor_telegram_monitor_service.update_telegram_monitor_task_01')]),
         )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
         return {"status": "ok", "task": self._telegram_monitor_task_public_snapshot(task)}
 
     async def delete_telegram_monitor_task(self, telegram_monitor_task_id: str) -> Dict[str, Any]:
         task = telegram_monitor_store.delete_telegram_monitor_task(telegram_monitor_task_id)
-        telegram_monitor_log(
-            _telegram_monitor_task_tag(task.get("telegram_monitor_task_id") or telegram_monitor_task_id),
-            log_message(
-                'telegram_monitor_telegram_monitor_service.delete_telegram_monitor_task_01',
-                f"{_telegram_monitor_task_summary(task)}",
-            ),
-        )
-        if self.telegram_runtime_running:
-            await self.reload_telegram_runtime()
+        _telegram_task_log(task, log_message("social_monitor.task_deleted"), _telegram_monitor_task_summary(task))
+        self.telegram_last_trigger_monotonic.pop(task["telegram_monitor_task_id"], None)
         return {"status": "ok", "task": self._telegram_monitor_task_public_snapshot(task)}
 
     def create_telegram_monitor_task_group(self, payload: Any) -> Dict[str, Any]:
@@ -1998,12 +1925,6 @@ class TelegramMonitorService:
         telegram_task: Dict[str, Any],
         telegram_event: Dict[str, Any],
     ) -> None:
-        has_downloaded_file = bool(
-            telegram_task.get("telegram_enable_media")
-            and str(telegram_event.get("telegram_media_path") or "").strip()
-        )
-        if not bool(telegram_task.get("telegram_enable_message_record")) and not has_downloaded_file:
-            return
         task_id = str(telegram_task.get("telegram_monitor_task_id") or "").strip()
         if not task_id:
             return
@@ -2037,6 +1958,7 @@ class TelegramMonitorService:
             "telegram_media_kind": str(telegram_event.get("telegram_media_kind") or ""),
             "telegram_media_path": str(telegram_event.get("telegram_media_path") or ""),
             "telegram_keyword": str(telegram_event.get("telegram_keyword") or ""),
+            "telegram_matched_keywords": telegram_event["telegram_matched_keywords"],
             "received_at": str(telegram_event.get("received_at") or telegram_monitor_utc_now_iso()),
             "created_at": telegram_monitor_utc_now_iso(),
         }
@@ -2049,9 +1971,10 @@ class TelegramMonitorService:
             limit = self._read_telegram_monitor_chat_record_settings_locked()["max_records"]
             self._finish_chat_record_prune(*self._chat_archive.append(record, [path] if path else [], limit))
 
-    def list_telegram_monitor_chat_records(self, telegram_account_id: str = "", limit: int = 500) -> Dict[str, Any]:
+    def list_telegram_monitor_chat_records(
+        self, telegram_account_id: str, page: int, page_size: int, object_key: str, locate_id: str = "",
+    ) -> Dict[str, Any]:
         normalized_account_id = str(telegram_account_id or "").strip()
-        normalized_limit = max(1, min(int(limit or 500), 2000))
         tasks = telegram_monitor_store.list_telegram_monitor_tasks()
         task_map = {
             str(task.get("telegram_monitor_task_id") or "").strip(): task
@@ -2061,7 +1984,10 @@ class TelegramMonitorService:
 
         records: List[Dict[str, Any]] = []
         with self.telegram_chat_record_lock:
-            for record in self._chat_archive.recent(normalized_account_id, normalized_limit):
+            page_records, pagination = self._chat_archive.page(
+                normalized_account_id, page, page_size, object_key=object_key, locate_id=locate_id,
+            )
+            for record in page_records:
                 task_id = str(record.get("telegram_monitor_task_id") or "").strip()
                 task = task_map.get(task_id)
                 task_exists = isinstance(task, dict)
@@ -2082,7 +2008,7 @@ class TelegramMonitorService:
         return {
             "status": "ok",
             "records": records,
-            "limit": normalized_limit,
+            "pagination": pagination,
             "storage_usage": self._telegram_monitor_chat_record_storage_usage_locked(),
         }
 
@@ -2386,8 +2312,11 @@ class TelegramMonitorService:
             )
             if not telegram_event:
                 continue
-            telegram_monitor_log(
-                _telegram_monitor_task_tag(telegram_event.get("telegram_monitor_task_id")),
+            _telegram_task_log(
+                telegram_task, log_message("social_monitor.task_triggered"),
+                monitor_log_field("target", _telegram_monitor_task_monitor_object_text(telegram_task)),
+                monitor_log_field("message_id", telegram_event.get("telegram_message_id")),
+                monitor_log_field("author", telegram_event.get("telegram_sender_id")),
                 _telegram_monitor_trigger_log_message(telegram_task, telegram_event),
             )
             telegram_monitor_store.add_telegram_monitor_event(telegram_event)
@@ -2397,23 +2326,10 @@ class TelegramMonitorService:
                     telegram_event=telegram_event,
                 )
             except Exception as exc:
-                telegram_monitor_log(
-                    _telegram_monitor_task_tag(telegram_task.get("telegram_monitor_task_id")),
-                    _telegram_monitor_log_join([
-                        log_message('telegram_monitor_telegram_monitor_service.process_telegram_event_04'),
-                        log_message(
-                            'telegram_monitor_telegram_monitor_service.process_telegram_event_03',
-                            f"{_telegram_monitor_log_text(telegram_task.get('telegram_monitor_task_id'))}",
-                        ),
-                        log_message(
-                            'telegram_monitor_telegram_monitor_service.process_telegram_event_02',
-                            f"{_telegram_monitor_log_text(telegram_event.get('telegram_message_id'))}",
-                        ),
-                        log_message(
-                            'telegram_monitor_telegram_monitor_service.process_telegram_event_01',
-                            f"{_telegram_monitor_log_text(exc)}",
-                        ),
-                    ]),
+                _telegram_task_log(
+                    telegram_task, log_message("social_monitor.record_failed"),
+                    monitor_log_field("message_id", telegram_event.get("telegram_message_id")),
+                    monitor_log_field("error_type", type(exc).__name__),
                 )
             await dispatch_telegram_monitor_event(telegram_event)
 
@@ -2450,7 +2366,10 @@ class TelegramMonitorService:
             and not bool(getattr(event, "is_group", False))
             and is_anonymous_message
         )
-        topic_id = _telegram_monitor_message_topic_id(telegram_task, message, is_private)
+        topic_id = None
+        if not is_private and telegram_task.get("telegram_target_kind") == "group":
+            topic_id = message_topic(message, bool(getattr(getattr(event, "chat", None), "forum", False))
+                                     or bool(_telegram_monitor_topic_name_map(telegram_task)))
 
         sender_match_mode = str(telegram_task.get("telegram_sender_match_mode") or "any").strip().lower()
         if sender_match_mode not in TELEGRAM_MONITOR_SENDER_MATCH_MODES:
@@ -2505,6 +2424,8 @@ class TelegramMonitorService:
                 return None
             self.telegram_last_trigger_monotonic[task_id] = loop_time
 
+        event_id = f"{task_id}_{_telegram_event_utc_now_compact()}"
+        notify_social_monitor_trigger("telegram", telegram_task, event_id)
         media_path = ""
         media_kind = ""
         if getattr(event, "media", None):
@@ -2517,6 +2438,10 @@ class TelegramMonitorService:
                 except Exception as exc:
                     media_path = ""
                     media_kind = f"{media_kind}:download_failed:{exc}"
+                    _telegram_task_log(
+                        telegram_task, log_message("social_monitor.media_failed"),
+                        monitor_log_field("error_type", type(exc).__name__),
+                    )
 
         message_id = getattr(event, "id", None) or getattr(message, "id", None)
         received_at = telegram_monitor_utc_now_iso()
@@ -2537,7 +2462,7 @@ class TelegramMonitorService:
             "telegram_is_channel_broadcast": is_channel_broadcast,
             "telegram_sender_match_mode": sender_match_mode,
             "received_at": received_at,
-            "telegram_event_id": f"{task_id}_{_telegram_event_utc_now_compact()}",
+            "telegram_event_id": event_id,
         }
 
 

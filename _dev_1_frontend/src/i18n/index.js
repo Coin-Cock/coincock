@@ -11,8 +11,6 @@ const SUPPORTED_LOCALE_SET = new Set(SUPPORTED_LOCALES)
 const REQUIRED_NAMESPACES = Object.freeze(['ui', 'strategy', 'plan'])
 
 const messageLoaders = import.meta.glob('./messages/*/*.json')
-const messages = {}
-const loadedLocales = new Set()
 
 const getLocaleNamespacePath = (locale, namespace) => `./messages/${locale}/${namespace}.json`
 
@@ -48,17 +46,15 @@ const readInitialLocale = () => {
 
 const initialLocale = readInitialLocale()
 
-const i18n = createI18n({
+// 热更新时，组件中的 $t 和重新导入的 tGlobal 必须共用应用已安装的实例。
+const i18n = import.meta.hot?.data.i18n ?? createI18n({
   legacy: false,
   locale: initialLocale,
   fallbackLocale: DEFAULT_LOCALE,
   messages: {},
 })
 
-export const loadLocaleMessages = async (rawLocale) => {
-  const locale = resolveLocale(rawLocale)
-  if (loadedLocales.has(locale)) return locale
-
+const installLocaleMessages = async (locale) => {
   const namespaceMessages = {}
   for (const namespace of REQUIRED_NAMESPACES) {
     const modulePath = getLocaleNamespacePath(locale, namespace)
@@ -71,9 +67,20 @@ export const loadLocaleMessages = async (rawLocale) => {
     namespaceMessages[namespace] = extractModuleMessages(moduleValue)
   }
 
-  messages[locale] = namespaceMessages
   i18n.global.setLocaleMessage(locale, namespaceMessages)
-  loadedLocales.add(locale)
+}
+
+if (import.meta.hot) {
+  import.meta.hot.data.i18n = i18n
+  import.meta.hot.accept()
+  for (const locale of i18n.global.availableLocales) {
+    void installLocaleMessages(locale)
+  }
+}
+
+export const loadLocaleMessages = async (rawLocale) => {
+  const locale = resolveLocale(rawLocale)
+  if (!i18n.global.availableLocales.includes(locale)) await installLocaleMessages(locale)
   return locale
 }
 

@@ -2,6 +2,7 @@
 import { useLadderForm, ladderText } from '@/components/strategies/ladder/useLadderForm'
 import PriceRangeDirectionGlyph from '@/components/shared/PriceRangeDirectionGlyph.vue'
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
 import { tGlobal } from '@/i18n'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -434,8 +435,7 @@ const limitHandleAmountTabKey = (event) => {
     limitHandlePmAmountTab(event)
     return
   }
-  event?.preventDefault()
-  emit('handleAmountTab')
+  handlePositionDataAmountTab(event, () => emit('handleAmountTab'))
 }
 
 const limitHandlePmAmountSliderChange = (pct) => {
@@ -957,6 +957,11 @@ const previewSmallReason = computed(() => props.orderMode === 'BY_QUOTE' ? 'amou
           <span v-if="isPredictionMarket && limitPmShowAmountMaxTools && !isLocked('amount')" class="max-btn" @click="limitFillPmMaxShares"
             >MAX</span
           >
+          <GetPositionDataButton
+            v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showSlider && !isLocked('amount')"
+            :account-id="selectedAccount"
+            :market-type="marketType"
+          />
         </div>
       </div>
     </div>

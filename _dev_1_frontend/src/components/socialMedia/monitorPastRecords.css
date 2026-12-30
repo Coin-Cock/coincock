@@ -1,0 +1,62 @@
+.past-table {
+  overflow: auto;
+  max-height: 65vh;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-body) 60%, black);
+}
+[data-theme='light'] .past-table { background: var(--bg-input); }
+table {
+  --past-metadata-width: 5.5rem;
+  width: 100%;
+  min-width: calc(var(--past-metadata-width) * 3.5 + 32ch + 24px);
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: 12px;
+}
+.past-metadata-column { width: var(--past-metadata-width); }
+thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  clip-path: inset(0 round var(--record-table-header-radius));
+}
+th, td {
+  padding-inline: 12px;
+  text-align: left;
+}
+th {
+  height: 38px;
+  font-weight: inherit;
+}
+.past-delete-column { width: calc(var(--past-metadata-width) / 2); }
+.past-delete-cell { padding-inline: 4px; text-align: center; }
+.past-delete-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.past-delete-all { border-color: var(--accent-red); color: var(--accent-red); }
+.past-delete-all:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-red) 12%, transparent);
+}
+td:not(.past-body, .past-empty) { font-variant-numeric: tabular-nums; }
+td {
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+tr:last-child td { border-bottom: 0; }
+.past-empty { padding: 24px; text-align: center; }
+.past-body {
+  color: var(--text-primary);
+}
+.past-body span { white-space: pre-wrap; }
+:is(.past-id, .past-file, .past-empty button) { padding: 0; background: transparent; border: 0; font: inherit; color: var(--accent-gold); cursor: pointer; }
+:is(.past-id, .past-file, .past-empty button):hover { color: var(--text-primary); }
+.past-id {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.past-file { vertical-align: text-bottom; margin-right: 4px; }
+.past-file svg { display: block; width: 16px; height: 16px; }
+.past-file:disabled { opacity: .5; cursor: progress; }

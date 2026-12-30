@@ -1,4 +1,5 @@
 from main_app.log_text import log_message
+from strategies.alert_modules.trigger_count import new_signal_triggers, start_signal_listening
 from exchanges.order_errors import is_insufficient_funds_error, is_post_only_rejection
 # strategies/signal.py | V2.3 - Shared exchange precision validation
 import asyncio
@@ -351,9 +352,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
     # Begin monitoring after validation succeeds.
     tasks_db[task_id]['progress'] = fi18n("ui.backend.text.pm_signal_listening")
     
-    last_trigger_signature = None
-    if target_task_id in tasks_db:
-        last_trigger_signature = tasks_db[target_task_id].get('error')
+    start_signal_listening(tasks_db[task_id], tasks_db.get(target_task_id, {}))
 
     triggered_count = 0
     listening_closed = False
@@ -376,6 +375,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                     if trigger_limit_mode in {'ONCE', 'NUM'}:
                         continue
                     listening_closed = False
+                    start_signal_listening(tasks_db[task_id], tasks_db.get(target_task_id, {}))
                     final_progress = ""
                     stats['stop_accepting_triggers'] = False
                     stats['stop_accepting_reason'] = ""
@@ -449,7 +449,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                     tasks_db[task_id]['error'] = fi18n("ui.backend.text.pm_signal_source_stopped", {"p0": target_task['status']})
                 break
 
-            if target_task['status'] not in ['RUNNING', 'COMPLETED', 'PAUSED']:
+            if target_task['status'] not in ['RUNNING', 'COMPLETED', 'PARTIAL', 'PAUSED']:
                 tasks_db[task_id]['progress'] = fi18n(
                     "ui.backend.text.signal_waiting_target_recover",
                     {"p0": target_task['status']},
@@ -457,16 +457,8 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 await asyncio.sleep(1)
                 continue
 
-            current_signature = target_task.get('error')
-            should_fire = False
-            
-            if current_signature != last_trigger_signature:
-                if current_signature and target_task.get('trigger_signal'):
-                    should_fire = True
-                    signal_log(task_id, log_message('strategies_signal.run_02', f"{current_signature}"))
-                last_trigger_signature = current_signature
-            
-            if should_fire:
+            for source_count in new_signal_triggers(tasks_db[task_id], target_task):
+                signal_log(task_id, log_message('strategies_signal.run_02', str(source_count)))
                 fire_idx = triggered_count + 1
                 dlog(f"SIGNAL-{task_id[-6:]}_{fire_idx}", log_message('strategies_signal.run_01'))
                 tasks_db[task_id]['status'] = 'RUNNING'
@@ -488,12 +480,19 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                     if fire_idx >= max_trigger_count:
                         listening_closed = True
                         final_progress = fi18n("ui.backend.text.trigger_count_reached", {"p0": fire_idx, "p1": max_trigger_count})
+                triggered_count = fire_idx
                 if listening_closed:
                     tasks_db[task_id]['status'] = 'SETTLING'
-                
-                if not listening_closed:
-                    tasks_db[task_id]['progress'] = fi18n("ui.backend.text.triggered_count_continue_listening", {"p0": fire_idx})
-                triggered_count = fire_idx
+                    break
+                tasks_db[task_id]['progress'] = fi18n("ui.backend.text.triggered_count_continue_listening", {"p0": fire_idx})
+
+            if not listening_closed and target_task['status'] in {'COMPLETED', 'PARTIAL'}:
+                if not triggered_count:
+                    tasks_db[task_id].update(status='COMPLETED', progress=fi18n("ui.backend.text.pm_signal_source_completed_no_trigger"))
+                    return
+                listening_closed = True
+                tasks_db[task_id]['status'] = 'SETTLING'
+                final_progress = fi18n("ui.backend.text.triggered_count", {"p0": triggered_count})
 
             await asyncio.sleep(0.5)
 

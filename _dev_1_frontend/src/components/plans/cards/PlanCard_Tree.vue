@@ -15,6 +15,7 @@ import {
 import { buildPlanThumbnailRows } from '../list/planThumbnailRows'
 import { useHandoffTreeStart } from './useHandoffTreeStart'
 import { useCancellingStatus } from '@/composables/tasks/useCancellingStatus'
+import { tradingPanelPreferences } from '@/composables/user/tradingPanelPreferences'
 
 const props = defineProps({
   tree: { type: Object, required: true },
@@ -146,6 +147,9 @@ const isStartTreePending = ref(false)
 const showAliasInput = ref(false)
 const aliasInputValue = ref('')
 const aliasInputRef = ref(null)
+const drawerActions = tradingPanelPreferences.planCardDrawerActions.model
+const shouldShowDrawerPin = computed(() => drawerActions.value.includes('PIN'))
+const shouldShowDrawerAlias = computed(() => drawerActions.value.includes('ALIAS'))
 const hoveredRenderedPlanId = ref('')
 
 const treeStatus = computed(() => props.tree?.treeStatus || { text: '--', class: 'waiting' })
@@ -459,6 +463,10 @@ const closeAliasInput = () => {
   aliasInputValue.value = props.treeAlias || ''
 }
 
+watch(shouldShowDrawerAlias, (visible) => {
+  if (!visible && showAliasInput.value) closeAliasInput()
+})
+
 const getPlanAlias = (plan) => props.allAliases?.[String(plan?.plan_id || '').trim()] || ''
 const buildTreeMemberThumbnailRows = (plan) =>
   buildPlanThumbnailRows(plan, {
@@ -487,10 +495,10 @@ const buildTreeMemberThumbnailRows = (plan) =>
           <div class="plan-tree-status-inline" :class="{ 'has-alias-popup': showAliasInput }">
             <span class="tag status" :class="treeStatus.class">{{ treeStatus.text }}</span>
             <div
-              v-if="!isPinned"
+              v-if="shouldShowDrawerPin"
               class="tool-icon-btn pin-btn"
               :class="{ active: isPinned }"
-              :title="$t('plan.base_plan_card.text.pin_to_top')"
+              :title="$t(isPinned ? 'plan.base_plan_card.text.is_pinned' : 'plan.base_plan_card.text.pin_to_top')"
               @click="handlePinClick"
             >
                 <svg
@@ -509,7 +517,7 @@ const buildTreeMemberThumbnailRows = (plan) =>
                 </svg>
               </div>
 
-              <div class="tool-emoji-wrapper">
+              <div v-if="shouldShowDrawerAlias" class="tool-emoji-wrapper">
                 <div
                   class="tool-icon-btn alias-btn"
                   :title="$t('plan.base_plan_card.tooltip.set_alias')"
@@ -549,27 +557,6 @@ const buildTreeMemberThumbnailRows = (plan) =>
               </div>
           </div>
 
-          <div
-            v-if="isPinned"
-            class="tool-icon-btn pin-btn pin-btn-persistent active"
-            :title="$t('plan.base_plan_card.text.is_pinned')"
-            @click="handlePinClick"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <g transform="rotate(45 12 12)">
-                <path d="M16 3H8v2h1v6l-2 2v2h10v-2l-2-2V5h1V3z" />
-                <line x1="12" y1="15" x2="12" y2="22" />
-              </g>
-            </svg>
-          </div>
         </div>
 
         <div class="ph-right">
@@ -837,7 +824,7 @@ const buildTreeMemberThumbnailRows = (plan) =>
   align-items: center;
   position: relative;
   margin-left: -4px;
-  gap: 9px;
+  gap: var(--task-card-drawer-icon-gap);
   height: 20px;
   --plan-tree-pin-btn-offset-y: 0px;
   --plan-tree-alias-btn-offset-y: 1px;
@@ -859,10 +846,16 @@ const buildTreeMemberThumbnailRows = (plan) =>
 }
 
 .plan-tree-header .plan-tree-status-inline > .pin-btn {
+  margin-left: 0;
   transform: translateY(var(--plan-tree-pin-btn-offset-y, 0px));
 }
 
+.plan-tree-header .plan-tree-status-inline > .pin-btn.active {
+  order: 1;
+}
+
 .plan-tree-header .plan-tree-status-inline .alias-btn {
+  margin-left: 0;
   transform: translateY(var(--plan-tree-alias-btn-offset-y, 1px));
 }
 

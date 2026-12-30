@@ -5,7 +5,6 @@ import { authorizationClientId } from '@/services/api/authorizationClient'
 import { authorizationState, credentialVersion, serverAddress } from '@/services/api/connection'
 import { isNative, isAppleMobile, isAppleStandalone } from '@/services/api/clientPlatform'
 import { isWebsiteDemo } from '@/websiteDemo/mode'
-import { readAlertNotificationOverrides } from '@/components/strategies/shared/alertTaskNotificationPrefs'
 import { ensureAlertWorker } from './alertWorker'
 
 export const showApplePushSettings = !isWebsiteDemo && !isNative && isAppleMobile
@@ -44,7 +43,6 @@ function saveSubscription(context, subscription, expectedFingerprint) {
     expected_fingerprint: expectedFingerprint,
     title: tGlobal('ui.alert_notifications.web_push_title'),
     body: tGlobal('ui.alert_notifications.web_push_body'),
-    task_preferences: readAlertNotificationOverrides(),
   })
 }
 
@@ -123,10 +121,4 @@ export async function toggleApplePush({ disable = false } = {}) {
   } finally {
     changing = false
   }
-}
-
-export async function updateApplePushTaskPreference(taskId, enabled) {
-  if (!applePushEnabled.value) return
-  const { endpoint } = applePushAvailable.value
-  await api.put(`${endpoint}/tasks/${encodeURIComponent(taskId)}`, { enabled })
 }

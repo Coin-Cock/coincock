@@ -11,10 +11,14 @@ import {
   convertAppTimeZoneLocalToUtcDate,
   formatDateTimeInAppTimeZone,
   getDateTimePartsInAppTimeZone,
+  getAppTimeZone,
 } from '@/utils/appDateTime'
 import AccountPagination from '@/components/account/AccountPagination.vue'
 import { useAccountRecordPaginationPreferences } from '@/composables/user/useAccountRecordPaginationPreferences'
 import { importProfitLossLedgers } from './profitLossLedgerImport'
+import ProfitLossRangeDialog from './ProfitLossRangeDialog.vue'
+import ProfitLossSearchPanel from './ProfitLossSearchPanel.vue'
+import { useProfitLossFilters } from './useProfitLossFilters'
 import ProfitLossTrendChart from '@/components/account/ProfitLossTrendChart.vue'
 import VisibilityIcon from '@/components/shared/VisibilityIcon.vue'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
@@ -396,7 +400,6 @@ const aggregateRecordsPage = ref(1)
 const ledgerDropdownRef = ref(null)
 const labelStatsOptionRef = ref(null)
 const ledgerRecordsTableRef = ref(null)
-const recordSearchInputRef = ref(null)
 const initialCapitalInputRef = ref(null)
 const recordAmountInputRef = ref(null)
 const recordAliasInputRef = ref(null)
@@ -411,7 +414,17 @@ const jumpHighlightedRecordId = ref('')
 const revealedTrendChartKeys = ref([])
 const revealedSensitiveValueKeys = ref([])
 const trendChartVisible = ref(readTrendChartVisible(activeLedgerId.value))
-const recordSearchVisible = ref(false)
+const filterPending = ref(false)
+const filterFailed = ref(false)
+const {
+  preferences, chinese, rangeText, rangeDialogOpen, recordSearchVisible, appliedProgram,
+  hasRange, scopedStats, awaitingSearch, saveRange, executeSearch, collapseSearch,
+} = useProfitLossFilters(activeLedgerId, () => {
+  if (isAggregateSelection.value) aggregateRecordsPage.value = 1
+  else ledgerRecordsPage.value = 1
+  void loadLedgers({ silent: true, pageOverride: 1, resetRecordPageCache: true })
+})
+const hideStats = computed(() => awaitingSearch.value || filterPending.value || filterFailed.value)
 
 const ledgerAliasDraft = ref('')
 const initialCapitalDraft = ref('')
@@ -419,8 +432,6 @@ const newRecordAmount = ref('')
 const newRecordAlias = ref('')
 const newLabelName = ref('')
 const renameRecordAliasDraft = ref('')
-const recordSearchDraft = ref('')
-const appliedRecordSearchKeyword = ref('')
 
 let temporarilyVisibleRecordTimerId = null
 let jumpHighlightedRecordTimerId = null
@@ -445,12 +456,6 @@ const clampPage = (page, totalPages) => {
   const numericPage = Number(page)
   if (!Number.isFinite(numericPage)) return 1
   return Math.min(normalizedTotalPages, Math.max(1, Math.trunc(numericPage)))
-}
-
-const paginateItems = (items, currentPage, pageSize) => {
-  const normalizedItems = Array.isArray(items) ? items : []
-  const startIndex = (currentPage - 1) * pageSize
-  return normalizedItems.slice(startIndex, startIndex + pageSize)
 }
 
 const ledgers = computed(() => (Array.isArray(snapshot.value?.items) ? snapshot.value.items : []))
@@ -493,10 +498,24 @@ const buildProfitLossRecordPageEntry = (payload) => ({
 const currentProfitLossRecordsPageNumber = computed(() =>
   isAggregateSelection.value ? aggregateRecordsPage.value : ledgerRecordsPage.value,
 )
+const requestLedgerPage = (options) => {
+  const params = buildLedgerRequestParams(options)
+  if (!hasRange.value && !appliedProgram.value.length) {
+    return api.get('/account/profit-loss-ledgers', { params })
+  }
+  const { start, end } = preferences.value.range
+  return api.post('/account/profit-loss-ledgers/query', {
+    start: start || null,
+    end: end || null,
+    program: appliedProgram.value,
+    language: chinese.value ? 'zh' : 'en',
+    direction_labels: Object.fromEntries(allLedgerLabelStatOptions.value
+      .filter(({ key }) => key.startsWith('pnl:'))
+      .map(({ key, name }) => [key, name])),
+  }, { params })
+}
 const fetchProfitLossRecordPage = async (targetPage) => {
-  const { data } = await api.get('/account/profit-loss-ledgers', {
-    params: buildLedgerRequestParams({ pageOverride: targetPage }),
-  })
+  const { data } = await requestLedgerPage({ pageOverride: targetPage })
   return buildProfitLossRecordPageEntry(data || {})
 }
 const {
@@ -526,9 +545,6 @@ const isActiveLedgerIncludedInAllStats = computed(
   () => activeLedger.value?.include_in_all_stats !== false,
 )
 const activeRecords = computed(() => (isLedgerSelected.value ? currentRecordPage.value.records : []))
-const ledgersIncludedInAllStats = computed(() =>
-  ledgers.value.filter((ledger) => ledger?.include_in_all_stats !== false),
-)
 const getResolvedRecordLabels = (record) => {
   if (Array.isArray(record?.resolved_labels)) return record.resolved_labels.filter(Boolean)
   const labelIds = Array.isArray(record?.label_ids) ? record.label_ids : []
@@ -536,24 +552,6 @@ const getResolvedRecordLabels = (record) => {
     .map((labelId) => activeLedgerLabelMap.value.get(String(labelId || '').trim()))
     .filter(Boolean)
 }
-const normalizeRecordSearchKeyword = (value) => String(value || '').trim().toLocaleLowerCase()
-const doesRecordMatchSearch = (record, keyword = appliedRecordSearchKeyword.value) => {
-  const normalizedKeyword = normalizeRecordSearchKeyword(keyword)
-  if (!normalizedKeyword) return true
-  const aliasText = normalizeRecordSearchKeyword(record?.alias)
-  if (aliasText.includes(normalizedKeyword)) return true
-  return getResolvedRecordLabels(record).some((label) =>
-    normalizeRecordSearchKeyword(label?.name).includes(normalizedKeyword),
-  )
-}
-const filterRecordsBySearchKeyword = (records) => {
-  const sourceRecords = Array.isArray(records) ? records : []
-  if (!appliedRecordSearchKeyword.value) return sourceRecords
-  return sourceRecords.filter((record) => doesRecordMatchSearch(record))
-}
-const filteredActiveRecords = computed(() =>
-  activeRecords.value,
-)
 const ledgerRecordsTotalPages = computed(() =>
   isLedgerSelected.value ? currentRecordPage.value.totalPages : 1,
 )
@@ -643,27 +641,6 @@ const allLedgerLabelStatOptions = computed(() => {
 const selectedLabelStatOptions = computed(() =>
   allLedgerLabelStatOptions.value.filter((item) => selectedLabelStatKeysSet.value.has(item.key)),
 )
-const labelStatsRequiredLabelIdsByLedger = computed(() => {
-  const ledgerToLabelMap = new Map()
-  const requiredLabelCount = selectedLabelStatKeysSet.value.size
-  if (!requiredLabelCount) return new Map()
-
-  for (const option of selectedLabelStatOptions.value) {
-    for (const source of option.source_labels || []) {
-      const ledgerId = String(source?.ledger_id || '').trim()
-      const labelId = String(source?.label_id || '').trim()
-      if (!ledgerId || !labelId) continue
-      if (!ledgerToLabelMap.has(ledgerId)) ledgerToLabelMap.set(ledgerId, new Map())
-      ledgerToLabelMap.get(ledgerId).set(option.key, labelId)
-    }
-  }
-
-  return new Map(
-    [...ledgerToLabelMap.entries()]
-      .filter(([, labelMap]) => labelMap.size === requiredLabelCount)
-      .map(([ledgerId, labelMap]) => [ledgerId, [...labelMap.values()]]),
-  )
-})
 const currentTrendChartRevealKey = computed(() =>
   isLedgerSelected.value
     ? String(activeLedger.value?.id || '').trim()
@@ -673,111 +650,8 @@ const currentTrendChartRevealKey = computed(() =>
 )
 const currentTrendChartStorageScopeKey = computed(() => currentTrendChartRevealKey.value)
 const currentSensitiveValueScopeKey = computed(() => currentTrendChartRevealKey.value)
-const buildFilteredLedgerStatsView = (ledger, filteredRecords) => {
-  const sourceRecords = Array.isArray(filteredRecords) ? filteredRecords : []
-  const initialCapitalText = String(ledger?.initial_capital_text ?? ledger?.initial_capital ?? '0')
-  const initialCapital = Number(initialCapitalText)
-  const totalPnl = sourceRecords.reduce(
-    (sum, record) => sum + Number(record?.realized_pnl_text ?? record?.realized_pnl ?? 0),
-    0,
-  )
-  const currentCapital = (Number.isFinite(initialCapital) ? initialCapital : 0) + totalPnl
-
-  return {
-    ...ledger,
-    records: sourceRecords,
-    total_realized_pnl: totalPnl,
-    total_realized_pnl_text: formatPlainNumberText(totalPnl),
-    current_capital: currentCapital,
-    current_capital_text: formatPlainNumberText(currentCapital),
-    record_count: sourceRecords.length,
-  }
-}
-const buildAggregateReadonlyRecord = (ledger, record, labelMap) => {
-  const recordLabelIds = (Array.isArray(record?.label_ids) ? record.label_ids : [])
-    .map((labelId) => String(labelId || '').trim())
-    .filter(Boolean)
-  const ledgerId = String(ledger?.id || '').trim()
-
-  return {
-    ...record,
-    source_key: `${ledgerId}:${String(record?.id || '').trim()}`,
-    source_ledger_id: ledgerId,
-    source_ledger_alias: String(ledger?.alias || '').trim(),
-    resolved_labels: recordLabelIds.map((labelId) => labelMap.get(labelId)).filter(Boolean),
-    sort_timestamp: new Date(record?.created_at || '').getTime(),
-  }
-}
-const sortAggregateReadonlyRecords = (items) =>
-  [...items].sort((left, right) => {
-    const leftTimestamp = Number.isFinite(left.sort_timestamp) ? left.sort_timestamp : 0
-    const rightTimestamp = Number.isFinite(right.sort_timestamp) ? right.sort_timestamp : 0
-    if (rightTimestamp !== leftTimestamp) return rightTimestamp - leftTimestamp
-    return String(right.source_key || '').localeCompare(String(left.source_key || ''))
-  })
-const labelStatsLedgers = computed(() =>
-  ledgers.value.flatMap((ledger) => {
-    const ledgerId = String(ledger?.id || '').trim()
-    const requiredLabelIds = labelStatsRequiredLabelIdsByLedger.value.get(ledgerId)
-    if (!ledgerId || !requiredLabelIds?.length) return []
-
-    const filteredRecords = (Array.isArray(ledger?.records) ? ledger.records : []).filter((record) =>
-      requiredLabelIds.every((labelId) =>
-        (Array.isArray(record?.label_ids) ? record.label_ids : []).some(
-          (recordLabelId) => String(recordLabelId || '').trim() === labelId,
-        ),
-      ),
-    )
-    if (!filteredRecords.length) return []
-    return [buildFilteredLedgerStatsView(ledger, filteredRecords)]
-  }),
-)
-const allLedgersRecords = computed(() => {
-  const items = []
-
-  for (const ledger of ledgersIncludedInAllStats.value) {
-    const labelMap = new Map(
-      (Array.isArray(ledger?.labels) ? ledger.labels : []).map((label) => [String(label?.id || '').trim(), label]),
-    )
-    for (const record of Array.isArray(ledger?.records) ? ledger.records : []) {
-      items.push(buildAggregateReadonlyRecord(ledger, record, labelMap))
-    }
-  }
-
-  return sortAggregateReadonlyRecords(items)
-})
-const selectedLedgers = computed(() => {
-  if (isLabelStatsSelected.value) return labelStatsLedgers.value
-  if (isAllLedgersSelected.value) return ledgersIncludedInAllStats.value
-  return activeLedger.value ? [activeLedger.value] : []
-})
-const labelStatsRecords = computed(() => {
-  const items = []
-
-  for (const ledger of ledgers.value) {
-    const ledgerId = String(ledger?.id || '').trim()
-    const requiredLabelIds = labelStatsRequiredLabelIdsByLedger.value.get(ledgerId)
-    if (!ledgerId || !requiredLabelIds?.length) continue
-
-    const labelMap = new Map(
-      (Array.isArray(ledger?.labels) ? ledger.labels : []).map((label) => [String(label?.id || '').trim(), label]),
-    )
-
-    for (const record of Array.isArray(ledger?.records) ? ledger.records : []) {
-      const recordLabelIds = (Array.isArray(record?.label_ids) ? record.label_ids : []).map((labelId) => String(labelId || '').trim())
-      if (!requiredLabelIds.every((labelId) => recordLabelIds.includes(labelId))) continue
-
-      items.push(buildAggregateReadonlyRecord(ledger, record, labelMap))
-    }
-  }
-
-  return sortAggregateReadonlyRecords(items)
-})
 const aggregateReadonlyRecords = computed(() =>
   isAggregateSelection.value ? currentRecordPage.value.records : [],
-)
-const filteredAggregateReadonlyRecords = computed(() =>
-  aggregateReadonlyRecords.value,
 )
 const aggregateRecordsTotalPages = computed(() =>
   isAggregateSelection.value ? currentRecordPage.value.totalPages : 1,
@@ -800,7 +674,7 @@ const isTrendChartRevealed = computed(() =>
   ),
 )
 const isTrendChartMasked = computed(
-  () => isTrendChartProtected.value && !isTrendChartRevealed.value,
+  () => !hideStats.value && isTrendChartProtected.value && !isTrendChartRevealed.value,
 )
 const hasLedgers = computed(() => ledgers.value.length > 0)
 const hasRegularLedgers = computed(() => regularLedgers.value.length > 0)
@@ -850,6 +724,8 @@ const resolveExistingLedgerId = (items, ...candidates) => {
 }
 
 const applySnapshot = (payload, { preferredLedgerId = '' } = {}) => {
+  filterPending.value = false
+  filterFailed.value = false
   const items = Array.isArray(payload?.items) ? payload.items : []
   const nextActiveFromPayload = String(payload?.active_ledger_id || '').trim()
   const nextRecordPage = payload?.record_page || snapshot.value.record_page
@@ -862,12 +738,17 @@ const applySnapshot = (payload, { preferredLedgerId = '' } = {}) => {
     chart_points: Array.isArray(payload?.chart_points) ? payload.chart_points : [],
   }
   recordPageMeta.value = buildProfitLossRecordPage(nextRecordPage)
+  const requestedLedgerId = activeLedgerId.value
   activeLedgerId.value = resolveExistingLedgerId(
     items,
     preferredLedgerId,
     activeLedgerId.value,
     nextActiveFromPayload,
   )
+  if (activeLedgerId.value !== requestedLedgerId && (requestedLedgerId || hasRange.value)) {
+    void loadLedgers({ silent: true, pageOverride: 1, resetRecordPageCache: true })
+    return
+  }
   const responsePage = Number(payload?.record_page?.page)
   if (Number.isFinite(responsePage) && responsePage > 0) {
     if (activeLedgerId.value === ALL_LEDGERS_OPTION_ID || activeLedgerId.value === LABEL_STATS_OPTION_ID) {
@@ -1245,66 +1126,6 @@ const parseRecordTimeInputToUtcIso = (rawValue) => {
   return utcDate.toISOString()
 }
 
-const summarizeLedgerStats = (ledger) => {
-  const records = Array.isArray(ledger?.records) ? ledger.records : []
-  let totalPnl = 0
-  let positiveCount = 0
-  let lossCount = 0
-  let profitAbsSum = 0
-  let lossAbsSum = 0
-
-  for (const record of records) {
-    const pnl = Number(record?.realized_pnl_text ?? record?.realized_pnl ?? 0)
-    if (!Number.isFinite(pnl)) continue
-    totalPnl += pnl
-    if (pnl < 0) {
-      lossCount += 1
-      lossAbsSum += Math.abs(pnl)
-    } else if (pnl > 0) {
-      positiveCount += 1
-      profitAbsSum += pnl
-    }
-  }
-
-  const initialCapital = Number(ledger?.initial_capital_text ?? ledger?.initial_capital ?? 0)
-  return {
-    currentCapital: (Number.isFinite(initialCapital) ? initialCapital : 0) + totalPnl,
-    totalPnl,
-    recordCount: records.length,
-    positiveCount,
-    lossCount,
-    profitAbsSum,
-    lossAbsSum,
-  }
-}
-
-const buildStatsFromLedgers = (items) => {
-  const source = Array.isArray(items) ? items : []
-  return source.reduce(
-    (summary, ledger) => {
-      const ledgerStats = summarizeLedgerStats(ledger)
-      summary.currentCapital += ledgerStats.currentCapital
-      summary.totalPnl += ledgerStats.totalPnl
-      summary.recordCount += ledgerStats.recordCount
-      summary.positiveCount += ledgerStats.positiveCount
-      summary.lossCount += ledgerStats.lossCount
-      summary.profitAbsSum += ledgerStats.profitAbsSum
-      summary.lossAbsSum += ledgerStats.lossAbsSum
-      return summary
-    },
-    {
-      currentCapital: 0,
-      totalPnl: 0,
-      recordCount: 0,
-      positiveCount: 0,
-      lossCount: 0,
-      profitAbsSum: 0,
-      lossAbsSum: 0,
-    },
-  )
-}
-
-const labelStatsSummary = computed(() => buildStatsFromLedgers(labelStatsLedgers.value))
 const normalizeSummaryStats = (summary) => ({
   currentCapital: Number(summary?.current_capital ?? summary?.currentCapital ?? 0) || 0,
   totalPnl: Number(summary?.total_realized_pnl ?? summary?.totalPnl ?? 0) || 0,
@@ -1574,38 +1395,6 @@ const shouldRenderLedgerLabelAsActive = (label) =>
 
 const isLabelColorVisible = (label, { force = false } = {}) =>
   Boolean(force || shouldRenderLedgerLabelAsActive(label))
-
-const resetRecordSearch = () => {
-  recordSearchVisible.value = false
-  recordSearchDraft.value = ''
-  appliedRecordSearchKeyword.value = ''
-}
-
-const applyRecordSearch = () => {
-  appliedRecordSearchKeyword.value = normalizeRecordSearchKeyword(recordSearchDraft.value)
-}
-
-const handleRecordSearchInput = (event) => {
-  recordSearchDraft.value = String(event?.target?.value || '')
-  if (!String(recordSearchDraft.value || '').trim()) {
-    appliedRecordSearchKeyword.value = ''
-  }
-}
-
-const handleRecordSearchKeydown = (event) => {
-  if (event?.key !== 'Enter') return
-  event.preventDefault()
-  applyRecordSearch()
-}
-
-const toggleRecordSearch = () => {
-  if (!recordSearchVisible.value) {
-    recordSearchVisible.value = true
-    void focusInputElement(recordSearchInputRef)
-    return
-  }
-  resetRecordSearch()
-}
 
 const toggleLedgerIncludeInAllStats = async () => {
   if (!activeLedger.value || togglingLedgerIncludeInAllStats.value) return
@@ -1992,7 +1781,7 @@ const jumpToLedgerRecord = (record) => {
   }
   activeLedgerId.value = ledgerId
   closeLedgerDropdown()
-  void loadLedgers({ silent: true, preferredLedgerId: ledgerId, targetRecordId: recordId })
+  void loadLedgers({ silent: true, preferredLedgerId: ledgerId, targetRecordId: recordId, resetRecordPageCache: true })
 }
 
 const handleLabelStatsRecordKeydown = (record, event) => {
@@ -2197,14 +1986,6 @@ const buildLedgerRequestParams = ({ pageOverride = null, targetRecordId = '' } =
     view,
     page: clampPage(page, Number.MAX_SAFE_INTEGER),
     page_size: resolvedProfitLossRecordsPageSize.value,
-    search: appliedRecordSearchKeyword.value,
-  }
-  if (params.search) {
-    const keyword = normalizeRecordSearchKeyword(params.search)
-    const matchingKeys = allLedgerLabelStatOptions.value
-      .filter(({ key, name }) => key.startsWith('pnl:') && normalizeRecordSearchKeyword(name).includes(keyword))
-      .map(({ key }) => key)
-    if (matchingKeys.length) params.search_label_keys = JSON.stringify(matchingKeys)
   }
   if (isLedgerSelected.value && activeLedgerId.value) {
     params.ledger_id = activeLedgerId.value
@@ -2238,16 +2019,19 @@ const loadLedgers = async ({
     errorText.value = ''
   }
   try {
-    if (resetRecordPageCache) clearProfitLossRecordPageCache()
+    if (resetRecordPageCache) {
+      filterPending.value = true
+      filterFailed.value = false
+      clearProfitLossRecordPageCache()
+    }
     if (targetRecordId) {
-      const { data } = await api.get('/account/profit-loss-ledgers', {
-        params: buildLedgerRequestParams({ pageOverride, targetRecordId }),
-      })
+      const { data } = await requestLedgerPage({ pageOverride, targetRecordId })
       if (requestSeq !== ledgerLoadRequestSeq) return
       const entry = buildProfitLossRecordPageEntry(data || {})
       clearProfitLossRecordPageCache()
       clearErrorText()
       applySnapshot(data || {}, { preferredLedgerId })
+      if (requestSeq !== ledgerLoadRequestSeq) return
       setProfitLossRecordPageEntry(entry.recordPage.page, entry)
       void ensureProfitLossRecordPageWindow({ targetPage: entry.recordPage.page, force: false })
       return
@@ -2262,12 +2046,17 @@ const loadLedgers = async ({
     if (!currentEntry?.payload) return
     clearErrorText()
     applySnapshot(currentEntry.payload, { preferredLedgerId })
+    if (requestSeq !== ledgerLoadRequestSeq) return
     setProfitLossRecordPageEntry(currentEntry.recordPage.page, currentEntry)
     if (currentEntry.recordPage.page !== targetPage) {
       void ensureProfitLossRecordPageWindow({ targetPage: currentEntry.recordPage.page, force: false })
     }
   } catch (error) {
     if (requestSeq !== ledgerLoadRequestSeq) return
+    if (filterPending.value) {
+      filterPending.value = false
+      filterFailed.value = true
+    }
     const message = getApiErrorMessage(error, 'ui.app.text.profit_loss_stats_load_failed')
     if (silent) showToast('ui.app.text.profit_loss_stats_load_failed', message, 'error')
     else errorText.value = message
@@ -2289,7 +2078,7 @@ const createLedger = async () => {
     const nextLedgerId = String(data?.active_ledger_id || '').trim()
     activeLedgerId.value = nextLedgerId || activeLedgerId.value
     ledgerRecordsPage.value = 1
-    await loadLedgers({ silent: true, preferredLedgerId: nextLedgerId, pageOverride: 1 })
+    await loadLedgers({ silent: true, preferredLedgerId: nextLedgerId, pageOverride: 1, resetRecordPageCache: true })
     showToast('ui.app.text.profit_loss_stats_ledger_created_success')
   } catch (error) {
     showErrorToast('ui.app.text.profit_loss_stats_ledger_create_failed', error)
@@ -2336,7 +2125,8 @@ const deleteLedgerFromList = async (ledger, event) => {
   clearErrorText()
   try {
     const { data } = await api.delete(`/account/profit-loss-ledgers/${ledgerId}`)
-    await loadLedgers({ silent: true, preferredLedgerId: data?.active_ledger_id || '', pageOverride: 1 })
+    activeLedgerId.value = data?.active_ledger_id || ''
+    await loadLedgers({ silent: true, pageOverride: 1, resetRecordPageCache: true })
     closeLedgerDropdown()
     showToast('ui.app.text.profit_loss_stats_ledger_deleted_success')
   } catch (error) {
@@ -2603,7 +2393,7 @@ const handleImportFile = async (event) => {
     const importedLedgerId = String(data?.active_ledger_id || '').trim()
     activeLedgerId.value = importedLedgerId || activeLedgerId.value
     ledgerRecordsPage.value = 1
-    await loadLedgers({ silent: true, preferredLedgerId: importedLedgerId, pageOverride: 1 })
+    await loadLedgers({ silent: true, preferredLedgerId: importedLedgerId, pageOverride: 1, resetRecordPageCache: true })
     showToast('ui.app.text.profit_loss_stats_import_success')
   } catch (error) {
     if (error.response?.status === 413) {
@@ -2703,7 +2493,6 @@ watch(activeLedgerId, (ledgerId) => {
   justCreatedActiveLabelIds.value = []
   labelColorMenuOpen.value = false
   newLabelName.value = ''
-  resetRecordSearch()
   clearSensitiveValueReveals()
   syncRecordInputCurrencyMode()
   if (String(pendingRecordJumpTarget.value?.ledgerId || '').trim() === String(ledgerId || '').trim()) {
@@ -2712,16 +2501,6 @@ watch(activeLedgerId, (ledgerId) => {
   }
   queueRecordAmountAutoFocus(ledgerId)
 }, { immediate: true })
-
-watch(appliedRecordSearchKeyword, () => {
-  if (isAggregateSelection.value) {
-    aggregateRecordsPage.value = 1
-    void loadLedgers({ silent: true, pageOverride: 1, resetRecordPageCache: true })
-    return
-  }
-  ledgerRecordsPage.value = 1
-  void loadLedgers({ silent: true, pageOverride: 1, resetRecordPageCache: true })
-})
 
 watch(ledgerRecordsPage, (page, previousPage) => {
   if (page === previousPage || !isLedgerSelected.value) return
@@ -2799,6 +2578,7 @@ watch(activeLedgerLabels, (labels) => {
 })
 
 watch(allLedgerLabelStatOptions, (options) => {
+  if (!ledgers.value.length) return
   const availableKeys = new Set(options.map((item) => String(item?.key || '').trim()).filter(Boolean))
   const nextKeys = activeLabelStatKeys.value.filter((labelKey) => availableKeys.has(labelKey))
   if (nextKeys.length === activeLabelStatKeys.value.length) return
@@ -2867,7 +2647,14 @@ onDeactivated(() => {
 </script>
 
 <template>
-  <div class="profit-loss-stats">
+  <ProfitLossRangeDialog
+    v-if="rangeDialogOpen"
+    :key="getAppTimeZone()"
+    :range="preferences.range"
+    @close="rangeDialogOpen = false"
+    @save="saveRange"
+  />
+  <div class="profit-loss-stats" :inert="rangeDialogOpen">
     <input
       ref="importInputRef"
       type="file"
@@ -2883,8 +2670,9 @@ onDeactivated(() => {
         :class="{ 'is-masked': isTrendChartMasked }"
       >
         <ProfitLossTrendChart
-          :ledgers="selectedLedgers"
-          :profit-loss-series="profitLossChartPoints"
+          :scoped-stats="scopedStats"
+          :pending="hideStats"
+          :profit-loss-series="hideStats ? [] : profitLossChartPoints"
           :storage-scope-key="currentTrendChartStorageScopeKey"
         />
 
@@ -3098,7 +2886,7 @@ onDeactivated(() => {
 
           <button
             type="button"
-            class="profit-loss-stats__action-btn profit-loss-stats__action-btn--create-ledger"
+            class="compact-toolbar-action profit-loss-stats__action-btn--create-ledger"
             :disabled="creatingLedger"
             @click="createLedger"
           >
@@ -3586,308 +3374,181 @@ onDeactivated(() => {
           'profit-loss-stats__metrics-row--search-open': recordSearchVisible,
         }"
       >
-        <template v-if="!isLabelStatsSelected">
-          <div class="profit-loss-stats__metrics-summary">
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_current_capital_title') }}
-              </span>
-              <span
-                class="profit-loss-stats__metric-value"
-                @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_CURRENT_CAPITAL)"
-                @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_CURRENT_CAPITAL)"
-              >
-                <template v-if="isSummaryMetricVisible(SUMMARY_METRIC_CURRENT_CAPITAL)">
+        <button
+          type="button"
+          class="profit-loss-stats__range"
+          :title="$t('ui.app.text.profit_loss_stats_range_select')"
+          @click="rangeDialogOpen = true"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20 10V7C20 5.89543 19.1046 5 18 5H6C4.89543 5 4 5.89543 4 7V10M20 10V19C20 20.1046 19.1046 21 18 21H6C4.89543 21 4 20.1046 4 19V10M20 10H4M8 3V7M16 3V7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <rect v-for="x in [6, 10.5, 15]" :key="x" :x="x" y="12" width="3" height="3" rx="0.5" fill="currentColor"/>
+          </svg>
+          {{ rangeText }}
+        </button>
+        <div class="profit-loss-stats__metrics-summary">
+          <div v-if="!isLabelStatsSelected && !scopedStats" class="profit-loss-stats__metric">
+            <span class="profit-loss-stats__metric-label">
+              {{ $t('ui.app.text.profit_loss_stats_current_capital_title') }}
+            </span>
+            <span
+              class="profit-loss-stats__metric-value"
+              @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_CURRENT_CAPITAL)"
+              @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_CURRENT_CAPITAL)"
+            >
+              <template v-if="hideStats">{{ $t('ui.app.text.profit_loss_stats_pending') }}</template>
+              <template v-else-if="isSummaryMetricVisible(SUMMARY_METRIC_CURRENT_CAPITAL)">
+                {{
+                  isAggregateSelection
+                    ? formatAggregateMetricAmount(displayStats.currentCapital)
+                    : formatAmount(displayStats.currentCapital)
+                }}
+                <span class="profit-loss-stats__metric-unit">
                   {{
                     isAggregateSelection
-                      ? formatAggregateMetricAmount(displayStats.currentCapital)
-                      : formatAmount(displayStats.currentCapital)
+                      ? aggregateMetricUnitText
+                      : $t('ui.app.text.profit_loss_stats_currency_unit')
                   }}
-                  <span class="profit-loss-stats__metric-unit">
-                    {{
-                      isAggregateSelection
-                        ? aggregateMetricUnitText
-                        : $t('ui.app.text.profit_loss_stats_currency_unit')
-                    }}
-                  </span>
-                </template>
-                <button
-                  v-else
-                  type="button"
-                  class="profit-loss-stats__metric-reveal-btn"
-                  :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
-                  @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_CURRENT_CAPITAL), $event)"
-                >
-                  {{ SENSITIVE_VALUE_MASK }}
-                </button>
-              </span>
-            </div>
-
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_total_realized_title') }}
-              </span>
-              <span
-                class="profit-loss-stats__metric-value"
-                :class="
-                  isSummaryMetricVisible(SUMMARY_METRIC_TOTAL_PNL)
-                    ? resolveAmountClass(
-                        shouldUseLocalCurrencyForAggregateStats
-                          ? convertUsdNumberToLocalNumber(displayStats.totalPnl)
-                          : displayStats.totalPnl,
-                      )
-                    : ''
-                "
-                @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_TOTAL_PNL)"
-                @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_TOTAL_PNL)"
+                </span>
+              </template>
+              <button
+                v-else
+                type="button"
+                class="profit-loss-stats__metric-reveal-btn"
+                :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
+                @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_CURRENT_CAPITAL), $event)"
               >
-                <template v-if="isSummaryMetricVisible(SUMMARY_METRIC_TOTAL_PNL)">
+                {{ SENSITIVE_VALUE_MASK }}
+              </button>
+            </span>
+          </div>
+
+          <div class="profit-loss-stats__metric">
+            <span class="profit-loss-stats__metric-label">
+              {{ $t(scopedStats ? 'ui.app.text.profit_loss_stats_range_total_realized' : 'ui.app.text.profit_loss_stats_total_realized_title') }}
+            </span>
+            <span
+              class="profit-loss-stats__metric-value"
+              :class="
+                !hideStats && isSummaryMetricVisible(SUMMARY_METRIC_TOTAL_PNL)
+                  ? resolveAmountClass(
+                      shouldUseLocalCurrencyForAggregateStats
+                        ? convertUsdNumberToLocalNumber(displayStats.totalPnl)
+                        : displayStats.totalPnl,
+                    )
+                  : ''
+              "
+              @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_TOTAL_PNL)"
+              @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_TOTAL_PNL)"
+            >
+              <template v-if="hideStats">{{ $t('ui.app.text.profit_loss_stats_pending') }}</template>
+              <template v-else-if="isSummaryMetricVisible(SUMMARY_METRIC_TOTAL_PNL)">
+                {{
+                  isAggregateSelection
+                    ? formatAggregateMetricAmount(displayStats.totalPnl, { signed: true })
+                    : formatAmount(displayStats.totalPnl, { signed: true })
+                }}
+                <span class="profit-loss-stats__metric-unit">
                   {{
                     isAggregateSelection
-                      ? formatAggregateMetricAmount(displayStats.totalPnl, { signed: true })
-                      : formatAmount(displayStats.totalPnl, { signed: true })
+                      ? aggregateMetricUnitText
+                      : $t('ui.app.text.profit_loss_stats_currency_unit')
                   }}
-                  <span class="profit-loss-stats__metric-unit">
-                    {{
-                      isAggregateSelection
-                        ? aggregateMetricUnitText
-                        : $t('ui.app.text.profit_loss_stats_currency_unit')
-                    }}
-                  </span>
-                </template>
-                <button
-                  v-else
-                  type="button"
-                  class="profit-loss-stats__metric-reveal-btn"
-                  :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
-                  @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_TOTAL_PNL), $event)"
-                >
-                  {{ SENSITIVE_VALUE_MASK }}
-                </button>
-              </span>
-            </div>
-
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_record_count_title') }}
-              </span>
-              <span class="profit-loss-stats__metric-value">
-                {{ displayStats.recordCount }}
-              </span>
-            </div>
-
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_win_rate_title') }}
-              </span>
-              <span
-                class="profit-loss-stats__metric-value"
-                @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_WIN_RATE)"
-                @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_WIN_RATE)"
+                </span>
+              </template>
+              <button
+                v-else
+                type="button"
+                class="profit-loss-stats__metric-reveal-btn"
+                :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
+                @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_TOTAL_PNL), $event)"
               >
-                <template v-if="isSummaryMetricVisible(SUMMARY_METRIC_WIN_RATE)">{{ displayStatsWinRateText }}</template>
-                <button
-                  v-else
-                  type="button"
-                  class="profit-loss-stats__metric-reveal-btn"
-                  :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
-                  @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_WIN_RATE), $event)"
-                >
-                  {{ SENSITIVE_VALUE_MASK }}
-                </button>
-              </span>
-            </div>
-
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_profit_loss_ratio_title') }}
-              </span>
-              <span
-                class="profit-loss-stats__metric-value"
-                @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_PROFIT_LOSS_RATIO)"
-                @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_PROFIT_LOSS_RATIO)"
-              >
-                <template v-if="isSummaryMetricVisible(SUMMARY_METRIC_PROFIT_LOSS_RATIO)">{{ displayStatsProfitLossRatioText }}</template>
-                <button
-                  v-else
-                  type="button"
-                  class="profit-loss-stats__metric-reveal-btn"
-                  :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
-                  @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_PROFIT_LOSS_RATIO), $event)"
-                >
-                  {{ SENSITIVE_VALUE_MASK }}
-                </button>
-              </span>
-            </div>
+                {{ SENSITIVE_VALUE_MASK }}
+              </button>
+            </span>
           </div>
 
-          <div class="profit-loss-stats__metrics-actions">
-            <div
-              class="input-wrapper settings-inline-input-shell profit-loss-stats__metric-search-shell"
-              :class="{ 'is-open': recordSearchVisible }"
-              :aria-hidden="recordSearchVisible ? 'false' : 'true'"
-            >
-              <input
-                ref="recordSearchInputRef"
-                v-model="recordSearchDraft"
-                class="no-border"
-                type="text"
-                :tabindex="recordSearchVisible ? 0 : -1"
-                :placeholder="$t('ui.app.text.profit_loss_stats_records_search_placeholder')"
-                @input="handleRecordSearchInput"
-                @keydown="handleRecordSearchKeydown"
-              />
-            </div>
-
-            <button
-              type="button"
-              class="profit-loss-stats__metric-search-btn"
-              :class="{ 'is-active': recordSearchVisible || appliedRecordSearchKeyword }"
-              :title="$t('ui.app.text.profit_loss_stats_records_search_scope_tooltip')"
-              @click="toggleRecordSearch"
-            >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M15.7955 15.8111L21 21M18 10.5C18 14.6421 14.6421 18 10.5 18C6.35786 18 3 14.6421 3 10.5C3 6.35786 6.35786 3 10.5 3C14.6421 3 18 6.35786 18 10.5Z"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </button>
-          </div>
-        </template>
-
-        <template v-else>
-          <div class="profit-loss-stats__metrics-summary profit-loss-stats__metrics-summary--aggregate">
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_total_realized_title') }}
-              </span>
-              <span
-                class="profit-loss-stats__metric-value"
-                :class="
-                  isSummaryMetricVisible(SUMMARY_METRIC_TOTAL_PNL)
-                    ? resolveAmountClass(
-                        shouldUseLocalCurrencyForAggregateStats
-                          ? convertUsdNumberToLocalNumber(displayStats.totalPnl)
-                          : displayStats.totalPnl,
-                      )
-                    : ''
-                "
-                @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_TOTAL_PNL)"
-                @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_TOTAL_PNL)"
-              >
-                <template v-if="isSummaryMetricVisible(SUMMARY_METRIC_TOTAL_PNL)">
-                  {{ formatAggregateMetricAmount(displayStats.totalPnl, { signed: true }) }}
-                  <span class="profit-loss-stats__metric-unit">
-                    {{ aggregateMetricUnitText }}
-                  </span>
-                </template>
-                <button
-                  v-else
-                  type="button"
-                  class="profit-loss-stats__metric-reveal-btn"
-                  :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
-                  @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_TOTAL_PNL), $event)"
-                >
-                  {{ SENSITIVE_VALUE_MASK }}
-                </button>
-              </span>
-            </div>
-
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_record_count_title') }}
-              </span>
-              <span class="profit-loss-stats__metric-value">
-                {{ displayStats.recordCount }}
-              </span>
-            </div>
-
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_win_rate_title') }}
-              </span>
-              <span
-                class="profit-loss-stats__metric-value"
-                @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_WIN_RATE)"
-                @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_WIN_RATE)"
-              >
-                <template v-if="isSummaryMetricVisible(SUMMARY_METRIC_WIN_RATE)">{{ displayStatsWinRateText }}</template>
-                <button
-                  v-else
-                  type="button"
-                  class="profit-loss-stats__metric-reveal-btn"
-                  :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
-                  @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_WIN_RATE), $event)"
-                >
-                  {{ SENSITIVE_VALUE_MASK }}
-                </button>
-              </span>
-            </div>
-
-            <div class="profit-loss-stats__metric">
-              <span class="profit-loss-stats__metric-label">
-                {{ $t('ui.app.text.profit_loss_stats_profit_loss_ratio_title') }}
-              </span>
-              <span
-                class="profit-loss-stats__metric-value"
-                @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_PROFIT_LOSS_RATIO)"
-                @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_PROFIT_LOSS_RATIO)"
-              >
-                <template v-if="isSummaryMetricVisible(SUMMARY_METRIC_PROFIT_LOSS_RATIO)">{{ displayStatsProfitLossRatioText }}</template>
-                <button
-                  v-else
-                  type="button"
-                  class="profit-loss-stats__metric-reveal-btn"
-                  :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
-                  @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_PROFIT_LOSS_RATIO), $event)"
-                >
-                  {{ SENSITIVE_VALUE_MASK }}
-                </button>
-              </span>
-            </div>
+          <div class="profit-loss-stats__metric">
+            <span class="profit-loss-stats__metric-label">
+              {{ $t(scopedStats ? 'ui.app.text.profit_loss_stats_range_record_count' : 'ui.app.text.profit_loss_stats_record_count_title') }}
+            </span>
+            <span class="profit-loss-stats__metric-value">
+              {{ hideStats ? $t('ui.app.text.profit_loss_stats_pending') : displayStats.recordCount }}
+            </span>
           </div>
 
-          <div class="profit-loss-stats__metrics-actions">
-            <div
-              class="input-wrapper settings-inline-input-shell profit-loss-stats__metric-search-shell"
-              :class="{ 'is-open': recordSearchVisible }"
-              :aria-hidden="recordSearchVisible ? 'false' : 'true'"
+          <div class="profit-loss-stats__metric">
+            <span class="profit-loss-stats__metric-label">
+              {{ $t(scopedStats ? 'ui.app.text.profit_loss_stats_range_win_rate' : 'ui.app.text.profit_loss_stats_win_rate_title') }}
+            </span>
+            <span
+              class="profit-loss-stats__metric-value"
+              @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_WIN_RATE)"
+              @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_WIN_RATE)"
             >
-              <input
-                ref="recordSearchInputRef"
-                v-model="recordSearchDraft"
-                class="no-border"
-                type="text"
-                :tabindex="recordSearchVisible ? 0 : -1"
-                :placeholder="$t('ui.app.text.profit_loss_stats_records_search_placeholder')"
-                @input="handleRecordSearchInput"
-                @keydown="handleRecordSearchKeydown"
-              />
-            </div>
-
-            <button
-              type="button"
-              class="profit-loss-stats__metric-search-btn"
-              :class="{ 'is-active': recordSearchVisible || appliedRecordSearchKeyword }"
-              :title="$t('ui.app.text.profit_loss_stats_records_search_scope_tooltip')"
-              @click="toggleRecordSearch"
-            >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M15.7955 15.8111L21 21M18 10.5C18 14.6421 14.6421 18 10.5 18C6.35786 18 3 14.6421 3 10.5C3 6.35786 6.35786 3 10.5 3C14.6421 3 18 6.35786 18 10.5Z"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </button>
+              <template v-if="hideStats">{{ $t('ui.app.text.profit_loss_stats_pending') }}</template>
+              <template v-else-if="isSummaryMetricVisible(SUMMARY_METRIC_WIN_RATE)">{{ displayStatsWinRateText }}</template>
+              <button
+                v-else
+                type="button"
+                class="profit-loss-stats__metric-reveal-btn"
+                :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
+                @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_WIN_RATE), $event)"
+              >
+                {{ SENSITIVE_VALUE_MASK }}
+              </button>
+            </span>
           </div>
-        </template>
+
+          <div class="profit-loss-stats__metric">
+            <span class="profit-loss-stats__metric-label">
+              {{ $t(scopedStats ? 'ui.app.text.profit_loss_stats_range_profit_loss_ratio' : 'ui.app.text.profit_loss_stats_profit_loss_ratio_title') }}
+            </span>
+            <span
+              class="profit-loss-stats__metric-value"
+              @mouseenter="handleSummaryMetricSensitiveMouseEnter(SUMMARY_METRIC_PROFIT_LOSS_RATIO)"
+              @mouseleave="handleSummaryMetricSensitiveMouseLeave(SUMMARY_METRIC_PROFIT_LOSS_RATIO)"
+            >
+              <template v-if="hideStats">{{ $t('ui.app.text.profit_loss_stats_pending') }}</template>
+              <template v-else-if="isSummaryMetricVisible(SUMMARY_METRIC_PROFIT_LOSS_RATIO)">{{ displayStatsProfitLossRatioText }}</template>
+              <button
+                v-else
+                type="button"
+                class="profit-loss-stats__metric-reveal-btn"
+                :title="$t('ui.app.text.profit_loss_stats_show_sensitive_values_tooltip')"
+                @click="handleSensitiveValueClick(resolveSummaryMetricRevealKey(SUMMARY_METRIC_PROFIT_LOSS_RATIO), $event)"
+              >
+                {{ SENSITIVE_VALUE_MASK }}
+              </button>
+            </span>
+          </div>
+        </div>
+
+        <ProfitLossSearchPanel
+          v-if="recordSearchVisible"
+          v-model:draft="preferences.draft"
+          v-model:half-width="preferences.halfWidth"
+          :chinese="chinese"
+          @execute="executeSearch"
+          @collapse="collapseSearch"
+        />
+        <button
+          v-else
+          type="button"
+          class="profit-loss-stats__metric-search-btn"
+          :title="$t('ui.app.text.profit_loss_stats_records_search_scope_tooltip')"
+          @click="recordSearchVisible = true"
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M15.7955 15.8111L21 21M18 10.5C18 14.6421 14.6421 18 10.5 18C6.35786 18 3 14.6421 3 10.5C3 6.35786 6.35786 3 10.5 3C14.6421 3 18 6.35786 18 10.5Z"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
       </div>
 
       <template v-if="isLedgerSelected">
@@ -3957,7 +3618,10 @@ onDeactivated(() => {
           </div>
         </div>
 
-        <div v-if="recordsLoading && !pagedActiveRecords.length" class="profit-loss-stats__empty-records">
+        <div v-if="filterFailed" class="profit-loss-stats__empty-records">
+          {{ $t('ui.app.text.profit_loss_stats_load_failed') }}
+        </div>
+        <div v-else-if="filterPending || (recordsLoading && !pagedActiveRecords.length)" class="profit-loss-stats__empty-records">
           {{ $t('ui.app.text.profit_loss_stats_loading') }}
         </div>
 
@@ -3971,7 +3635,7 @@ onDeactivated(() => {
 
         <div v-else class="profit-loss-stats__records-shell">
           <div ref="ledgerRecordsTableRef" class="profit-loss-stats__records-table">
-            <div class="profit-loss-stats__records-head">
+            <div class="profit-loss-stats__records-head record-table-header">
               <div>{{ $t('ui.app.text.profit_loss_stats_records_pnl_header') }}</div>
               <div>{{ $t('ui.app.text.profit_loss_stats_records_alias_header') }}</div>
               <div>{{ $t('ui.app.text.profit_loss_stats_records_time_header') }}</div>
@@ -4177,7 +3841,10 @@ onDeactivated(() => {
 
       <template v-else-if="isAggregateSelection">
         <div class="profit-loss-stats__block">
-          <div v-if="recordsLoading && !pagedAggregateReadonlyRecords.length" class="profit-loss-stats__empty-records">
+          <div v-if="filterFailed" class="profit-loss-stats__empty-records">
+            {{ $t('ui.app.text.profit_loss_stats_load_failed') }}
+          </div>
+          <div v-else-if="filterPending || (recordsLoading && !pagedAggregateReadonlyRecords.length)" class="profit-loss-stats__empty-records">
             {{ $t('ui.app.text.profit_loss_stats_loading') }}
           </div>
 
@@ -4199,7 +3866,7 @@ onDeactivated(() => {
 
           <div v-else class="profit-loss-stats__records-shell">
             <div class="profit-loss-stats__records-table profit-loss-stats__records-table--readonly">
-              <div class="profit-loss-stats__records-head">
+              <div class="profit-loss-stats__records-head record-table-header">
                 <div>{{ $t('ui.app.text.profit_loss_stats_records_pnl_header') }}</div>
                 <div>{{ $t('ui.app.text.profit_loss_stats_records_alias_header') }}</div>
                 <div>{{ $t('ui.app.text.profit_loss_stats_records_time_header') }}</div>
@@ -4306,7 +3973,27 @@ onDeactivated(() => {
   </div>
 </template>
 
+<style scoped src="./profitLossButtons.css"></style>
 <style scoped>
+.profit-loss-stats[inert] { opacity: 0.42; filter: grayscale(1); }
+.profit-loss-stats__range {
+  grid-column: 1 / -1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.profit-loss-stats__range svg { flex-shrink: 0; }
+.profit-loss-stats__range:hover { color: var(--accent-gold); }
+
 .profit-loss-stats {
   display: flex;
   flex-direction: column;
@@ -4876,35 +4563,6 @@ onDeactivated(() => {
   color: var(--accent-gold);
 }
 
-.profit-loss-stats__save-btn,
-.profit-loss-stats__action-btn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
-  padding: 3px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  transition:
-    border-color 0.2s ease,
-    color 0.2s ease,
-    background-color 0.2s ease;
-}
-
-.profit-loss-stats__save-btn {
-  width: 44px;
-  min-width: 44px;
-  padding: 3px 6px;
-  line-height: 1;
-}
-
 .profit-loss-stats__action-btn {
   min-width: 60px;
   min-height: 24px;
@@ -4924,19 +4582,6 @@ onDeactivated(() => {
 
 .profit-loss-stats__action-btn--create-ledger .exclamation-icon {
   pointer-events: none;
-}
-
-.profit-loss-stats__save-btn:hover:not(:disabled),
-.profit-loss-stats__action-btn:hover:not(:disabled) {
-  border-color: var(--accent-gold);
-  color: var(--accent-gold);
-}
-
-.profit-loss-stats__save-btn:disabled,
-.profit-loss-stats__action-btn:disabled {
-  opacity: 0.55;
-  color: var(--text-tertiary);
-  cursor: not-allowed;
 }
 
 .profit-loss-stats__action-btn--compact {
@@ -5609,13 +5254,13 @@ onDeactivated(() => {
 .profit-loss-stats__metrics-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   column-gap: 12px;
   row-gap: 8px;
 }
 
 .profit-loss-stats__metrics-row--search-open {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .profit-loss-stats__metrics-row--aggregate {
@@ -5647,19 +5292,16 @@ onDeactivated(() => {
   flex: 0 1 auto;
 }
 
-.profit-loss-stats__metrics-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  min-width: 0;
-  overflow: visible;
-  flex: 0 0 auto;
-  max-width: 100%;
+.profit-loss-stats__metrics-row--search-open .profit-loss-stats__metrics-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 8px;
 }
-
-.profit-loss-stats__metrics-row--search-open .profit-loss-stats__metrics-actions {
-  width: 100%;
+.profit-loss-stats__metrics-row--search-open .profit-loss-stats__metric-label,
+.profit-loss-stats__metrics-row--search-open .profit-loss-stats__metric-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
 .profit-loss-stats__metric-label {
@@ -5705,41 +5347,6 @@ onDeactivated(() => {
   text-align: right;
 }
 
-.profit-loss-stats__metric-search-shell {
-  width: 0;
-  max-width: 0;
-  min-width: 0;
-  opacity: 0;
-  transform: translateX(10px);
-  flex: 0 0 auto;
-  overflow: hidden;
-  transition:
-    width 0.24s ease,
-    max-width 0.24s ease,
-    opacity 0.2s ease,
-    transform 0.24s ease;
-}
-
-.profit-loss-stats__metric-search-shell.is-open {
-  width: clamp(180px, 20vw, 260px);
-  max-width: min(260px, calc(100vw - 96px));
-  opacity: 1;
-  transform: translateX(0);
-}
-
-.profit-loss-stats__metrics-row--search-open .profit-loss-stats__metric-search-shell.is-open {
-  width: auto;
-  max-width: none;
-  flex: 1 1 auto;
-}
-
-.profit-loss-stats__metric-search-shell :deep(input) {
-  min-width: 0;
-  height: auto;
-  font-size: 12px;
-  line-height: 1.2;
-}
-
 .profit-loss-stats__metric-search-btn {
   padding: 0;
   border: none;
@@ -5750,11 +5357,6 @@ onDeactivated(() => {
   justify-content: center;
   cursor: pointer;
   transition: color 0.2s ease;
-}
-
-.profit-loss-stats__metric-search-btn:hover,
-.profit-loss-stats__metric-search-btn.is-active {
-  color: var(--text-primary);
 }
 
 .profit-loss-stats__metric-search-btn:hover {
@@ -5801,15 +5403,8 @@ onDeactivated(() => {
 }
 
 .profit-loss-stats__records-head {
-  min-height: 38px;
   padding: 0 12px;
   border-bottom: none;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-card));
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
 }
 
 .profit-loss-stats__records-item {
@@ -6119,39 +5714,8 @@ onDeactivated(() => {
     grid-template-columns: 1fr;
   }
 
-  .profit-loss-stats__metrics-row {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-
-  .profit-loss-stats__metrics-row--search-open {
-    grid-template-columns: none;
-  }
-
-  .profit-loss-stats__metrics-summary {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-
   .profit-loss-stats__local-currency-row {
     grid-template-columns: 1fr;
-  }
-
-  .profit-loss-stats__metrics-actions {
-    justify-content: flex-start;
-  }
-
-  .profit-loss-stats__metric-search-shell {
-    width: 0;
-    max-width: 0;
-  }
-
-  .profit-loss-stats__metric-search-shell.is-open {
-    width: min(100%, 260px);
-    max-width: min(100%, 260px);
   }
 
   .profit-loss-stats__inline-input-group {

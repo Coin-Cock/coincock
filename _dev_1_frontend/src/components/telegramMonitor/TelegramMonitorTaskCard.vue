@@ -1,7 +1,13 @@
 <script setup>
+import SocialMonitorNotificationFields from '@/components/socialMedia/SocialMonitorNotificationFields.vue'
+import SocialMonitorTaskHeaderActions from '@/components/socialMedia/SocialMonitorTaskHeaderActions.vue'
+import { readSocialMonitorNotification } from '@/components/socialMedia/socialMonitorNotificationSettings'
 import { computed, nextTick, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { tGlobal } from '@/i18n'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
+import MonitorTaskKeywordField from '@/components/socialMedia/MonitorTaskKeywordField.vue'
+import MonitorKeywordRulePreview from '@/components/socialMedia/MonitorKeywordRulePreview.vue'
+import { keywordTextIsValid } from '@/components/socialMedia/socialMonitorKeywordRules.js'
 import TelegramMonitorTaskCardHeader from '@/components/telegramMonitor/TelegramMonitorTaskCardHeader.vue'
 import TelegramMonitorTaskSettingsModal from '@/components/telegramMonitor/TelegramMonitorTaskSettingsModal.vue'
 import { updateTelegramMonitorTask } from '@/components/telegramMonitor/telegramMonitorTaskService'
@@ -55,7 +61,7 @@ const settingsKeywordTexts = reactive({
   whitelist: '',
 })
 const settingsUseGlobalKeywords = ref(true)
-const settingsMessageRecord = ref(false)
+const settingsNotification = ref(readSocialMonitorNotification())
 const settingsMediaDownload = ref(false)
 const settingsSaving = ref(false)
 const settingsBlacklistKeywordTextareaRef = ref(null)
@@ -82,12 +88,6 @@ const getSettingsToggleStateText = (enabled) =>
     ? 'ui.app.text.telegram_monitor_task_toggle_on'
     : 'ui.app.text.telegram_monitor_task_toggle_off')
 
-const settingsMessageRecordTooltip = computed(() =>
-  tGlobal('ui.app.text.telegram_monitor_task_toggle_tooltip', {
-    label: tGlobal('ui.app.text.telegram_monitor_task_message_record'),
-    state: getSettingsToggleStateText(settingsMessageRecord.value),
-  }),
-)
 const settingsMediaDownloadTooltip = computed(() =>
   tGlobal('ui.app.text.telegram_monitor_task_toggle_tooltip', {
     label: tGlobal('ui.app.text.telegram_monitor_task_media_download'),
@@ -95,14 +95,8 @@ const settingsMediaDownloadTooltip = computed(() =>
   }),
 )
 
-const taskUsesGlobalKeywords = computed(() => Boolean(props.task?.telegram_use_global_keywords))
-const showKeywordGlobalInfluenceIcon = computed(() => keywordMode.value === 'on')
-const keywordGlobalInfluenceActive = computed(() => showKeywordGlobalInfluenceIcon.value && taskUsesGlobalKeywords.value)
-const keywordGlobalInfluenceStateTextKey = computed(() =>
-  keywordGlobalInfluenceActive.value
-    ? 'ui.app.text.telegram_monitor_task_global_keyword_influence_on_text'
-    : 'ui.app.text.telegram_monitor_task_global_keyword_influence_off_text',
-)
+const keywordFilterEnabled = computed(() => keywordMode.value === 'on')
+const keywordGlobalInfluenceActive = computed(() => keywordFilterEnabled.value && props.task?.telegram_use_global_keywords)
 const globalKeywordTexts = computed(() => ({
   blacklist: String(props.globalKeywords?.blacklistText || props.globalKeywords?.blacklist_text || ''),
   whitelist: String(props.globalKeywords?.whitelistText || props.globalKeywords?.whitelist_text || ''),
@@ -136,16 +130,6 @@ const keywordFieldsByType = computed(() => {
       .filter(Boolean),
   }
 })
-const keywordGlobalInfluenceKeywordText = computed(() =>
-  tGlobal('ui.app.text.telegram_monitor_task_global_keyword_tooltip_keywords_pair', {
-    blacklistLabel: tGlobal('ui.app.text.telegram_monitor_global_keyword_blacklist_field'),
-    blacklistKeywords: globalKeywordFields.value.blacklist.join(',')
-      || tGlobal('ui.app.text.telegram_monitor_task_global_keyword_empty'),
-    whitelistLabel: tGlobal('ui.app.text.telegram_monitor_global_keyword_whitelist_field'),
-    whitelistKeywords: globalKeywordFields.value.whitelist.join(',')
-      || tGlobal('ui.app.text.telegram_monitor_task_global_keyword_empty'),
-  }),
-)
 const triggerCount = computed(() => {
   const count = Number(props.task?.telegram_trigger_count ?? props.task?.telegramTriggerCount ?? 0)
   return Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
@@ -163,26 +147,6 @@ const senderKindLabelKey = computed(() => {
 
 const targetKindLabelKey = computed(() => `ui.app.text.telegram_monitor_task_path_${targetKind.value}`)
 
-const keywordLabelKey = computed(() => {
-  if (keywordMode.value === 'on') return 'ui.app.text.telegram_monitor_task_keyword_filter_label'
-  return 'ui.app.text.telegram_monitor_task_card_plain_keywords'
-})
-
-const keywordEmptyKey = computed(() => {
-  return 'ui.app.text.telegram_monitor_task_keyword_off'
-})
-
-const keywordDisplayText = computed(() => {
-  if (keywordMode.value !== 'on') return ''
-  return tGlobal('ui.app.text.telegram_monitor_task_card_keyword_pair', {
-    blacklistLabel: tGlobal('ui.app.text.telegram_monitor_task_blacklist_field'),
-    blacklistKeywords: keywordFieldsByType.value.blacklist.join(',')
-      || tGlobal('ui.app.text.telegram_monitor_task_keyword_blacklist_empty'),
-    whitelistLabel: tGlobal('ui.app.text.telegram_monitor_task_whitelist_field'),
-    whitelistKeywords: keywordFieldsByType.value.whitelist.join(',')
-      || tGlobal('ui.app.text.telegram_monitor_task_keyword_whitelist_empty'),
-  })
-})
 
 const topicDisplayText = computed(() =>
   props.topicNames.map((topic) => String(topic || '').trim()).filter(Boolean).join(';'),
@@ -311,7 +275,7 @@ const openSettings = async () => {
   settingsKeywordTexts.blacklist = String(props.task?.telegram_keyword_blacklist_text || '')
   settingsKeywordTexts.whitelist = String(props.task?.telegram_keyword_whitelist_text || '')
   settingsUseGlobalKeywords.value = Boolean(props.task?.telegram_use_global_keywords)
-  settingsMessageRecord.value = Boolean(props.task?.telegram_enable_message_record)
+  settingsNotification.value = { ...readSocialMonitorNotification(), ...props.task.notification }
   settingsMediaDownload.value = Boolean(props.task?.telegram_enable_media)
   showSettingsModal.value = true
   await syncSettingsKeywordTextareaHeight()
@@ -323,6 +287,7 @@ const closeSettings = () => {
 
 const saveSettings = async () => {
   if (!taskId.value || settingsSaving.value) return
+  if (settingsKeywordEnabled.value && !keywordTextIsValid(settingsKeywordTexts.blacklist, settingsKeywordTexts.whitelist)) return
   settingsSaving.value = true
   closeSettings()
   try {
@@ -341,7 +306,7 @@ const saveSettings = async () => {
       telegramKeywords: whitelistFields,
       telegramNegativeKeywords: blacklistFields,
       telegramUseGlobalKeywords: settingsUseGlobalKeywords.value,
-      telegramEnableMessageRecord: settingsMessageRecord.value,
+      notification: { audioFile: settingsNotification.value.audioFile },
       telegramEnableMedia: settingsMediaDownload.value,
     })
     emit('task-updated', updatedTask)
@@ -386,7 +351,7 @@ watch(
       'is-disabled': !isEnabled,
       'is-collapsed': isCollapsed,
       'is-dragging': dragging,
-      'is-jump-highlighted': jumpHighlighted,
+      'jump-highlight-outline': jumpHighlighted,
       'has-drop-before': dropPlacement === 'before',
       'has-drop-after': dropPlacement === 'after',
     }"
@@ -409,9 +374,23 @@ watch(
       @save-alias="saveTaskAlias"
       @toggle-collapsed="toggleCollapsed"
       @toggle-enabled="emit('toggle-enabled', task)"
-    />
+    >
+      <template #end-actions>
+        <SocialMonitorTaskHeaderActions
+          platform="telegram" :task="task" :save="updateTelegramMonitorTask"
+          :disabled="isOptimisticTask" @updated="emit('task-updated', $event)"
+        />
+      </template>
+    </TelegramMonitorTaskCardHeader>
 
     <div v-if="!isCollapsed" class="telegram-monitor-task-card__body">
+      <div class="telegram-monitor-task-card__meta-row">
+        <div class="telegram-monitor-task-card__meta-item">
+          <span class="telegram-monitor-task-card__label">{{ $t('ui.app.text.telegram_monitor_task_card_account') }}:</span>
+          <strong>{{ accountName }}</strong>
+          <span class="task-subtext telegram-monitor-task-card__trigger-count">{{ triggerCountText }}</span>
+        </div>
+      </div>
       <div class="telegram-monitor-task-card__target-line">
         <span class="telegram-monitor-task-card__label">
           {{ $t('ui.app.text.telegram_monitor_task_card_monitor_target') }}:
@@ -455,68 +434,30 @@ watch(
         </template>
         <span>{{ $t('ui.app.text.telegram_monitor_task_card_target_under') }}</span>
       </div>
-      <div class="telegram-monitor-task-card__meta-row">
-        <div class="telegram-monitor-task-card__meta-item">
-          <span class="telegram-monitor-task-card__label">{{ $t('ui.app.text.telegram_monitor_task_card_account') }}:</span>
-          <strong>{{ accountName }}</strong>
-          <span class="task-subtext telegram-monitor-task-card__trigger-count">{{ triggerCountText }}</span>
-        </div>
-        <div class="telegram-monitor-task-card__meta-item telegram-monitor-task-card__meta-item--keywords">
-          <span class="telegram-monitor-task-card__label">{{ $t(keywordLabelKey) }}:</span>
-          <FloatingTooltip
-            v-if="showKeywordGlobalInfluenceIcon"
-            placement="top"
-            align="start"
-            width="300px"
-            tooltip-class="dense-floating-tooltip"
-            trigger-tag="span"
-            trigger-class="telegram-monitor-task-card__inline-global-influence-tooltip-trigger"
-          >
-            <span
-              class="telegram-monitor-task-card__inline-global-influence-icon"
-              :class="{ 'is-muted': !keywordGlobalInfluenceActive }"
-              aria-hidden="true"
-            >
-              <svg viewBox="0 0 24 24">
-                <path d="M0 0h24v24H0z" fill="none" />
-                <path d="M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10-4.477 10-10 10zm-2.29-2.333A17.9 17.9 0 0 1 8.027 13H4.062a8.008 8.008 0 0 0 5.648 6.667zM10.03 13c.151 2.439.848 4.73 1.97 6.752A15.905 15.905 0 0 0 13.97 13h-3.94zm9.908 0h-3.965a17.9 17.9 0 0 1-1.683 6.667A8.008 8.008 0 0 0 19.938 13zM4.062 11h3.965A17.9 17.9 0 0 1 9.71 4.333 8.008 8.008 0 0 0 4.062 11zm5.969 0h3.938A15.905 15.905 0 0 0 12 4.248 15.905 15.905 0 0 0 10.03 11zm4.259-6.667A17.9 17.9 0 0 1 15.973 11h3.965a8.008 8.008 0 0 0-5.648-6.667z" />
-                <line
-                  v-if="!keywordGlobalInfluenceActive"
-                  x1="4.2"
-                  y1="4.2"
-                  x2="19.8"
-                  y2="19.8"
-                />
-              </svg>
-            </span>
-            <template #content>
-              <div class="tt-desc telegram-monitor-task-card__global-influence-tooltip">
-                <p>
-                  {{ $t('ui.app.text.telegram_monitor_task_global_keyword_influence_prefix') }}
-                  <span
-                    class="telegram-monitor-task-card__global-influence-state"
-                    :class="{ 'is-muted': !keywordGlobalInfluenceActive }"
-                  >
-                    {{ $t(keywordGlobalInfluenceStateTextKey) }}
-                  </span>
-                </p>
-                <p v-if="keywordGlobalInfluenceActive">
-                  {{ keywordGlobalInfluenceKeywordText }}
-                </p>
-              </div>
-            </template>
-          </FloatingTooltip>
-          <strong>{{ keywordDisplayText || $t(keywordEmptyKey) }}</strong>
-        </div>
+      <div class="telegram-monitor-task-card__meta-row has-keyword-fields">
+        <MonitorTaskKeywordField
+          kind="blacklist"
+          :fields="keywordFieldsByType.blacklist"
+          :global-fields="keywordGlobalInfluenceActive ? globalKeywordFields.blacklist : []"
+        />
+        <MonitorTaskKeywordField
+          kind="whitelist"
+          :fields="keywordFieldsByType.whitelist"
+          :global-fields="keywordGlobalInfluenceActive ? globalKeywordFields.whitelist : []"
+        />
       </div>
     </div>
     <TelegramMonitorTaskSettingsModal
       v-if="showSettingsModal"
+      :save-disabled="settingsSaving || (settingsKeywordEnabled && !keywordTextIsValid(settingsKeywordTexts.blacklist, settingsKeywordTexts.whitelist))"
       :title="$t('ui.app.text.telegram_monitor_task_settings_title')"
       :compact-body="!settingsKeywordEnabled"
       @close="closeSettings"
       @save="saveSettings"
     >
+      <div class="social-monitor-task-settings-notifications">
+        <SocialMonitorNotificationFields v-model="settingsNotification" kind="sound" />
+      </div>
       <div class="telegram-monitor-task-card__settings-top-row">
         <span class="telegram-monitor-task-card__settings-filter-label">
           {{ $t('ui.app.text.telegram_monitor_task_keyword_filter_label') }}
@@ -538,32 +479,6 @@ watch(
           </label>
         </div>
         <div class="telegram-monitor-task-card__settings-toggle-group">
-          <FloatingTooltip
-            placement="top"
-            align="center"
-            tooltip-class="dense-floating-tooltip"
-            trigger-tag="span"
-            trigger-class="telegram-monitor-task-card__settings-toggle-tooltip-trigger"
-          >
-            <button
-              type="button"
-              class="telegram-monitor-task-card__settings-inline-toggle-btn"
-              :class="{ 'is-active': settingsMessageRecord }"
-              :aria-pressed="settingsMessageRecord"
-              :aria-label="$t('ui.app.text.telegram_monitor_task_message_record')"
-              :disabled="settingsSaving"
-              @click="settingsMessageRecord = !settingsMessageRecord"
-            >
-              <svg viewBox="1.2 1.2 21.6 21.6" fill="none" aria-hidden="true">
-                <path d="M8 12H8.01M12 12H12.01M16 12H16.01M21.0039 12C21.0039 16.9706 16.9745 21 12.0039 21C9.9675 21 3.00463 21 3.00463 21C3.00463 21 4.56382 17.2561 3.93982 16.0008C3.34076 14.7956 3.00391 13.4372 3.00391 12C3.00391 7.02944 7.03334 3 12.0039 3C16.9745 3 21.0039 7.02944 21.0039 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </button>
-            <template #content>
-              <div class="tt-desc telegram-monitor-task-card__settings-toggle-tooltip">
-                {{ settingsMessageRecordTooltip }}
-              </div>
-            </template>
-          </FloatingTooltip>
           <FloatingTooltip
             placement="top"
             align="center"
@@ -668,6 +583,14 @@ watch(
           </div>
         </div>
       </div>
+      <MonitorKeywordRulePreview
+        v-if="settingsKeywordEnabled"
+        compact-title
+        :blacklist-text="settingsKeywordTexts.blacklist"
+        :whitelist-text="settingsKeywordTexts.whitelist"
+        :blacklist="settingsUseGlobalKeywords ? globalKeywords.blacklistKeywords : []"
+        :whitelist="settingsUseGlobalKeywords ? globalKeywords.whitelistKeywords : []"
+      />
       <template #footer-leading>
         <FloatingTooltip
           placement="top"
@@ -725,7 +648,7 @@ watch(
   display: flex;
   flex-direction: column;
   padding: 0;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--jump-highlight-border, var(--border-color));
   border-radius: 8px;
   background: var(--bg-card);
   overflow: visible;
@@ -753,14 +676,6 @@ watch(
   opacity: 0.42;
 }
 
-.telegram-monitor-task-card.is-jump-highlighted {
-  border-color: color-mix(in srgb, var(--accent-gold) 78%, var(--border-color));
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--accent-gold) 88%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--accent-gold) 34%, transparent),
-    0 0 18px color-mix(in srgb, var(--accent-gold) 20%, transparent);
-}
-
 .telegram-monitor-task-card::after {
   content: '';
   position: absolute;
@@ -784,6 +699,9 @@ watch(
 }
 
 .telegram-monitor-task-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 16px;
   border-bottom-left-radius: 8px;
   border-bottom-right-radius: 8px;
@@ -804,8 +722,13 @@ watch(
 
 .telegram-monitor-task-card__label {
   flex: 0 0 auto;
+  margin-inline-end: var(--task-card-label-gap);
   color: var(--text-secondary);
   font-weight: 500;
+}
+
+.telegram-monitor-task-card__target-line > .telegram-monitor-task-card__label {
+  margin-inline-end: calc(var(--task-card-label-gap) - 4px);
 }
 
 .telegram-monitor-task-card__entity {
@@ -867,7 +790,6 @@ watch(
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px 16px;
-  margin-top: 8px;
   color: var(--text-primary);
   font-size: 13px;
 }
@@ -876,7 +798,6 @@ watch(
   display: flex;
   min-width: 0;
   align-items: baseline;
-  gap: 4px;
 }
 
 .telegram-monitor-task-card__meta-item strong {
@@ -890,55 +811,10 @@ watch(
 
 .telegram-monitor-task-card__trigger-count {
   flex: 0 0 auto;
-  margin-left: 6px;
+  margin-inline-start: 10px;
   white-space: nowrap;
 }
 
-.telegram-monitor-task-card__meta-item--keywords {
-  align-items: flex-start;
-}
-
-.telegram-monitor-task-card__meta-item--keywords strong {
-  white-space: normal;
-}
-
-.telegram-monitor-task-card__inline-global-influence-tooltip-trigger {
-  display: inline-flex;
-  height: 13px;
-  flex: 0 0 auto;
-  align-items: center;
-  align-self: baseline;
-  transform: translateY(1.5px);
-}
-
-.telegram-monitor-task-card__inline-global-influence-icon {
-  display: inline-flex;
-  width: 13px;
-  height: 13px;
-  align-items: center;
-  justify-content: center;
-  color: #3390ec;
-}
-
-.telegram-monitor-task-card__inline-global-influence-icon.is-muted {
-  color: var(--accent-red);
-}
-
-.telegram-monitor-task-card__inline-global-influence-icon svg {
-  display: block;
-  width: 13px;
-  height: 13px;
-}
-
-.telegram-monitor-task-card__inline-global-influence-icon path:not([fill='none']) {
-  fill: currentColor;
-}
-
-.telegram-monitor-task-card__inline-global-influence-icon line {
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-}
 
 .telegram-monitor-task-card__settings-label {
   display: block;
@@ -1268,7 +1144,7 @@ watch(
 }
 
 @media (max-width: 640px) {
-  .telegram-monitor-task-card__meta-row {
+  .telegram-monitor-task-card__meta-row:not(.has-keyword-fields) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

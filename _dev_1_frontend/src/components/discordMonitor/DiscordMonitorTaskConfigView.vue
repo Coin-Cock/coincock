@@ -1,4 +1,8 @@
 <script setup>
+import { orderEntryTitle as vOrderEntryTitle } from '@/directives/orderEntryTitle'
+import SocialMonitorNotificationFields from '@/components/socialMedia/SocialMonitorNotificationFields.vue'
+import SocialMonitorTaskHeaderActions from '@/components/socialMedia/SocialMonitorTaskHeaderActions.vue'
+import { readSocialMonitorNotification, requestSocialMonitorNotificationPermission } from '@/components/socialMedia/socialMonitorNotificationSettings'
 import {
   computed,
   nextTick,
@@ -11,6 +15,9 @@ import {
 import { onPageRefreshMounted as onMounted, onPageRefreshActivated as onActivated } from '@/composables/app/usePageRefresh'
 import { tGlobal } from '@/i18n'
 import DiscordMonitorGlobalKeywordsPanel from '@/components/discordMonitor/DiscordMonitorGlobalKeywordsPanel.vue'
+import DiscordMonitorKeywordFields from '@/components/discordMonitor/DiscordMonitorKeywordFields.vue'
+import { keywordRuleFields, keywordTextIsValid } from '@/components/socialMedia/socialMonitorKeywordRules.js'
+import MonitorTaskKeywordField from '@/components/socialMedia/MonitorTaskKeywordField.vue'
 import DiscordMonitorTaskCard from '@/components/discordMonitor/DiscordMonitorTaskCard.vue'
 import DiscordMonitorTaskCardHeader from '@/components/discordMonitor/DiscordMonitorTaskCardHeader.vue'
 import DiscordMonitorTaskSettingsModal from '@/components/discordMonitor/DiscordMonitorTaskSettingsModal.vue'
@@ -62,9 +69,10 @@ const editingTaskId = ref('')
 const editingTaskAlias = ref('')
 const settingsTaskId = ref('')
 const settingsKeywordMode = ref('off')
-const settingsKeywordText = ref('')
+const settingsBlacklistText = ref('')
+const settingsWhitelistText = ref('')
 const settingsUseGlobalKeywords = ref(true)
-const settingsMessageRecord = ref(true)
+const settingsNotification = ref(readSocialMonitorNotification())
 const settingsMediaDownload = ref(false)
 const settingsCooldownSeconds = ref('')
 const settingsSaving = ref(false)
@@ -95,17 +103,17 @@ const form = reactive({
   targetCardId: '',
   senderCardId: '',
   keywordMode: 'off',
-  keywordText: '',
+  blacklistText: '',
+  whitelistText: '',
   useGlobalKeywords: true,
-  messageRecord: true,
+  notification: readSocialMonitorNotification('discord'),
   mediaDownload: false,
   cooldownSeconds: '',
 })
 
 const keywordModeOptions = Object.freeze([
   { id: 'off', labelKey: 'ui.app.text.discord_monitor_task_keyword_mode_off' },
-  { id: 'blacklist', labelKey: 'ui.app.text.discord_monitor_task_keyword_mode_blacklist' },
-  { id: 'whitelist', labelKey: 'ui.app.text.discord_monitor_task_keyword_mode_whitelist' },
+  { id: 'on', labelKey: 'ui.app.text.discord_monitor_task_keyword_mode_on' },
 ])
 
 const flattenedCards = computed(() => [
@@ -161,12 +169,6 @@ const displayGroups = computed(() => {
   return groups
 })
 
-const splitKeywords = (value) =>
-  String(value || '')
-    .split(/\r?\n|,/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-
 const getAccountLabel = (accountId) => {
   const account = accountMap.value.get(String(accountId || '').trim())
   return (
@@ -197,21 +199,31 @@ const getGroupTitle = (group) => {
 const emptyText = () => '--'
 
 const getKeywordModeLabel = (mode) => {
-  const normalizedMode = String(mode || 'off').trim() || 'off'
-  const option = keywordModeOptions.find((item) => item.id === normalizedMode)
-  return option ? tGlobal(option.labelKey) : emptyText()
+  return tGlobal(mode === 'off' ? keywordModeOptions[0].labelKey : keywordModeOptions[1].labelKey)
 }
 
-const getTaskKeywordText = (task) => {
-  const mode = String(task?.discord_keyword_mode || 'off').trim()
-  if (mode === 'blacklist') {
-    return String(task?.discord_keyword_blacklist_text || task?.discord_keyword_text || '').trim() || emptyText()
-  }
-  if (mode === 'whitelist') {
-    return String(task?.discord_keyword_whitelist_text || task?.discord_keyword_text || '').trim() || emptyText()
-  }
-  return String(task?.discord_keyword_text || '').trim() || emptyText()
-}
+const savedGlobalKeywords = ref({})
+const draftGlobalBlacklist = computed(() => savedGlobalKeywords.value?.blacklist_keywords || [])
+const draftGlobalWhitelist = computed(() => savedGlobalKeywords.value?.whitelist_keywords || [])
+
+const getTaskKeywordRow = (task) => [
+  {
+    id: 'blacklist',
+    kind: 'blacklist',
+    fields: task.discord_negative_keywords || [],
+    globalFields: task.discord_use_global_keywords && task.discord_keyword_mode !== 'off'
+      ? draftGlobalBlacklist.value
+      : [],
+  },
+  {
+    id: 'whitelist',
+    kind: 'whitelist',
+    fields: task.discord_keywords || [],
+    globalFields: task.discord_use_global_keywords && task.discord_keyword_mode !== 'off'
+      ? draftGlobalWhitelist.value
+      : [],
+  },
+]
 
 const getTaskSenderText = (task) =>
   task?.discord_sender_card_id ? getCardLabel(task.discord_sender_card_id) : tGlobal('ui.app.text.discord_monitor_task_sender_any')
@@ -249,28 +261,17 @@ const getTaskMetaRows = (task) => [
       value: getKeywordModeLabel(task?.discord_keyword_mode),
     },
   ],
+  getTaskKeywordRow(task),
   [
-    {
-      id: 'keywords',
-      labelKey: 'ui.app.text.discord_monitor_task_keywords_label',
-      value: getTaskKeywordText(task),
-    },
     {
       id: 'cooldown',
       labelKey: 'ui.app.text.discord_monitor_task_cooldown_label',
       value: getTaskCooldownText(task),
     },
-  ],
-  [
-    {
-      id: 'global-keywords',
-      labelKey: 'ui.app.text.discord_monitor_task_use_global_keywords',
-      value: getTaskRecordText(task?.discord_use_global_keywords),
-    },
     {
       id: 'message-record',
-      labelKey: 'ui.app.text.discord_monitor_task_message_record',
-      value: getTaskRecordText(task?.discord_enable_message_record),
+      labelKey: 'strategy.strategy_alert.tooltip.system_pop_up_window',
+      value: getTaskRecordText(task?.notification?.enableNotify !== false),
     },
   ],
   [
@@ -419,14 +420,13 @@ const buildDiscordMonitorTaskSignature = (payload = {}) =>
     discordTargetCardId: String(payload.discordTargetCardId || '').trim(),
     discordSenderCardId: String(payload.discordSenderCardId || '').trim(),
     discordKeywordMode: String(payload.discordKeywordMode || 'off').trim() || 'off',
-    discordKeywordText: String(payload.discordKeywordText || '').trim(),
     discordKeywordBlacklistText: String(payload.discordKeywordBlacklistText || '').trim(),
     discordKeywordWhitelistText: String(payload.discordKeywordWhitelistText || '').trim(),
     discordKeywords: normalizeDiscordMonitorTaskSignatureList(payload.discordKeywords),
     discordNegativeKeywords: normalizeDiscordMonitorTaskSignatureList(payload.discordNegativeKeywords),
     discordUseGlobalKeywords: Boolean(payload.discordUseGlobalKeywords),
     discordEnableMedia: Boolean(payload.discordEnableMedia),
-    discordEnableMessageRecord: Boolean(payload.discordEnableMessageRecord),
+    notification: normalizeDiscordMonitorTaskSignatureObject(payload.notification),
     discordTriggerCoolDownSeconds: Number(payload.discordTriggerCoolDownSeconds || 0) || 0,
   })
 
@@ -437,14 +437,13 @@ const buildDiscordMonitorTaskSignatureFromTask = (task) =>
     discordTargetCardId: task?.discord_target_card_id,
     discordSenderCardId: task?.discord_sender_card_id,
     discordKeywordMode: task?.discord_keyword_mode,
-    discordKeywordText: task?.discord_keyword_text,
     discordKeywordBlacklistText: task?.discord_keyword_blacklist_text,
     discordKeywordWhitelistText: task?.discord_keyword_whitelist_text,
     discordKeywords: task?.discord_keywords,
     discordNegativeKeywords: task?.discord_negative_keywords,
     discordUseGlobalKeywords: task?.discord_use_global_keywords,
     discordEnableMedia: task?.discord_enable_media,
-    discordEnableMessageRecord: task?.discord_enable_message_record,
+    notification: task?.notification,
     discordTriggerCoolDownSeconds: task?.discord_trigger_cool_down_seconds,
   })
 
@@ -456,14 +455,13 @@ const buildOptimisticDiscordMonitorTask = (tempTaskId, payload) => ({
   discord_target_card_id: String(payload.discordTargetCardId || '').trim(),
   discord_sender_card_id: String(payload.discordSenderCardId || '').trim(),
   discord_keyword_mode: String(payload.discordKeywordMode || 'off').trim() || 'off',
-  discord_keyword_text: String(payload.discordKeywordText || '').trim(),
   discord_keyword_blacklist_text: String(payload.discordKeywordBlacklistText || '').trim(),
   discord_keyword_whitelist_text: String(payload.discordKeywordWhitelistText || '').trim(),
   discord_keywords: normalizeDiscordMonitorTaskSignatureList(payload.discordKeywords),
   discord_negative_keywords: normalizeDiscordMonitorTaskSignatureList(payload.discordNegativeKeywords),
   discord_use_global_keywords: Boolean(payload.discordUseGlobalKeywords),
   discord_enable_media: Boolean(payload.discordEnableMedia),
-  discord_enable_message_record: Boolean(payload.discordEnableMessageRecord),
+  notification: payload.notification,
   discord_trigger_cool_down_seconds: Number(payload.discordTriggerCoolDownSeconds || 0) || 0,
   discord_trigger_count: 0,
   enabled: true,
@@ -613,9 +611,10 @@ const removeLocalDiscordMonitorTask = (taskId) => {
   if (settingsTaskId.value === normalizedTaskId) {
     settingsTaskId.value = ''
     settingsKeywordMode.value = 'off'
-    settingsKeywordText.value = ''
+    settingsBlacklistText.value = ''
+    settingsWhitelistText.value = ''
     settingsUseGlobalKeywords.value = true
-    settingsMessageRecord.value = true
+    settingsNotification.value = readSocialMonitorNotification()
     settingsMediaDownload.value = false
     settingsCooldownSeconds.value = ''
   }
@@ -754,15 +753,11 @@ const copyTaskToForm = (task) => {
   form.alias = ''
   form.targetCardId = String(task?.discord_target_card_id || '').trim()
   form.senderCardId = String(task?.discord_sender_card_id || '').trim()
-  form.keywordMode = String(task?.discord_keyword_mode || 'off').trim() || 'off'
-  form.keywordText =
-    form.keywordMode === 'blacklist'
-      ? String(task?.discord_keyword_blacklist_text || task?.discord_keyword_text || '').trim()
-      : form.keywordMode === 'whitelist'
-        ? String(task?.discord_keyword_whitelist_text || task?.discord_keyword_text || '').trim()
-        : String(task?.discord_keyword_text || '').trim()
+  form.keywordMode = task.discord_keyword_mode === 'off' ? 'off' : 'on'
+  form.blacklistText = String(task.discord_keyword_blacklist_text || '')
+  form.whitelistText = String(task.discord_keyword_whitelist_text || '')
   form.useGlobalKeywords = Boolean(task?.discord_use_global_keywords)
-  form.messageRecord = Boolean(task?.discord_enable_message_record)
+  form.notification = { ...readSocialMonitorNotification(), ...task.notification }
   form.mediaDownload = Boolean(task?.discord_enable_media)
   form.cooldownSeconds = String(task?.discord_trigger_cool_down_seconds || '')
 }
@@ -772,15 +767,11 @@ const openTaskSettings = (task) => {
   const taskId = getTaskId(task)
   if (!taskId || settingsSaving.value) return
   settingsTaskId.value = taskId
-  settingsKeywordMode.value = String(task?.discord_keyword_mode || 'off').trim() || 'off'
-  settingsKeywordText.value =
-    settingsKeywordMode.value === 'blacklist'
-      ? String(task?.discord_keyword_blacklist_text || task?.discord_keyword_text || '')
-      : settingsKeywordMode.value === 'whitelist'
-        ? String(task?.discord_keyword_whitelist_text || task?.discord_keyword_text || '')
-        : String(task?.discord_keyword_text || '')
+  settingsKeywordMode.value = task.discord_keyword_mode === 'off' ? 'off' : 'on'
+  settingsBlacklistText.value = String(task.discord_keyword_blacklist_text || '')
+  settingsWhitelistText.value = String(task.discord_keyword_whitelist_text || '')
   settingsUseGlobalKeywords.value = Boolean(task?.discord_use_global_keywords)
-  settingsMessageRecord.value = Boolean(task?.discord_enable_message_record)
+  settingsNotification.value = { ...readSocialMonitorNotification(), ...task.notification }
   settingsMediaDownload.value = Boolean(task?.discord_enable_media)
   settingsCooldownSeconds.value = String(task?.discord_trigger_cool_down_seconds || '')
 }
@@ -792,19 +783,18 @@ const closeTaskSettings = () => {
 const saveTaskSettings = async () => {
   const taskId = String(settingsTaskId.value || '').trim()
   if (!taskId || settingsSaving.value) return
+  if (settingsKeywordMode.value === 'on' && !keywordTextIsValid(settingsBlacklistText.value, settingsWhitelistText.value, false)) return
   settingsSaving.value = true
   try {
-    const keywordText = String(settingsKeywordText.value || '').trim()
-    const keywords = splitKeywords(keywordText)
+    const enabled = settingsKeywordMode.value === 'on'
     const updatedTask = await updateDiscordMonitorTask(taskId, {
       discordEnableMedia: Boolean(settingsMediaDownload.value),
-      discordEnableMessageRecord: Boolean(settingsMessageRecord.value),
+      notification: { audioFile: settingsNotification.value.audioFile },
       discordKeywordMode: settingsKeywordMode.value,
-      discordKeywordText: keywordText,
-      discordKeywordBlacklistText: settingsKeywordMode.value === 'blacklist' ? keywordText : '',
-      discordKeywordWhitelistText: settingsKeywordMode.value === 'whitelist' ? keywordText : '',
-      discordKeywords: settingsKeywordMode.value === 'whitelist' ? keywords : [],
-      discordNegativeKeywords: settingsKeywordMode.value === 'blacklist' ? keywords : [],
+      discordKeywordBlacklistText: enabled ? settingsBlacklistText.value.trim() : '',
+      discordKeywordWhitelistText: enabled ? settingsWhitelistText.value.trim() : '',
+      discordKeywords: enabled ? keywordRuleFields(settingsWhitelistText.value) : [],
+      discordNegativeKeywords: enabled ? keywordRuleFields(settingsBlacklistText.value) : [],
       discordUseGlobalKeywords: Boolean(settingsUseGlobalKeywords.value),
       discordTriggerCoolDownSeconds: Number(settingsCooldownSeconds.value || 0) || 0,
     })
@@ -1186,9 +1176,10 @@ const resetForm = () => {
   form.targetCardId = ''
   form.senderCardId = ''
   form.keywordMode = 'off'
-  form.keywordText = ''
+  form.blacklistText = ''
+  form.whitelistText = ''
   form.useGlobalKeywords = true
-  form.messageRecord = true
+  form.notification = readSocialMonitorNotification('discord')
   form.mediaDownload = false
   form.cooldownSeconds = ''
 }
@@ -1200,13 +1191,12 @@ const buildDiscordMonitorTaskPayload = () => ({
   discordTargetCardId: form.targetCardId,
   discordSenderCardId: form.senderCardId,
   discordEnableMedia: Boolean(form.mediaDownload),
-  discordEnableMessageRecord: Boolean(form.messageRecord),
+  notification: { ...form.notification },
   discordKeywordMode: form.keywordMode,
-  discordKeywordText: String(form.keywordText || '').trim(),
-  discordKeywordBlacklistText: form.keywordMode === 'blacklist' ? String(form.keywordText || '').trim() : '',
-  discordKeywordWhitelistText: form.keywordMode === 'whitelist' ? String(form.keywordText || '').trim() : '',
-  discordKeywords: form.keywordMode === 'whitelist' ? splitKeywords(form.keywordText) : [],
-  discordNegativeKeywords: form.keywordMode === 'blacklist' ? splitKeywords(form.keywordText) : [],
+  discordKeywordBlacklistText: form.keywordMode === 'on' ? form.blacklistText.trim() : '',
+  discordKeywordWhitelistText: form.keywordMode === 'on' ? form.whitelistText.trim() : '',
+  discordKeywords: form.keywordMode === 'on' ? keywordRuleFields(form.whitelistText) : [],
+  discordNegativeKeywords: form.keywordMode === 'on' ? keywordRuleFields(form.blacklistText) : [],
   discordUseGlobalKeywords: Boolean(form.useGlobalKeywords),
   discordTriggerCoolDownSeconds: Number(form.cooldownSeconds || 0) || 0,
 })
@@ -1228,6 +1218,7 @@ const submitDiscordMonitorTaskCreation = async (tempTaskId, payload) => {
 }
 
 const handleCreateTask = async () => {
+  if (form.keywordMode === 'on' && !keywordTextIsValid(form.blacklistText, form.whitelistText, false)) return
   if (!props.selectedAccountId) {
     window.alert(tGlobal('ui.app.text.discord_monitor_task_account_required'))
     return
@@ -1240,6 +1231,7 @@ const handleCreateTask = async () => {
   saving.value = true
   try {
     const payload = buildDiscordMonitorTaskPayload()
+    void requestSocialMonitorNotificationPermission(payload.notification)?.catch(() => {})
     const tempTaskId = `discord_monitor_task_pending_${Date.now()}_${++optimisticDiscordMonitorTaskSeq}`
     insertOptimisticDiscordMonitorTask(buildOptimisticDiscordMonitorTask(tempTaskId, payload))
     resetForm()
@@ -1326,6 +1318,7 @@ defineExpose({ refresh, focusTaskFromHistory })
 
 <template>
   <div
+    v-order-entry-title
     class="discord-monitor-task-config"
     @pointerover="showTaskConfigTooltip"
     @pointermove="moveTaskConfigTooltip"
@@ -1377,28 +1370,30 @@ defineExpose({ refresh, focusTaskFromHistory })
           </select>
         </div>
 
-        <label v-if="form.keywordMode !== 'off'" class="discord-monitor-task-config__keywords">
-          <span>{{ $t('ui.app.text.discord_monitor_task_keywords_label') }}</span>
-          <textarea
-            v-model="form.keywordText"
-            rows="3"
-            :placeholder="$t('ui.app.text.discord_monitor_task_keywords_placeholder')"
-          ></textarea>
-        </label>
+        <DiscordMonitorKeywordFields
+          v-if="form.keywordMode === 'on'"
+          class="discord-monitor-task-config__keywords"
+          v-model:blacklist-text="form.blacklistText"
+          v-model:whitelist-text="form.whitelistText"
+          blacklist-label="ui.app.text.telegram_monitor_task_blacklist_field"
+          whitelist-label="ui.app.text.telegram_monitor_task_whitelist_field"
+          :global-blacklist="form.useGlobalKeywords ? draftGlobalBlacklist : []"
+          :global-whitelist="form.useGlobalKeywords ? draftGlobalWhitelist : []"
+        />
 
+        <div class="social-monitor-task-settings-notifications">
+          <SocialMonitorNotificationFields v-model="form.notification" kind="audio" storage-scope="discord" />
+          <SocialMonitorNotificationFields v-model="form.notification" kind="notify" storage-scope="discord" />
+        </div>
         <div class="discord-monitor-task-config__toggles">
           <label
             ><input v-model="form.useGlobalKeywords" type="checkbox" />
             {{ $t('ui.app.text.discord_monitor_task_use_global_keywords') }}</label
           >
-          <label
-            ><input v-model="form.messageRecord" type="checkbox" />
-            {{ $t('ui.app.text.discord_monitor_task_message_record') }}</label
-          >
-          <label
-            ><input v-model="form.mediaDownload" type="checkbox" />
-            {{ $t('ui.app.text.discord_monitor_task_media_download') }}</label
-          >
+          <label>
+            <input v-model="form.mediaDownload" type="checkbox" />
+            {{ $t('ui.app.text.discord_monitor_task_media_download') }}
+          </label>
           <label>
             <span>{{ $t('ui.app.text.discord_monitor_task_cooldown_label') }}</span>
             <input
@@ -1412,13 +1407,13 @@ defineExpose({ refresh, focusTaskFromHistory })
         <button
           type="button"
           class="discord-monitor-task-config__create"
-          :disabled="saving"
+          :disabled="saving || (form.keywordMode === 'on' && !keywordTextIsValid(form.blacklistText, form.whitelistText, false))"
           @click="handleCreateTask"
         >
           {{ $t('ui.app.text.discord_monitor_task_create_button') }}
         </button>
       </section>
-      <DiscordMonitorGlobalKeywordsPanel />
+      <DiscordMonitorGlobalKeywordsPanel @saved-keywords="savedGlobalKeywords = $event" />
     </div>
 
     <section class="discord-monitor-task-config__tasks">
@@ -1648,6 +1643,10 @@ defineExpose({ refresh, focusTaskFromHistory })
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                     </svg>
                   </button>
+                  <SocialMonitorTaskHeaderActions
+                    platform="discord" :task="task" :save="updateDiscordMonitorTask"
+                    :disabled="isOptimisticDiscordMonitorTask(task)" @updated="replaceTask"
+                  />
                 </div>
                 <div class="discord-monitor-task-card-header__right">
                   <button
@@ -1692,21 +1691,27 @@ defineExpose({ refresh, focusTaskFromHistory })
                   v-for="(row, rowIndex) in getTaskMetaRows(task)"
                   :key="`${task.discord_monitor_task_id}-meta-row-${rowIndex}`"
                   class="discord-monitor-task-card__meta-row"
+                  :class="{ 'has-keyword-fields': row[0]?.kind }"
                 >
-                  <div
-                    v-for="field in row"
-                    :key="field.id"
-                    class="discord-monitor-task-card__meta-item"
-                  >
-                    <span class="discord-monitor-task-card__label">{{ $t(field.labelKey) }}:</span>
-                    <strong>{{ field.value || '--' }}</strong>
-                  </div>
+                  <template v-for="field in row" :key="field.id">
+                    <MonitorTaskKeywordField
+                      v-if="field.kind"
+                      :kind="field.kind"
+                      :fields="field.fields"
+                      :global-fields="field.globalFields"
+                    />
+                    <div v-else class="discord-monitor-task-card__meta-item">
+                      <span class="discord-monitor-task-card__label">{{ $t(field.labelKey) }}:</span>
+                      <strong>{{ field.value || '--' }}</strong>
+                    </div>
+                  </template>
                 </div>
               </div>
               <DiscordMonitorTaskSettingsModal
                 v-if="settingsTaskId === task.discord_monitor_task_id"
                 :title="$t('ui.app.text.discord_monitor_task_settings_title')"
                 compact-body
+                :save-disabled="settingsSaving || (settingsKeywordMode === 'on' && !keywordTextIsValid(settingsBlacklistText, settingsWhitelistText, false))"
                 @close="closeTaskSettings"
                 @save="saveTaskSettings"
               >
@@ -1738,35 +1743,22 @@ defineExpose({ refresh, focusTaskFromHistory })
                     <span>{{ $t('ui.app.text.discord_monitor_task_use_global_keywords') }}</span>
                   </label>
                 </div>
-                <label
-                  v-if="settingsKeywordMode !== 'off'"
-                  class="discord-monitor-task-card__settings-keywords"
-                >
-                  <span>{{ $t('ui.app.text.discord_monitor_task_keywords_label') }}</span>
-                  <textarea
-                    v-model="settingsKeywordText"
-                    rows="3"
-                    :disabled="settingsSaving"
-                    :placeholder="$t('ui.app.text.discord_monitor_task_keywords_placeholder')"
-                  ></textarea>
-                </label>
+                <DiscordMonitorKeywordFields
+                  v-if="settingsKeywordMode === 'on'"
+                  v-model:blacklist-text="settingsBlacklistText"
+                  v-model:whitelist-text="settingsWhitelistText"
+                  blacklist-label="ui.app.text.telegram_monitor_task_settings_blacklist_field"
+                  whitelist-label="ui.app.text.telegram_monitor_task_settings_whitelist_field"
+                  :global-blacklist="settingsUseGlobalKeywords ? draftGlobalBlacklist : []"
+                  :global-whitelist="settingsUseGlobalKeywords ? draftGlobalWhitelist : []"
+                  :disabled="settingsSaving"
+                  compact-title
+                />
+                <div class="social-monitor-task-settings-notifications">
+                  <SocialMonitorNotificationFields v-model="settingsNotification" kind="sound" />
+                </div>
                 <template #footer-leading>
                   <div class="discord-monitor-task-card__settings-toggle-group">
-                    <button
-                      type="button"
-                      class="discord-monitor-task-card__settings-inline-toggle-btn"
-                      :class="{ 'is-active': settingsMessageRecord }"
-                      :aria-pressed="settingsMessageRecord"
-                      :aria-label="$t('ui.app.text.discord_monitor_task_message_record')"
-                      :data-position-stats-tooltip="$t('ui.app.text.discord_monitor_task_message_record')"
-                      :disabled="settingsSaving"
-                      @click="settingsMessageRecord = !settingsMessageRecord"
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v9A2.5 2.5 0 0 1 17.5 17H9l-5 4V5.5Z"></path>
-                        <path d="M8 8h8M8 12h5"></path>
-                      </svg>
-                    </button>
                     <button
                       type="button"
                       class="discord-monitor-task-card__settings-inline-toggle-btn"

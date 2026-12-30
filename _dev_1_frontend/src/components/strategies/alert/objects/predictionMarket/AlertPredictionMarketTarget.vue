@@ -43,7 +43,8 @@ const pmEventIdentifier = defineModel('pmEventIdentifier')
     @cleared="handleAlertPmIdentifierCleared"
     @parse-error="handleAlertPmIdentifierParseError"
   >
-    <template #label-actions>
+    <template #label-actions="actions">
+      <slot name="label-actions" v-bind="actions" />
       <InfoIcon width="264px" align="right">
         <div class="tt-desc" style="white-space: pre-line">
           {{ $t('ui.app.text.prediction_markets_identifier_hint_v2') }}

@@ -7,6 +7,9 @@ from typing import Any, Awaitable, Callable, Dict, Optional
 
 import discord
 
+from discord_monitor.discord_monitor_log import discord_monitor_log
+from main_app.log_text import log_message
+from main_app.social_monitor_log_text import monitor_log_entry, monitor_log_field
 
 DiscordMonitorMessageCallback = Callable[[str, discord.Message], Awaitable[None]]
 
@@ -61,6 +64,13 @@ class DiscordMonitorAccountRunner:
         self.discord_error = ""
         self.discord_has_reached_ready = False
 
+    def _log_connection(self, action: str, *details: str) -> None:
+        discord_monitor_log("DISCORD-CONNECTION", monitor_log_entry(
+            log_message(f"social_monitor.{action}"),
+            monitor_log_field("account", self.discord_account_id),
+            *details, prefix="DC",
+        ))
+
     def _identity_snapshot(self) -> Dict[str, Any]:
         user = self.discord_client.user if self.discord_client else None
         return {
@@ -95,10 +105,13 @@ class DiscordMonitorAccountRunner:
                 self.discord_has_reached_ready = True
                 self.discord_status = "running"
                 self.discord_error = ""
+                self._log_connection("connection_ready")
 
         @client.event
         async def on_disconnect() -> None:
             if self.discord_status in {"starting", "running", "reconnecting"} and not client.is_closed():
+                if self.discord_status == "running":
+                    self._log_connection("connection_disconnected")
                 self.discord_status = "reconnecting" if self.discord_has_reached_ready else "starting"
 
         @client.event
@@ -107,6 +120,7 @@ class DiscordMonitorAccountRunner:
                 self.discord_has_reached_ready = True
                 self.discord_status = "running"
                 self.discord_error = ""
+                self._log_connection("connection_resumed")
 
     def build_discord_status_snapshot(self) -> Dict[str, Any]:
         self._refresh_discord_status_from_client()
@@ -127,6 +141,7 @@ class DiscordMonitorAccountRunner:
             self.discord_error = str(exc)
             if self.discord_status not in {"stopping", "stopped"}:
                 self.discord_status = "failed"
+                self._log_connection("connection_failed", monitor_log_field("error_type", type(exc).__name__))
             if self.discord_ready_task and not self.discord_ready_task.done():
                 self.discord_ready_task.cancel()
         else:
@@ -160,17 +175,24 @@ class DiscordMonitorAccountRunner:
         if not self.bot_token:
             self.discord_status = "failed"
             self.discord_error = "discord_bot_token_required"
+            self._log_connection("connection_failed", log_message("social_monitor.authorization_required"))
             return self.build_discord_status_snapshot()
 
         self.discord_status = "starting"
         self.discord_error = ""
         self.discord_has_reached_ready = False
-        client = build_discord_monitor_client(
-            proxy_url=str(self.discord_account.get("proxy_url") or ""),
-            enable_members_intent=self.discord_account["enable_members_intent"],
-            message_callback=self._handle_discord_message,
-            discord_account_id=self.discord_account_id,
-        )
+        try:
+            client = build_discord_monitor_client(
+                proxy_url=str(self.discord_account.get("proxy_url") or ""),
+                enable_members_intent=self.discord_account["enable_members_intent"],
+                message_callback=self._handle_discord_message,
+                discord_account_id=self.discord_account_id,
+            )
+        except Exception as exc:
+            self.discord_status = "failed"
+            self.discord_error = str(exc)
+            self._log_connection("connection_failed", monitor_log_field("error_type", type(exc).__name__))
+            return self.build_discord_status_snapshot()
         self.discord_client = client
         self._register_discord_lifecycle_handlers(client)
         self.discord_start_task = asyncio.create_task(client.start(self.bot_token, reconnect=True))
@@ -195,6 +217,7 @@ class DiscordMonitorAccountRunner:
         return self.build_discord_status_snapshot()
 
     async def stop_discord_runner(self) -> Dict[str, Any]:
+        had_client = self.discord_client is not None
         self.discord_status = "stopping"
         pending_messages = self.discord_message_tasks - {asyncio.current_task()}
         for task in pending_messages:
@@ -226,4 +249,6 @@ class DiscordMonitorAccountRunner:
         self.discord_has_reached_ready = False
         if self.discord_status != "failed":
             self.discord_status = "stopped"
+        if had_client:
+            self._log_connection("connection_stopped")
         return self.build_discord_status_snapshot()

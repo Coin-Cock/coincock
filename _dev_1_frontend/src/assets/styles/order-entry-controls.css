@@ -36,7 +36,8 @@
   border-color: var(--accent-gold);
   color: var(--accent-gold);
 }
-button.trail-trigger-price-ref-btn {
+button.trail-trigger-price-ref-btn,
+button.order-entry-locked-toggle {
   width: 100%;
   height: 40px;
   border: 1px solid var(--border-color);
@@ -53,9 +54,16 @@ button.trail-trigger-price-ref-btn {
   transition: all 0.2s;
   padding: 0 6px;
 }
-button.trail-trigger-price-ref-btn:hover {
+button.trail-trigger-price-ref-btn:not(:disabled):hover {
   border-color: var(--accent-gold);
   color: var(--accent-gold);
+}
+.trail-trigger-price-ref-btn.disabled-mode,
+button.order-entry-locked-toggle {
+  opacity: 0.6;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+  cursor: not-allowed;
 }
 .order-entry-direction input:checked + label.BUY {
   background-color: var(--accent-green) !important;
@@ -78,4 +86,53 @@ button.trail-trigger-price-ref-btn:hover {
   white-space: normal;
   line-height: 1.2;
   text-align: center;
+}
+:is(.trading-workbench-order-panel, .social-monitor-order-panel) {
+  --order-entry-column-gap: 20px;
+  --order-entry-row-gap: 20px;
+  --order-entry-label-height: 18px;
+  --order-entry-label-gap: 4px;
+  --order-entry-content-inset: 16px;
+}
+
+:root {
+  --order-entry-outline-bottom: -8px;
+  --alert-split-settings-gap: 10px;
+  --alert-notification-gap: 8px;
+  --alert-notification-track: calc((100% - 2 * var(--alert-notification-gap)) / 4);
+}
+
+.social-monitor-labeled-control {
+  display: grid;
+  grid-template-rows: auto 40px;
+  align-content: end;
+  gap: var(--order-entry-label-gap, 4px);
+  min-width: 0;
+}
+
+.social-monitor-labeled-control > label {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: var(--order-entry-label-height, 18px);
+}
+
+.social-monitor-task-settings-notifications {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--order-entry-column-gap, 20px);
+  align-items: end;
+  min-width: 0;
+}
+
+.social-monitor-task-settings-notifications > .social-monitor-popup-control {
+  width: var(--alert-notification-track);
+}
+
+.social-monitor-order-actions {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--order-entry-column-gap, 20px);
+  align-items: end;
 }

@@ -20,6 +20,7 @@ const props = defineProps([
   'scheduledMonth',
   'scheduledNowPlaceholders',
   'scheduledYear',
+  'hideMonthLabel',
 ])
 
 const {
@@ -40,7 +41,9 @@ const {
 <template>
   <div class="dual-input-container scheduled-time-container order-entry-aligned-fields" style="grid-template-columns: minmax(0, 3fr) repeat(4, minmax(0, 2fr))" data-date-time-parts-input>
     <div class="sub-group scheduled-sub order-entry-field">
-      <label>{{ $t('strategy.strategy_alert.text.year') }}</label>
+      <label>
+        <slot name="year-label">{{ $t('strategy.strategy_alert.text.year') }}</slot>
+      </label>
       <div
         class="input-wrapper small-input"
         :class="lockClass('scheduledYear')"
@@ -51,6 +54,7 @@ const {
           data-date-time-part="year"
           type="text"
           inputmode="numeric"
+          :aria-label="$t('strategy.strategy_alert.text.year')"
           :value="scheduledYear"
           :placeholder="scheduledNowPlaceholders.year"
           class="no-border"
@@ -65,7 +69,7 @@ const {
       </div>
     </div>
     <div class="sub-group scheduled-sub order-entry-field">
-      <label>{{ $t('strategy.strategy_alert.text.moon') }}</label>
+      <label v-if="!hideMonthLabel">{{ $t('strategy.strategy_alert.text.moon') }}</label>
       <div
         class="input-wrapper small-input"
         :class="lockClass('scheduledMonth')"
@@ -76,6 +80,7 @@ const {
           data-date-time-part="month"
           type="text"
           inputmode="numeric"
+          :aria-label="$t('strategy.strategy_alert.text.moon')"
           :value="scheduledMonth"
           :placeholder="scheduledNowPlaceholders.month"
           class="no-border"
@@ -101,6 +106,7 @@ const {
           data-date-time-part="day"
           type="text"
           inputmode="numeric"
+          :aria-label="$t('strategy.strategy_alert.text.day')"
           :value="scheduledDay"
           :placeholder="scheduledNowPlaceholders.day"
           class="no-border"
@@ -169,3 +175,6 @@ const {
 
 <style scoped src="@/components/strategies/alert/StrategyAlert.css"></style>
 <style scoped src="@/assets/styles/order-entry-layout.css"></style>
+<style scoped>
+.scheduled-sub > .input-wrapper:only-child { grid-row: 2; }
+</style>

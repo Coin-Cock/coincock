@@ -1,0 +1,16 @@
+.twitter-monitor-task-config button:where(:not(.smart-btn, .order-entry-locked-toggle)) {
+  min-height: 24px;
+  padding: 3px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.twitter-monitor-task-config button:disabled:where(:not(.smart-btn, .order-entry-locked-toggle)) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

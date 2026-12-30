@@ -1,0 +1,52 @@
+.profit-loss-stats__save-btn,
+.compact-toolbar-action,
+.profit-loss-stats__action-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.profit-loss-stats__save-btn {
+  width: 44px;
+  min-width: 44px;
+  padding: 3px 6px;
+  line-height: 1;
+}
+
+.profit-loss-stats__save-btn:hover:not(:disabled),
+.compact-toolbar-action:hover:not(:disabled),
+.profit-loss-stats__action-btn:hover:not(:disabled) {
+  border-color: var(--toolbar-action-accent, var(--accent-gold));
+  color: var(--toolbar-action-accent, var(--accent-gold));
+}
+
+.profit-loss-stats__save-btn:disabled,
+.compact-toolbar-action:disabled,
+.profit-loss-stats__action-btn:disabled {
+  opacity: 0.55;
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+
+.compact-toolbar-action {
+  min-width: 0;
+  min-height: var(--compact-toolbar-action-height, 24px);
+  padding: 3px 8px;
+  align-self: center;
+  line-height: 1;
+}

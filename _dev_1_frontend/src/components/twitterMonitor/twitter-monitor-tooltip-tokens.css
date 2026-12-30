@@ -1,0 +1,24 @@
+.twitter-monitor-tooltip-token {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--tooltip-tag-bg);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.96em;
+  line-height: 1.35;
+  vertical-align: baseline;
+}
+
+.twitter-monitor-tooltip-token--plain {
+  padding: 0;
+  background: transparent;
+  font-family: inherit;
+}
+
+.twitter-monitor-tooltip-token--white {
+  color: var(--tooltip-text-primary);
+  font-family: inherit;
+  font-weight: inherit;
+}

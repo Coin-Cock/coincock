@@ -2,7 +2,7 @@ import { tGlobal } from '@/i18n'
 import { DEFAULT_ALERT_AUDIO_FILE } from '@/constants/app/alertAudioFiles'
 import { isMobile } from '@/services/api/clientPlatform'
 import { showMobileAlertNotification } from './alertMobileDelivery'
-import { applePushEnabled } from './alertApplePush'
+import { applePushEnabled, applePushRefreshing, refreshApplePush } from './alertApplePush'
 import { androidAlertMonitor } from './alertAndroidMonitor'
 import { ensureAlertWorker } from './alertWorker'
 
@@ -58,7 +58,16 @@ export function createAlertBrowserDelivery({ warn, recovered, retry }) {
     }
   }
 
+  const handledByAndroid = (entry) => {
+    const { baseline, delivered } = androidAlertMonitor.value
+    if (!(baseline >= 0 && entry.sequence > baseline)) return false
+    // 原生服务已接管这段事件，确认送达前保留待处理记录，避免重连时双响。
+    if (entry.sequence > delivered) throw new Error('ALERT_NATIVE_PENDING')
+    return true
+  }
+
   const audio = async (entry) => {
+    if (handledByAndroid(entry)) return
     try {
       const ctx = audioContext()
       if (ctx.state !== 'running') {
@@ -98,13 +107,16 @@ export function createAlertBrowserDelivery({ warn, recovered, retry }) {
   }
 
   const notify = async (entry) => {
-    if (applePushEnabled.value || androidAlertMonitor.value.ready) return
+    if (applePushRefreshing.value) await refreshApplePush()
+    if (applePushEnabled.value || handledByAndroid(entry)) return
     const symbol = String(entry.task.params?.symbol || '').trim()
-    const title = tGlobal('ui.alert_notifications.title', { symbol })
-    const detail = entry.task.error || tGlobal('ui.task_list.text.alert_triggered')
-    const body = entry.added > 1
-      ? `${detail}\n${tGlobal('ui.alert_notifications.multiple_triggers', { count: entry.added })}`
-      : detail
+    const socialMonitor = entry.task.socialMonitor
+    const title = socialMonitor
+      ? tGlobal(`ui.alert_notifications.social_${socialMonitor.platform}_title`)
+      : tGlobal('ui.alert_notifications.title', { symbol })
+    const body = socialMonitor
+      ? tGlobal('ui.alert_notifications.social_monitor_body', { taskId: socialMonitor.taskId })
+      : entry.task.error || tGlobal('ui.task_list.text.alert_triggered')
     let allowed
     try {
       if (isMobile) {
@@ -120,7 +132,7 @@ export function createAlertBrowserDelivery({ warn, recovered, retry }) {
             tag: `alert-${entry.id}`,
             renotify: true,
             requireInteraction: true,
-            silent: false,
+            silent: true,
             data: { url: baseUrl.href },
           })
         }

@@ -151,17 +151,17 @@ async function handleAvatarRemove() {
 <template>
   <div class="main-layout user-center" :inert="previewJob !== null">
     <section v-if="isWebsiteDemo" class="user-center__hero">
-      <div class="user-center__avatar">
+      <div class="profile-identity__avatar">
         <img :src="websiteDemoLogo" alt="" />
       </div>
       <div class="user-center__details">
-        <span class="user-center__nickname">{{ $t('ui.website_demo.product') }}</span>
+        <span class="profile-identity__nickname">{{ $t('ui.website_demo.product') }}</span>
       </div>
     </section>
     <section v-else class="user-center__hero">
-      <div class="user-center__avatar">
+      <div class="profile-identity__avatar">
         <button
-          class="user-center__avatar-select"
+          class="profile-identity__avatar-select"
           type="button"
           :disabled="savingAvatar || systemPowerLocked"
           :title="$t('ui.app.text.user_center_avatar_upload_hint')"
@@ -187,8 +187,8 @@ async function handleAvatarRemove() {
       />
       <div class="user-center__details">
         <div class="user-center__name-row">
-          <form v-if="editingNickname" class="user-center__nickname-editor" :aria-busy="savingNickname" @submit.prevent="saveNickname">
-            <div class="input-wrapper user-center__nickname-input">
+          <form v-if="editingNickname" class="profile-identity__nickname-editor" :aria-busy="savingNickname" @submit.prevent="saveNickname">
+            <div class="input-wrapper profile-identity__nickname-input">
               <input
                 ref="nicknameInput"
                 v-model="nicknameDraft"
@@ -207,7 +207,7 @@ async function handleAvatarRemove() {
               @cancel="cancelNickname"
             />
           </form>
-          <button v-else type="button" class="user-center__nickname" :disabled="systemPowerLocked || !nickname" @click="editNickname">
+          <button v-else type="button" class="profile-identity__nickname" :disabled="systemPowerLocked || !nickname" @click="editNickname">
             {{ nickname || $t('ui.authorization.product') }}
           </button>
           <div class="user-center__name-actions">
@@ -272,6 +272,7 @@ async function handleAvatarRemove() {
   </div>
 </template>
 
+<style scoped src="@/assets/styles/profileIdentity.css"></style>
 <style scoped>
 .user-center { display: grid; gap: 16px; }
 .user-center[inert] { opacity: 0.4; }
@@ -290,41 +291,6 @@ async function handleAvatarRemove() {
     linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0)),
     linear-gradient(135deg, rgba(148, 163, 184, 0.08), rgba(148, 163, 184, 0));
   box-shadow: var(--shadow-card);
-}
-
-.user-center__avatar {
-  position: relative;
-  width: var(--avatar-size);
-  height: var(--avatar-size);
-  flex: 0 0 var(--avatar-size);
-  padding: 0;
-  border: var(--avatar-ring) solid #000;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--bg-card);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-}
-
-.user-center__avatar-select {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-.user-center__avatar-select:focus-visible {
-  outline: 2px solid var(--text-primary);
-  outline-offset: -3px;
-}
-
-.user-center__avatar img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
 }
 
 .user-center__details {
@@ -379,54 +345,12 @@ async function handleAvatarRemove() {
   transform: scale(1.45) translateX(0.84%);
 }
 
-.user-center__nickname,
-.user-center__nickname-editor {
-  font-size: 24px;
-  font-weight: 650;
-  line-height: 1;
-}
-
-.user-center__nickname {
-  display: block;
-  min-height: var(--user-center-name-height);
-  align-content: center;
-  background: transparent;
-  border: 0;
-  color: var(--text-primary);
-  cursor: pointer;
-  justify-self: start;
-  padding: 0;
-  max-width: 100%;
-  overflow: clip;
-  overflow-clip-margin: 4px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-box: trim-both cap alphabetic;
-}
-
-.user-center__nickname-editor,
 .user-center__address,
 .user-center__status {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.user-center__nickname-editor {
-  height: 1cap;
-}
-
-.user-center__nickname-input {
-  width: min(260px, 100%);
-  height: 100%;
-  min-width: 0;
-  padding-inline: 8px;
-}
-
-.user-center__nickname-input input.no-border {
-  font-size: 13px;
-  line-height: 1;
 }
 
 .user-center__address,

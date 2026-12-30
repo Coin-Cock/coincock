@@ -1,0 +1,111 @@
+.twitter-monitor-account-selector__chip {
+  border-color: color-mix(in srgb, var(--text-primary) 62%, var(--border-color));
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-input));
+  color: var(--text-primary);
+}
+
+.account-radio-input:checked + .twitter-monitor-account-selector__chip {
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 12%, var(--bg-card));
+  font-weight: 700;
+}
+
+.twitter-monitor-capture__toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.twitter-monitor-capture__label-cell {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.twitter-monitor-capture__field-label {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.twitter-monitor-capture__controls {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 8px;
+  align-items: center;
+}
+
+.twitter-monitor-capture__username-shell {
+  min-width: 0;
+  height: 24px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.twitter-monitor-capture__username-shell span {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.twitter-monitor-capture__username-shell input {
+  min-width: 0;
+  height: 100%;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  padding: 0 10px 0 26px;
+}
+
+.twitter-monitor-capture__generate {
+  height: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border: 1px solid var(--accent-gold);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.twitter-monitor-capture__generate:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-gold) 12%, transparent);
+}
+
+.twitter-monitor-capture__generate:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+  .twitter-monitor-capture__toolbar {
+    grid-template-columns: 1fr;
+  }
+}

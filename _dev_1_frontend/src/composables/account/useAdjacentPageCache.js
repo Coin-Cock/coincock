@@ -96,6 +96,7 @@ export function useAdjacentPageCache({
     const loadingPromise = (async () => {
       const entry = await fetchPage(normalizedPage)
       if (scopeSeq !== cacheScopeSeq) return null
+      if (loadingPageTokens.get(normalizedPage) !== loadingToken) return null
       if (!activeWindowPages.value.has(normalizedPage)) return null
       setPageEntry(normalizedPage, entry)
       return entry
@@ -113,20 +114,21 @@ export function useAdjacentPageCache({
     }
   }
 
-  const ensurePageWindow = async ({ targetPage = unref(page), force = false, reset = false } = {}) => {
+  const loadPageWindow = ({ targetPage = unref(page), force = false, reset = false } = {}) => {
     if (reset) clearPageCache()
     const normalizedTargetPage = normalizePageNumber(targetPage)
     const windowPages = resolveWindowPages(normalizedTargetPage, unref(totalPages))
     const scopeSeq = cacheScopeSeq
     pruneToWindow(windowPages)
-    return Promise.all(
-      windowPages.map((pageNumber) =>
-        loadPageNumber(pageNumber, { force, scopeSeq })
-          .then((value) => ({ page: pageNumber, status: 'fulfilled', value }))
-          .catch((reason) => ({ page: pageNumber, status: 'rejected', reason })),
-      ),
-    )
+    return new Map(windowPages.map((pageNumber) => [
+      pageNumber,
+      loadPageNumber(pageNumber, { force, scopeSeq })
+        .then((value) => ({ page: pageNumber, status: 'fulfilled', value }))
+        .catch((reason) => ({ page: pageNumber, status: 'rejected', reason })),
+    ]))
   }
+
+  const ensurePageWindow = (options) => Promise.all(loadPageWindow(options).values())
 
   return {
     entries,
@@ -138,6 +140,7 @@ export function useAdjacentPageCache({
     isAnyPageLoading,
     clearPageCache,
     ensurePageWindow,
+    loadPageWindow,
     setPageEntry,
   }
 }

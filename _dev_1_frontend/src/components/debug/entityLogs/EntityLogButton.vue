@@ -31,11 +31,12 @@ const { isOpen, openWindow } = useEntityLogWindows()
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 13px;
-  width: 13px;
-  height: 13px;
+  flex: 0 0 auto;
+  width: var(--entity-log-button-size, 13px);
+  height: var(--entity-log-button-size, 13px);
   padding: 0;
-  margin: 0 0 0 7px;
+  margin: 0;
+  margin-inline-start: var(--entity-log-button-gap, 0px);
   border: 0;
   background: transparent;
   color: var(--text-tertiary);
@@ -47,7 +48,7 @@ const { isOpen, openWindow } = useEntityLogWindows()
   position: absolute;
   inset: -5px;
 }
-.entity-log-button svg { width: 13px; height: 13px; pointer-events: none; }
+.entity-log-button svg { width: 11px; height: 11px; pointer-events: none; }
 .entity-log-button:hover, .entity-log-button.is-active { color: var(--text-primary); }
 .entity-log-button:hover { transform: scale(1.1); }
 </style>

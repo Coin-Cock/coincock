@@ -686,10 +686,13 @@ async def resume_task_api(task_id: str):
             normalized_task_id
         )
     
-    if task['strategy_name'] == 'signal':
+    if task['strategy_name'] in {'signal', 'pm_signal'}:
         target_id = task.get('params', {}).get('targetTaskId')
         if target_id and target_id in ACTIVE_TASKS:
             if ACTIVE_TASKS[target_id].get('status') == 'PAUSED': raise HTTPException(status_code=400, detail=fi18n("ui.backend.text.linked_alert_still_paused"))
+            if task['status'] == 'PAUSED':
+                from strategies.alert_modules.trigger_count import start_signal_listening
+                start_signal_listening(task, ACTIVE_TASKS[target_id])
             
     if task['status'] == 'PAUSED':
         if task.get('strategy_name') == 'plan_both_CPM':
@@ -1173,11 +1176,6 @@ async def delete_task_record_api(task_id: str):
     ACTIVE_TASKS.pop(task_id, None)
     module_history_records.persist_snapshot(ACTIVE_TASKS, force=True)
     return {"status": "success", "task_id": task_id}
-
-async def acknowledge_alert_api(task_id: str):
-    if task_id in ACTIVE_TASKS: ACTIVE_TASKS[task_id]['trigger_signal'] = False; return {"status": "success"}
-    raise HTTPException(status_code=404, detail=fi18n("ui.backend.text.task_not_found"))
-
 
 async def _resolve_task_feed_source_code(task_id: str) -> str:
     try:

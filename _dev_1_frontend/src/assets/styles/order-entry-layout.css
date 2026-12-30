@@ -1,7 +1,7 @@
 /* 按表单作用域引用，避免影响卡片和共享控件内部布局。 */
 .form-row {
-  gap: 20px;
-  margin-bottom: 20px;
+  gap: var(--order-entry-column-gap, 20px);
+  margin-bottom: var(--order-entry-row-gap, 20px);
 }
 
 .form-row > .form-item-group {
@@ -123,10 +123,10 @@
 .form-item-group .top-row-dynamic,
 .form-item-group > .slider-row-full {
   height: auto;
-  min-height: 18px;
-  line-height: 18px;
+  min-height: var(--order-entry-label-height, 18px);
+  line-height: var(--order-entry-label-height, 18px);
   margin-top: 0;
-  margin-bottom: 4px;
+  margin-bottom: var(--order-entry-label-gap, 4px);
   align-items: end;
 }
 

@@ -93,16 +93,4 @@ const getAccountLabel = (account) => account?.nickname || account?.name || accou
   --account-selector-inline-end-reserve: 0;
 }
 
-.twitter-monitor-account-selector__chip {
-  border-color: color-mix(in srgb, var(--text-primary) 62%, var(--border-color));
-  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-input));
-  color: var(--text-primary);
-}
-
-.account-radio-input:checked + .twitter-monitor-account-selector__chip {
-  color: var(--text-primary);
-  border-color: var(--text-primary);
-  background: color-mix(in srgb, var(--text-primary) 12%, var(--bg-card));
-  font-weight: 700;
-}
 </style>

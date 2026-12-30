@@ -1,37 +1,25 @@
 import { onMounted, onBeforeUnmount, watch } from 'vue'
 import { tGlobal } from '@/i18n'
-import api from '@/services/api/client'
 import { isMobile } from '@/services/api/clientPlatform'
+import { authorizationState, serverAddress } from '@/services/api/connection'
+import { useGlobalTasks } from '@/composables/tasks/useGlobalTasks'
 import { useToast } from '@/composables/shared/useToast'
-import { requestGlobalTasksFullSnapshot, useGlobalTasks } from '@/composables/tasks/useGlobalTasks'
 import { systemPowerLocked } from '@/composables/app/systemPowerState'
-import {
-  FRONTEND_POLLING_KEYS,
-  FRONTEND_POLLING_SETTINGS_UPDATED_EVENT,
-  getFrontendPollingIntervalMs,
-} from '@/composables/app/useFrontendPollingSettings'
-import {
-  ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT,
-  resolveAlertTaskNotificationPrefs,
-} from '@/components/strategies/shared/alertTaskNotificationPrefs'
-import { alertTriggerCount, createAlertNotificationQueue } from './alertNotificationQueue'
+import { createAlertNotificationQueue } from './alertNotificationQueue'
 import { createAlertBrowserDelivery } from './alertBrowserDelivery'
 import { refreshApplePush } from './alertApplePush'
-import { refreshAndroidAlertMonitor, updateAndroidAlertMonitorPreferences } from './alertAndroidMonitor'
+import { refreshAndroidAlertMonitor } from './alertAndroidMonitor'
+import { createTriggerFeed, triggerQueueId } from './triggerFeed'
 
 // 挂在应用外壳，任务列表、计划视图及页面缓存的生命周期均不影响提醒。
 export function useAlertNotificationRuntime() {
-  const { globalTasks, fetchGlobalTasks } = useGlobalTasks()
   const { addToast, removeToast } = useToast()
   const warnings = new Map()
-  const runningTasks = new Set()
-  const pendingIds = new Set()
-  const observedCounts = new Map()
-  let timer = null
+  const { globalTasks } = useGlobalTasks()
+  let timer
   let mounted = false
-  let polling = false
-  let lastPollAt = 0
-  let lastWakeAt = 0
+  let generation = 0
+  const active = () => mounted && !systemPowerLocked.value && authorizationState.value === 'authorized'
 
   const warn = (code) => {
     if (!mounted || warnings.has(code)) return
@@ -50,67 +38,66 @@ export function useAlertNotificationRuntime() {
     warnings.delete(code)
   }
   const delivery = createAlertBrowserDelivery({ warn, recovered, retry: () => pump() })
+  const localLocks = new Set()
   const queue = createAlertNotificationQueue({
     storage: localStorage,
-    lock: (name, task) => isMobile
-      ? task()
-      : navigator.locks.request(name, { ifAvailable: true }, (held) => held ? task() : undefined),
-    prefs: resolveAlertTaskNotificationPrefs,
+    lock: async (name, task, wait = false) => {
+      if (navigator.locks) {
+        return navigator.locks.request(name, { ifAvailable: !wait }, (held) => held ? task() : undefined)
+      }
+      if (wait) return task()
+      if (localLocks.has(name)) return
+      localLocks.add(name)
+      try { return await task() } finally { localLocks.delete(name) }
+    },
     audio: delivery.audio,
     notify: delivery.notify,
-    ack: (id) => api.post(`/tasks/${id}/ack_alert`),
   })
-
-  const pump = () => {
-    if (!mounted || systemPowerLocked.value) return
-    const ids = new Set(pendingIds)
-    for (const task of Object.values(globalTasks.value)) {
-      if (task.strategy_name === 'alert' && observedCounts.get(task.task_id) !== alertTriggerCount(task)) {
-        ids.add(task.task_id)
+  watch(globalTasks, (tasks) => {
+    if (!active()) return
+    for (const task of Object.values(tasks)) {
+      if (task.strategy_name === 'alert' && task.params?.enableAudio === true) {
+        void delivery.prepareAudio(task).catch(() => warn('audio_failed'))
       }
     }
-    for (const id of ids) {
-      if (runningTasks.has(id)) continue
-      runningTasks.add(id)
-      void queue.processTask(id, () => globalTasks.value[id])
-        .then((result) => {
-          if (!result) return
-          observedCounts.set(id, result.count)
-          if (result.pending) pendingIds.add(id)
-          else pendingIds.delete(id)
-          recovered('storage_failed')
-        })
-        .catch(() => warn('storage_failed'))
-        .finally(() => runningTasks.delete(id))
-    }
-  }
-
-  const poll = async () => {
-    if (!mounted || systemPowerLocked.value || polling) return
-    polling = true
-    clearTimeout(timer)
+  })
+  const feed = createTriggerFeed(queue, () => pump(), () => warn('storage_failed'))
+  const pump = async () => {
+    if (!active()) return
+    const current = generation
+    const valid = () => active() && generation === current
     try {
       await refreshAndroidAlertMonitor()?.catch(() => {})
-      // 页面长时间未执行时主动完整查询，覆盖暂停期间已进入终态的任务。
-      if (Date.now() - lastPollAt > 30000) requestGlobalTasksFullSnapshot()
-      lastPollAt = Date.now()
-      await fetchGlobalTasks()
-      pump()
-    } finally {
-      polling = false
-      if (mounted && !systemPowerLocked.value) {
-        timer = setTimeout(poll, getFrontendPollingIntervalMs(FRONTEND_POLLING_KEYS.GLOBAL_TASKS))
+      if (!valid()) return
+      const pending = await queue.process(triggerQueueId(), valid)
+      recovered('storage_failed')
+      if (pending && valid() && !timer) {
+        timer = setTimeout(() => {
+          timer = undefined
+          void pump()
+        }, 3000)
       }
+    } catch {
+      warn('storage_failed')
     }
   }
-
+  const stop = () => {
+    generation++
+    feed.stop()
+    clearTimeout(timer)
+    timer = undefined
+  }
   const wake = () => {
-    pump()
-    if (Date.now() - lastWakeAt < 1000 || systemPowerLocked.value) return
-    lastWakeAt = Date.now()
-    void refreshApplePush()?.catch(() => {})
-    requestGlobalTasksFullSnapshot()
-    void poll()
+    if (!active()) return
+    const current = generation
+    feed.start()
+    const start = () => {
+      if (current !== generation || !active()) return
+      void pump()
+    }
+    const push = refreshApplePush()
+    if (push) void push.catch(() => {}).finally(start)
+    else start()
   }
   const gesture = (event) => {
     if (!event.isTrusted || systemPowerLocked.value) return
@@ -121,58 +108,30 @@ export function useAlertNotificationRuntime() {
     if (document.visibilityState === 'visible') wake()
   }
   const storageUpdated = (event) => {
-    if (event.key?.startsWith('alert_browser_delivery:')) {
-      pendingIds.add(event.key.slice('alert_browser_delivery:'.length))
-      pump()
-    } else if (event.key === 'alert_task_notification_overrides') pump()
+    if (event.key === triggerQueueId() && event.newValue &&
+        JSON.parse(event.newValue).cursor !== JSON.parse(event.oldValue || '{}').cursor) void pump()
   }
-  const settingsUpdated = (event) => {
-    const keys = event.detail?.changedKeys || []
-    if (!keys.length || keys.includes(FRONTEND_POLLING_KEYS.GLOBAL_TASKS)) void poll()
-  }
-  const notificationPrefsUpdated = () => {
-    void updateAndroidAlertMonitorPreferences()?.catch(() => {})
-    pump()
-  }
-
-  watch(globalTasks, (tasks) => {
-    if (!mounted || systemPowerLocked.value) return
-    for (const task of Object.values(tasks)) {
-      if (task.strategy_name !== 'alert' || !resolveAlertTaskNotificationPrefs(task).enableAudio) continue
-      void delivery.prepareAudio(task).catch(() => warn('audio_failed'))
-    }
-    pump()
-  })
-  watch(systemPowerLocked, (locked) => {
-    clearTimeout(timer)
-    if (!locked) wake()
+  watch([systemPowerLocked, serverAddress, authorizationState], () => {
+    stop()
+    wake()
   })
 
   onMounted(() => {
     mounted = true
-    try {
-      queue.taskIds().forEach((id) => pendingIds.add(id))
-    } catch {
-      warn('storage_failed')
-    }
     window.addEventListener('pointerdown', gesture, true)
     window.addEventListener('keydown', gesture, true)
     window.addEventListener('focus', wake)
     window.addEventListener('online', wake)
     window.addEventListener('pageshow', wake)
     window.addEventListener('storage', storageUpdated)
-    window.addEventListener(ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT, notificationPrefsUpdated)
-    window.addEventListener(FRONTEND_POLLING_SETTINGS_UPDATED_EVENT, settingsUpdated)
     document.addEventListener('visibilitychange', visible)
     document.addEventListener('resume', wake)
-    const pushState = refreshApplePush()
-    if (pushState) void pushState.catch(() => {}).finally(wake)
-    else wake()
+    wake()
   })
 
   onBeforeUnmount(() => {
     mounted = false
-    clearTimeout(timer)
+    stop()
     delivery.close()
     window.removeEventListener('pointerdown', gesture, true)
     window.removeEventListener('keydown', gesture, true)
@@ -180,8 +139,6 @@ export function useAlertNotificationRuntime() {
     window.removeEventListener('online', wake)
     window.removeEventListener('pageshow', wake)
     window.removeEventListener('storage', storageUpdated)
-    window.removeEventListener(ALERT_TASK_NOTIFICATION_PREFS_UPDATED_EVENT, notificationPrefsUpdated)
-    window.removeEventListener(FRONTEND_POLLING_SETTINGS_UPDATED_EVENT, settingsUpdated)
     document.removeEventListener('visibilitychange', visible)
     document.removeEventListener('resume', wake)
   })

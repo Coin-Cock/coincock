@@ -32,6 +32,7 @@ const {
   connected: receiptsConnected, sync: syncReceipts, update: updateReceipts,
 } = useNoticeReadReceipts(active)
 let request = null
+const noticePageCache = new Map()
 
 function cancelRequest() {
   request?.abort()
@@ -51,22 +52,29 @@ async function loadPage(targetPage, noticeId = null) {
   const locale = getAppLocale()
 
   try {
-    const result = await fetchOfficialNoticePage(targetPage, size, locale, controller.signal, noticeId)
+    const { prefetch, ...result } = await fetchOfficialNoticePage(
+      targetPage, size, locale, controller.signal, noticeId, noticePageCache,
+    )
     if (request !== controller) return
+    const prefetchTimeout = AbortSignal.timeout(5000)
+    const prefetching = prefetch(AbortSignal.any([controller.signal, prefetchTimeout]))
     loadedPage.value = { ...result, locale, size }
     loadedPages.set(locale, loadedPage.value)
     requestedPage.value = result.page
     status.value = result.notices.length ? 'ready' : 'empty'
     targetId.value = null
-    if (!noticeId) return
-    targetMissing.value = !result.targetFound
-    if (!result.targetFound) return
-    if (!readIds.value.has(noticeId)) highlightedId.value = noticeId
-    await nextTick()
-    if (request === controller && noticeList.value) {
-      const item = Array.from(noticeList.value.children).find((row) => row.dataset.noticeId === noticeId)
-      item?.scrollIntoView({ block: 'center' })
+    if (noticeId) {
+      targetMissing.value = !result.targetFound
+      if (result.targetFound) {
+        if (!readIds.value.has(noticeId)) highlightedId.value = noticeId
+        await nextTick()
+        if (request === controller && noticeList.value) {
+          const item = Array.from(noticeList.value.children).find((row) => row.dataset.noticeId === noticeId)
+          item?.scrollIntoView({ block: 'center' })
+        }
+      }
     }
+    await prefetching
   } catch {
     if (request === controller) status.value = 'load_failed'
   } finally {

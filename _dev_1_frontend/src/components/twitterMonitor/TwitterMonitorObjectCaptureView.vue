@@ -1,7 +1,12 @@
 <script setup>
+import { useKolTarget } from '@/components/kolHistory/useKolHistory'
 import { computed, ref } from 'vue'
 import { tGlobal } from '@/i18n'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
+import TwitterAccountBalance from './TwitterAccountBalance.vue'
+import TwitterUsernameEntry from './TwitterUsernameEntry.vue'
+import { copyText } from './twitterClipboard'
+import { formatDateTimeInAppTimeZone } from '@/utils/appDateTime'
 import { buildTwitterMonitorCardGenerateConfirmText } from '@/components/twitterMonitor/twitterMonitorCardConfirmText'
 
 const props = defineProps({
@@ -13,9 +18,7 @@ const props = defineProps({
 
 const emit = defineEmits(['generate-card', 'rename-card', 'refresh-card', 'delete-card'])
 
-const usernameDraft = ref('')
 const avatarErrorKeys = ref(new Set())
-
 const inUseCardIdSet = computed(
   () => new Set((Array.isArray(props.inUseCardIds) ? props.inUseCardIds : []).map((item) => String(item || '').trim())),
 )
@@ -28,47 +31,13 @@ const sortedCards = computed(() =>
 
 const normalizeUsername = (value) => String(value || '').trim().replace(/^@+/, '').trim()
 
-const isValidUsername = (value) => /^[A-Za-z0-9_]{1,15}$/.test(String(value || '').trim())
-
-const copyText = async (value) => {
-  const text = String(value ?? '').trim()
-  if (!text) return
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text)
-    return
-  }
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.setAttribute('readonly', '')
-  textarea.style.position = 'fixed'
-  textarea.style.left = '-9999px'
-  textarea.style.top = '-9999px'
-  document.body.appendChild(textarea)
-  textarea.select()
-  document.execCommand('copy')
-  textarea.remove()
-}
-
 const buildRefreshConfirmText = () => [
   tGlobal('ui.app.text.twitter_monitor_card_refresh_confirm_cost'),
   '',
   tGlobal('ui.app.text.twitter_monitor_card_refresh_confirm_question'),
 ].join('\n')
 
-const handleGenerateCard = () => {
-  if (!props.selectedAccountId) {
-    window.alert(tGlobal('ui.app.text.twitter_monitor_task_account_required'))
-    return
-  }
-  const username = normalizeUsername(usernameDraft.value)
-  if (!username) {
-    window.alert(tGlobal('ui.app.text.twitter_monitor_card_username_required'))
-    return
-  }
-  if (!isValidUsername(username)) {
-    window.alert(tGlobal('ui.app.text.twitter_monitor_card_username_invalid'))
-    return
-  }
+const handleGenerateCard = (username) => {
   if (!window.confirm(buildTwitterMonitorCardGenerateConfirmText())) return
   emit('generate-card', { username })
 }
@@ -88,14 +57,18 @@ const handleRenameCard = (card) => {
 
 const handleRefreshCard = (card) => {
   const cardId = String(card?.twitter_card_id || '').trim()
-  if (!cardId) return
+  if (!cardId || !props.selectedAccountId) return
   if (!window.confirm(buildRefreshConfirmText())) return
   emit('refresh-card', cardId)
 }
 
 const handleDeleteCard = (card) => {
   const cardId = String(card?.twitter_card_id || '').trim()
-  if (!cardId || inUseCardIdSet.value.has(cardId)) return
+  if (!cardId) return
+  if (inUseCardIdSet.value.has(cardId)) {
+    window.alert(tGlobal('ui.app.text.twitter_monitor_card_delete_in_use'))
+    return
+  }
   if (!window.confirm(tGlobal('ui.app.text.twitter_monitor_card_delete_confirm'))) return
   emit('delete-card', cardId)
 }
@@ -130,10 +103,13 @@ const getUsernameText = (card) => {
 }
 
 const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '--'
+const kolHighlight = useKolTarget('twitter', 'capture',
+  ({ card_id }) => sortedCards.value.some(card => card.twitter_card_id === card_id))
 </script>
 
 <template>
   <section class="twitter-monitor-capture">
+    <TwitterAccountBalance :selected-account-id="selectedAccountId" />
     <div class="twitter-monitor-capture__toolbar">
       <div class="twitter-monitor-capture__label-cell">
         <span class="twitter-monitor-capture__field-label">
@@ -179,27 +155,11 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
           </div>
         </InfoIcon>
       </div>
-      <div class="twitter-monitor-capture__controls">
-        <label class="twitter-monitor-capture__username-shell">
-          <span aria-hidden="true">@</span>
-          <input
-            v-model="usernameDraft"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            :placeholder="$t('ui.app.text.twitter_monitor_card_username_placeholder')"
-            @keydown.enter.prevent="handleGenerateCard"
-          />
-        </label>
-        <button
-          type="button"
-          class="twitter-monitor-capture__generate"
-          :disabled="!selectedAccountId"
-          @click="handleGenerateCard"
-        >
-          {{ $t('ui.app.text.twitter_monitor_card_generate_button') }}
-        </button>
-      </div>
+      <TwitterUsernameEntry
+        :label="$t('ui.app.text.twitter_monitor_card_generate_button')"
+        :disabled="!selectedAccountId"
+        @submit="handleGenerateCard"
+      />
     </div>
 
     <section class="twitter-monitor-card-list">
@@ -210,7 +170,7 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
         v-for="card in sortedCards"
         :key="card.twitter_card_id"
         class="twitter-monitor-card"
-        :class="{ 'is-in-use': inUseCardIdSet.has(card.twitter_card_id) }"
+        :class="{ 'is-in-use': inUseCardIdSet.has(card.twitter_card_id), 'kol-jump-highlight': kolHighlight === card.twitter_card_id }"
       >
         <div class="twitter-monitor-card__identity-block">
           <div class="twitter-monitor-card__avatar" aria-hidden="true">
@@ -281,7 +241,8 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
               class="twitter-monitor-card__copy-text"
               @click="copyText(getUsernameValue(card))"
             >
-              {{ getUsernameText(card) }}
+              <template v-if="getUsernameValue(card)">@<span>{{ getUsernameValue(card) }}</span></template>
+              <template v-else>--</template>
             </button>
             <div class="twitter-monitor-card__user-id">
               <span class="twitter-monitor-card__user-id-label">
@@ -292,7 +253,7 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
                 class="twitter-monitor-card__copy-text twitter-monitor-card__copy-text--id"
                 @click="copyText(getUserIdText(card))"
               >
-                {{ getUserIdText(card) }}
+                <span>{{ getUserIdText(card) }}</span>
               </button>
             </div>
           </div>
@@ -304,6 +265,7 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
             class="twitter-monitor-card__edit-btn twitter-monitor-card__refresh-btn"
             :aria-label="$t('ui.app.text.twitter_monitor_card_refresh_tooltip')"
             :data-twitter-card-tooltip="$t('ui.app.text.twitter_monitor_card_refresh_tooltip')"
+            :disabled="!selectedAccountId"
             @click="handleRefreshCard(card)"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -313,6 +275,10 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
               <path d="M3 20v-5h5"></path>
             </svg>
           </button>
+        </div>
+        <div class="twitter-monitor-card__created">
+          {{ $t('ui.app.text.twitter_monitor_card_created_at') }}
+          {{ formatDateTimeInAppTimeZone(card.twitter_user_created_at, { includeSeconds: true }) }}
         </div>
       </article>
     </section>
@@ -324,28 +290,6 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.twitter-monitor-capture__toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-}
-
-.twitter-monitor-capture__label-cell {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-}
-
-.twitter-monitor-capture__field-label {
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
 }
 
 .twitter-monitor-capture__info {
@@ -393,78 +337,6 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
   line-height: 1.55;
 }
 
-.twitter-monitor-capture__controls {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  gap: 8px;
-  align-items: center;
-}
-
-.twitter-monitor-capture__username-shell {
-  min-width: 0;
-  height: 24px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  overflow: hidden;
-}
-
-.twitter-monitor-capture__username-shell span {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.twitter-monitor-capture__username-shell input {
-  min-width: 0;
-  height: 100%;
-  width: 100%;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-  outline: none;
-  padding: 0 10px 0 26px;
-}
-
-.twitter-monitor-capture__generate {
-  height: 24px;
-  min-height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.twitter-monitor-capture__generate {
-  border-color: var(--accent-gold);
-  color: var(--accent-gold);
-}
-
-.twitter-monitor-capture__generate:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-gold) 12%, transparent);
-}
-
-.twitter-monitor-capture__generate:disabled,
 .twitter-monitor-card__edit-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -658,6 +530,17 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
   white-space: nowrap;
 }
 
+.twitter-monitor-card__copy-text:hover span {
+  color: var(--text-primary);
+}
+
+.twitter-monitor-card__created {
+  margin-top: 5px;
+  font-size: 9px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
 .twitter-monitor-card__copy-text--id {
   text-align: right;
 }
@@ -735,14 +618,6 @@ const getUserIdText = (card) => String(card?.twitter_user_id || '').trim() || '-
 }
 
 @media (max-width: 900px) {
-  .twitter-monitor-capture__toolbar {
-    grid-template-columns: 1fr;
-  }
-
-  .twitter-monitor-capture__controls {
-    grid-template-columns: minmax(0, 1fr) max-content;
-  }
-
   .twitter-monitor-card-list {
     grid-template-columns: 1fr;
   }

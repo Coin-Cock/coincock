@@ -22,19 +22,13 @@ internal class MonitorArgs {
     lateinit var alertBody: String
     lateinit var alertChannel: String
     lateinit var monitorChannel: String
-    var preferences: Map<String, Boolean> = emptyMap()
 
     fun toJson(): String = JSONObject()
         .put("origin", origin).put("ca", ca)
         .put("ongoingTitle", ongoingTitle).put("ongoingBody", ongoingBody)
         .put("alertTitle", alertTitle).put("alertBody", alertBody)
         .put("alertChannel", alertChannel).put("monitorChannel", monitorChannel)
-        .put("preferences", JSONObject(preferences)).toString()
-}
-
-@InvokeArg
-internal class MonitorPreferences {
-    var preferences: Map<String, Boolean> = emptyMap()
+        .toString()
 }
 
 @InvokeArg
@@ -66,13 +60,8 @@ class AlertMonitorPlugin(private val activity: Activity) : Plugin(activity) {
     fun status(invoke: Invoke) {
         val monitor = AlertMonitorService.current()
         invoke.resolve(JSObject().put("running", monitor != null)
+            .put("baseline", monitor?.baseline ?: -1L).put("delivered", monitor?.delivered ?: -1L)
             .put("ready", monitor?.ready == true).put("origin", monitor?.origin))
-    }
-
-    @Command
-    fun preferences(invoke: Invoke) {
-        AlertMonitorService.current()?.preferences = invoke.parseArgs(MonitorPreferences::class.java).preferences
-        invoke.resolve()
     }
 
     @Command

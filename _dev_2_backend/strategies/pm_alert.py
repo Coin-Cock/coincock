@@ -6,6 +6,7 @@ from main_app.log_text import log_message
 import asyncio
 from strategies.alert_modules.window_extrema import AlertWindowExtrema
 from strategies.alert_modules.average_price import AlertAveragePrice, settle_average_window, validate_average_condition
+from strategies.alert_modules.web_push import record_alert_notification_event
 from strategies.alert_modules.trigger_count import alert_terminal_status, alert_trigger_limit, alert_trigger_limit_reached
 from strategies.alert_modules.lifetime import set_alert_expiry_deadline, alert_time_limit_delay
 from datetime import datetime, timezone
@@ -176,7 +177,6 @@ async def run(
     task["volatility_time_window"] = volatility_window
     task["progress"] = fi18n("ui.backend.text.monitoring")
     task["error"] = ""
-    task["trigger_signal"] = False
     task["fs"] = "-"
     task["realtime_stats"] = build_pm_alert_initial_stats(price_type, volatility_window)
     pm_touch(task)
@@ -234,9 +234,8 @@ async def run(
                 if pause_duration > 0 and last_trigger_ts > 0:
                     last_trigger_ts += pause_duration
                 pause_start_ts = None
-                if not task.get("trigger_signal"):
-                    task["progress"] = fi18n("ui.backend.text.monitoring")
-                    pm_touch(task)
+                task["progress"] = fi18n("ui.backend.text.monitoring")
+                pm_touch(task)
 
             now_ts = datetime.now(timezone.utc).timestamp()
             if average is not None and average.finished(now_ts):
@@ -253,14 +252,12 @@ async def run(
                     pm_touch(task)
                     return
                 update_pm_alert_price_stats(task, price_payload, 0.0)
-                if not task.get("trigger_signal"):
-                    task["progress"] = fi18n("ui.backend.text.waiting_market_data")
+                task["progress"] = fi18n("ui.backend.text.waiting_market_data")
                 pm_touch(task)
                 await asyncio.sleep(average.delay(now_ts, sample_delay) if average is not None else 0.35)
                 continue
 
-            if task.get("progress") == fi18n("ui.backend.text.waiting_market_data"):
-                task["progress"] = fi18n("ui.backend.text.monitoring")
+            task["progress"] = fi18n("ui.backend.text.monitoring")
             average_ready = True
             if average is not None:
                 now_ts = datetime.now(timezone.utc).timestamp()
@@ -307,7 +304,6 @@ async def run(
                 trigger_count = int(task["realtime_stats"].get("trigger_count") or 0) + 1
                 task["realtime_stats"]["trigger_count"] = trigger_count
                 task["realtime_stats"]["last_trigger_ts"] = now_ts
-                task["trigger_signal"] = True
                 task["progress"] = fi18n("ui.backend.text.triggered_count", {"p0": trigger_count})
                 trigger_time_text = datetime.fromtimestamp(now_ts, timezone.utc).strftime("%H:%M:%S")
                 if alert_mode == "PM_VOLATILITY":
@@ -320,6 +316,7 @@ async def run(
                         "ui.backend.text.pm_alert_price_triggered",
                         {"p0": trigger_time_text, "p1": f"{current_value:.8f}"},
                     )
+                record_alert_notification_event(task_id, task, trigger_count)
                 pm_touch(task)
 
                 if alert_trigger_limit_reached(trigger_limit, trigger_count):

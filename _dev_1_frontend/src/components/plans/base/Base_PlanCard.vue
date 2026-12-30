@@ -166,12 +166,14 @@ import {
   usePlanStore,
 } from '@/composables/plan/usePlanStore'
 import { TRADING_CARD_VIEW_MODE_TILE } from '@/composables/user/useTradingCardLayoutSettings'
+import { useStatusActionDrawer } from '@/composables/shared/useStatusActionDrawer'
 import { getCompactTradingCardTypeLabel } from '@/components/shared/tradingCardCompactTypeLabel'
 import CopyIcon from '@/components/shared/CopyIcon.vue'
 import TradingCardThumbnailIcon from '@/components/shared/TradingCardThumbnailIcon.vue'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
 import FeedModeTooltipContent from '@/components/shared/FeedModeTooltipContent.vue'
 import EntityLogButton from '@/components/debug/entityLogs/EntityLogButton.vue'
+import { tradingPanelPreferences } from '@/composables/user/tradingPanelPreferences'
 import { resolvePlanTypeDisplayLabel } from '@/composables/user/useTradingPanelTabCustomNames'
 import {
   DEFAULT_PLAN_FEED_MODE,
@@ -386,11 +388,8 @@ const isExpanded = vueRef(basePlanCardInitialExpanded ?? props.defaultExpanded)
 const showAliasInput = vueRef(false)
 const aliasInputValue = vueRef('')
 const aliasInputRef = vueRef(null)
-const statusActionGroupRef = vueRef(null)
 const startHideTimerRef = vueRef(null)
 const startHideVersionRef = vueRef(0)
-let statusActionCloseTimer = null
-const STATUS_ACTION_CLOSE_DELAY = 140
 const PLAN_FEED_MODE_TERMINAL_CLASSES = new Set(['completed', 'cancelled', 'failed', 'partial'])
 const normalizePlanExchangeId = (value) => {
   const normalized = String(value || '')
@@ -445,8 +444,20 @@ const effectiveShowStartBtn = computed(
   () => props.showStartBtn && !isStartButtonTemporarilyHidden.value && !isEffectivePlanStopping.value,
 )
 const effectiveShowCancelBtn = computed(() => props.showCancelBtn)
-const shouldShowDrawerCopyButton = computed(() => props.showCopyBtn)
-const planDrawerCopyButtonCount = computed(() => (shouldShowDrawerCopyButton.value ? 1 : 0))
+const drawerActions = tradingPanelPreferences.planCardDrawerActions.model
+const shouldShowDrawerPin = computed(() => props.showPinBtn && drawerActions.value.includes('PIN'))
+const shouldShowDrawerFeed = computed(() => drawerActions.value.includes('FEED'))
+const shouldShowDrawerAlias = computed(() => props.showAliasBtn && drawerActions.value.includes('ALIAS'))
+const shouldShowDrawerCopyButton = computed(() => props.showCopyBtn && drawerActions.value.includes('COPY'))
+const shouldShowDrawerLogs = computed(() => drawerActions.value.includes('LOGS'))
+const hasDrawerActions = computed(
+  () =>
+    (shouldShowDrawerPin.value && !props.isPinned) ||
+    shouldShowDrawerFeed.value ||
+    shouldShowDrawerAlias.value ||
+    shouldShowDrawerCopyButton.value ||
+    shouldShowDrawerLogs.value,
+)
 const handleStartPlanClick = () => {
   const planId = normalizedPlanIdRef.value
   if (planId) {
@@ -672,43 +683,17 @@ const closeAliasInput = () => {
   aliasInputValue.value = props.alias || ''
 }
 
-const clearStatusActionCloseTimer = () => {
-  if (!statusActionCloseTimer) return
-  clearTimeout(statusActionCloseTimer)
-  statusActionCloseTimer = null
-}
+watch(shouldShowDrawerAlias, (visible) => {
+  if (!visible && showAliasInput.value) closeAliasInput()
+})
 
-const scheduleStatusActionCleanup = () => {
-  clearStatusActionCloseTimer()
-  statusActionCloseTimer = setTimeout(() => {
-    const groupEl = statusActionGroupRef.value
-    if (!groupEl) {
-      closeAliasInput()
-      return
-    }
-    const activeEl = typeof document !== 'undefined' ? document.activeElement : null
-    const isHovered = groupEl.matches(':hover')
-    const isFocusedInside = !!activeEl && groupEl.contains(activeEl)
-    if (!isHovered && !isFocusedInside) {
-      closeAliasInput()
-    }
-  }, STATUS_ACTION_CLOSE_DELAY)
-}
-
-const handleStatusActionGroupEnter = () => {
-  clearStatusActionCloseTimer()
-}
-
-const handleStatusActionGroupLeave = () => {
-  scheduleStatusActionCleanup()
-}
-
-const handleStatusActionGroupFocusOut = (e) => {
-  const currentTarget = e.currentTarget
-  const nextTarget = e.relatedTarget
-  if (currentTarget && nextTarget && currentTarget.contains(nextTarget)) return
-  scheduleStatusActionCleanup()
-}
+const {
+  statusActionGroupRef,
+  isStatusDrawerHoverOpen,
+  handleStatusActionGroupEnter,
+  handleStatusActionGroupLeave,
+  handleStatusActionGroupFocusOut,
+} = useStatusActionDrawer(closeAliasInput)
 
 onMounted(() => {
   window.addEventListener(OPTIMISTIC_PLAN_ACTION_READY_EVENT, handleOptimisticPlanActionReady)
@@ -716,7 +701,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener(OPTIMISTIC_PLAN_ACTION_READY_EVENT, handleOptimisticPlanActionReady)
-  clearStatusActionCloseTimer()
   clearStartHideTimer()
 })
 </script>
@@ -785,17 +769,18 @@ onUnmounted(() => {
             v-if="canShowPlanFeedModeControl && !isThumbnail"
             ref="statusActionGroupRef"
             class="status-action-group"
-            :class="{ 'has-alias-popup': showAliasInput }"
-            :style="{ '--status-drawer-extra-width': `${planDrawerCopyButtonCount * 17 + 20}px` }"
+            :class="{
+              'has-alias-popup': showAliasInput,
+              'is-drawer-hover-open': hasDrawerActions && isStatusDrawerHoverOpen,
+            }"
             @mouseenter="handleStatusActionGroupEnter"
             @mouseleave="handleStatusActionGroupLeave"
-            @focusin="handleStatusActionGroupEnter"
             @focusout="handleStatusActionGroupFocusOut"
           >
             <span class="tag status" :class="effectivePlanStatus.class">{{ effectivePlanStatus.text }}</span>
-            <div class="status-action-drawer">
+            <div v-if="hasDrawerActions" class="status-action-drawer trading-card-drawer-actions">
               <div
-                v-if="showPinBtn && !isPinned"
+                v-if="shouldShowDrawerPin && !isPinned"
                 class="tool-icon-btn pin-btn"
                 :class="{ active: isPinned }"
                 @click="handlePinClick"
@@ -821,6 +806,7 @@ onUnmounted(() => {
                 </svg>
               </div>
               <FloatingTooltip
+                v-if="shouldShowDrawerFeed"
                 trigger-class="feed-mode-tooltip-trigger"
                 tooltip-class="feed-mode-floating-tooltip"
               >
@@ -851,7 +837,7 @@ onUnmounted(() => {
                 </template>
               </FloatingTooltip>
 
-              <div v-if="showAliasBtn" class="tool-emoji-wrapper">
+              <div v-if="shouldShowDrawerAlias" class="tool-emoji-wrapper">
                 <div
                   class="tool-icon-btn alias-btn"
                   @click="handleAliasClick"
@@ -899,7 +885,7 @@ onUnmounted(() => {
               >
                 <CopyIcon />
               </button>
-              <EntityLogButton kind="plan" :record-id="planId" :resolve-details="resolveLogDetails" />
+              <EntityLogButton v-if="shouldShowDrawerLogs" kind="plan" :record-id="planId" :resolve-details="resolveLogDetails" />
             </div>
           </div>
           <span v-else class="tag status" :class="effectivePlanStatus.class">{{ effectivePlanStatus.text }}</span>
@@ -943,7 +929,7 @@ onUnmounted(() => {
           </FloatingTooltip>
 
           <div
-            v-if="showPinBtn && isPinned && canShowPlanFeedModeControl && !isThumbnail"
+            v-if="shouldShowDrawerPin && isPinned && canShowPlanFeedModeControl && !isThumbnail"
             class="tool-icon-btn pin-btn pin-btn-persistent"
             :class="{ active: isPinned }"
             @click="handlePinClick"
@@ -1590,9 +1576,7 @@ onUnmounted(() => {
   margin-left: 2.5px;
 }
 
-.plan-card :deep(.status-action-group:hover + .info-icon-wrapper),
-.plan-card :deep(.status-action-group:focus-within + .info-icon-wrapper),
-.plan-card :deep(.status-action-group.has-alias-popup + .info-icon-wrapper) {
+.plan-card :deep(.status-action-group:is(:hover, .is-drawer-hover-open, .has-alias-popup, :has(:focus-visible)) + .info-icon-wrapper) {
   margin-left: 1.5px;
 }
 
@@ -1762,18 +1746,10 @@ onUnmounted(() => {
   align-items: center;
   position: relative;
   margin-left: -4px;
-  --status-gap-tag-to-pin: 10px;
-  --status-gap-pin-to-feed: 8px;
-  --status-gap-feed-to-alias: 10px;
-  --status-gap-alias-to-copy: 7px;
-  --status-drawer-max-width: calc(
-    52px + var(--status-gap-tag-to-pin) + var(--status-gap-pin-to-feed) +
-      var(--status-gap-feed-to-alias) + var(--status-gap-alias-to-copy) +
-      var(--status-drawer-extra-width, 0px)
-  );
+  --status-drawer-max-width: calc(5 * (13px + var(--task-card-drawer-icon-gap)));
 }
 
-.plan-card :deep(.status-action-group::after) {
+.plan-card :deep(.status-action-group:has(> .status-action-drawer)::after) {
   content: '';
   position: absolute;
   top: -8px;
@@ -1786,35 +1762,6 @@ onUnmounted(() => {
   margin-left: -4px;
 }
 
-.plan-card :deep(.status-action-drawer) {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  width: max-content;
-  max-width: 0;
-  padding-left: 0;
-  opacity: 0;
-  transform: translateX(-8px);
-  overflow: hidden;
-  pointer-events: none;
-  transition:
-    max-width 0.14s ease,
-    padding-left 0.14s ease,
-    opacity 0.14s ease,
-    transform 0.14s ease;
-}
-
-.plan-card :deep(.status-action-group:hover .status-action-drawer),
-.plan-card :deep(.status-action-group:focus-within .status-action-drawer) {
-  max-width: var(--status-drawer-max-width);
-  padding-left: var(--status-gap-tag-to-pin);
-  opacity: 1;
-  transform: translateX(0);
-  overflow: visible;
-  pointer-events: auto;
-}
 .plan-card :deep(.status-action-group.has-alias-popup) {
   z-index: 2400;
 }
@@ -1824,15 +1771,6 @@ onUnmounted(() => {
 .plan-card :deep(.status-action-drawer .tool-icon-btn) {
   margin-left: 0;
   flex-shrink: 0;
-}
-.plan-card :deep(.status-action-drawer > .pin-btn + .feed-mode-tooltip-trigger) {
-  margin-left: 10px;
-}
-.plan-card :deep(.status-action-drawer > .feed-mode-tooltip-trigger + .tool-emoji-wrapper) {
-  margin-left: 10px;
-}
-.plan-card :deep(.status-action-drawer > .tool-emoji-wrapper + .copy-plan-btn) {
-  margin-left: 7px;
 }
 .plan-card :deep(.pin-btn-persistent) {
   margin-left: 0;
@@ -1879,10 +1817,6 @@ onUnmounted(() => {
   right: -8px;
   bottom: -8px;
   left: -8px;
-}
-
-.plan-card :deep(.status-action-drawer > .tool-emoji-wrapper + .copy-plan-btn) {
-  z-index: 1;
 }
 
 .plan-card :deep(.tool-icon-btn:hover) {

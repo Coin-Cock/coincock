@@ -89,9 +89,7 @@ const getCompositeShortId = (taskId, refMetaMap) => {
 }
 
 const getCompositeLogicChildValue = (task) => {
-  const triggerSignal = task?.trigger_signal === true
-  const triggerCount = getAlertTriggerCount(task)
-  return triggerSignal || triggerCount > 0 ? 1 : 0
+  return getAlertTriggerCount(task) > 0 ? 1 : 0
 }
 
 const getCompositeResultText = (task) => {

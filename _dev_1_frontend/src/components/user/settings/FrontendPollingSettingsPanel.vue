@@ -1,6 +1,11 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
+import SocialMonitorRecordPageSizes from './SocialMonitorRecordPageSizes.vue'
+import {
+  DISCORD_PAGES_AVAILABLE,
+  TWITTER_PAGES_AVAILABLE,
+} from '@/constants/socialMediaFeatureAvailability'
 import { tGlobal } from '@/i18n'
 import {
   FRONTEND_POLLING_KEYS,
@@ -590,6 +595,11 @@ ensureDiscordMonitorRuntimeLoaded().catch(() => {
             </span>
           </label>
         </div>
+        <SocialMonitorRecordPageSizes
+          :twitter="TWITTER_PAGES_AVAILABLE && twitterMonitorEnabled"
+          :discord="DISCORD_PAGES_AVAILABLE && discordMonitorEnabled"
+          :telegram="telegramMonitorEnabled"
+        />
       </div>
     </section>
   </section>

@@ -1,4 +1,5 @@
 import api from '@/services/api/client'
+import { createMonitorTaskDeletionGuard } from '@/composables/socialMedia/monitorTaskDeletion'
 import { getBackendI18nPayloadRawValue } from '@/i18n/backendI18nPayload'
 
 const normalizeList = (items) => (Array.isArray(items) ? items.filter(Boolean) : [])
@@ -64,9 +65,13 @@ const normalizeTaskSnapshot = (data) => ({
   defaultGroupId: String(data?.default_task_group_id || data?.defaultTaskGroupId || '').trim(),
 })
 
-export const fetchTelegramMonitorTasks = async () => {
-  const { data } = await api.get('/telegram-monitor/tasks')
-  return normalizeTaskSnapshot(data || {})
+const { readSnapshot, deleteTask } = createMonitorTaskDeletionGuard(
+  (task) => task.telegram_monitor_task_id,
+  normalizeTaskSnapshot,
+)
+
+export const fetchTelegramMonitorTasks = async (signal) => {
+  return readSnapshot(api.get('/telegram-monitor/tasks', { signal }))
 }
 
 export const createTelegramMonitorTask = async (payload) => {
@@ -98,30 +103,30 @@ export const saveTelegramMonitorGlobalKeywords = async (payload) => {
 }
 
 export const deleteTelegramMonitorTask = async (telegramMonitorTaskId) => {
-  const { data } = await api.delete(`/telegram-monitor/tasks/${encodeURIComponent(telegramMonitorTaskId)}`)
+  const { data } = await deleteTask(
+    telegramMonitorTaskId,
+    api.delete(`/telegram-monitor/tasks/${encodeURIComponent(telegramMonitorTaskId)}`),
+  )
   return normalizeTelegramMonitorTask(data?.task || {})
 }
 
 export const createTelegramMonitorTaskGroup = async () => {
-  const { data } = await api.post('/telegram-monitor/task-groups', {})
-  return normalizeTaskSnapshot(data || {})
+  return readSnapshot(api.post('/telegram-monitor/task-groups', {}))
 }
 
 export const updateTelegramMonitorTaskGroup = async (telegramTaskGroupId, payload) => {
-  const { data } = await api.patch(
+  return readSnapshot(api.patch(
     `/telegram-monitor/task-groups/${encodeURIComponent(telegramTaskGroupId)}`,
     payload,
-  )
-  return normalizeTaskSnapshot(data || {})
+  ))
 }
 
 export const deleteTelegramMonitorTaskGroup = async (telegramTaskGroupId) => {
-  const { data } = await api.delete(`/telegram-monitor/task-groups/${encodeURIComponent(telegramTaskGroupId)}`)
-  return normalizeTaskSnapshot(data || {})
+  return readSnapshot(api.delete(`/telegram-monitor/task-groups/${encodeURIComponent(telegramTaskGroupId)}`))
 }
 
 export const saveTelegramMonitorTaskGroupLayout = async ({ groups, defaultGroupId }) => {
-  const { data } = await api.put('/telegram-monitor/task-groups/layout', {
+  return readSnapshot(api.put('/telegram-monitor/task-groups/layout', {
     taskGroups: normalizeList(groups).map((group) => ({
       id: group.id,
       title: group.title === group.titleOriginal ? group.titlePayload : group.title,
@@ -129,8 +134,7 @@ export const saveTelegramMonitorTaskGroupLayout = async ({ groups, defaultGroupI
       taskIds: normalizeList(group.taskIds),
     })),
     defaultTaskGroupId: defaultGroupId,
-  })
-  return normalizeTaskSnapshot(data || {})
+  }))
 }
 
 export const normalizeTelegramMonitorChatRecordStorageUsage = (value) => ({
@@ -139,12 +143,13 @@ export const normalizeTelegramMonitorChatRecordStorageUsage = (value) => ({
   totalBytes: Number(value?.total_bytes ?? value?.totalBytes ?? 0) || 0,
 })
 
-export const fetchTelegramMonitorChatRecords = async ({ telegramAccountId, limit = 500 }) => {
+export const fetchTelegramMonitorChatRecords = async ({ telegramAccountId, page, pageSize, objectKey, locateId }) => {
   const { data } = await api.get('/telegram-monitor/chat-records', {
-    params: { telegramAccountId, limit },
+    params: { telegramAccountId, page, page_size: pageSize, object_key: objectKey || undefined, locate_id: locateId },
   })
   return {
     records: normalizeList(data?.records),
+    pagination: data?.pagination,
     storageUsage: normalizeTelegramMonitorChatRecordStorageUsage(data?.storage_usage || data?.storageUsage || {}),
   }
 }

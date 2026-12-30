@@ -1,4 +1,5 @@
 import api from '@/services/api/client'
+import { createMonitorTaskDeletionGuard } from '@/composables/socialMedia/monitorTaskDeletion'
 import { getBackendI18nPayloadRawValue } from '@/i18n/backendI18nPayload'
 
 const normalizeList = (items) => (Array.isArray(items) ? items.filter(Boolean) : [])
@@ -47,7 +48,6 @@ export const normalizeDiscordMonitorTask = (task) => ({
   discord_thread_id: String(task?.discord_thread_id || '').trim(),
   discord_sender_id: String(task?.discord_sender_id || '').trim(),
   discord_keyword_mode: String(task?.discord_keyword_mode || 'off').trim(),
-  discord_keyword_text: String(task?.discord_keyword_text || '').trim(),
   discord_keyword_blacklist_text: String(task?.discord_keyword_blacklist_text || '').trim(),
   discord_keyword_whitelist_text: String(task?.discord_keyword_whitelist_text || '').trim(),
   discord_keywords: normalizeList(task?.discord_keywords).map((item) => String(item || '').trim()),
@@ -128,9 +128,13 @@ export const deleteDiscordMonitorCard = async (discordCardId) => {
   return normalizeDiscordMonitorCard(data?.card || {})
 }
 
+const { readSnapshot, deleteTask } = createMonitorTaskDeletionGuard(
+  (task) => task.discord_monitor_task_id,
+  normalizeDiscordTaskSnapshot,
+)
+
 export const fetchDiscordMonitorTasks = async () => {
-  const { data } = await api.get('/discord-monitor/tasks')
-  return normalizeDiscordTaskSnapshot(data || {})
+  return readSnapshot(api.get('/discord-monitor/tasks'))
 }
 
 export const createDiscordMonitorTask = async (payload) => {
@@ -147,34 +151,32 @@ export const updateDiscordMonitorTask = async (discordMonitorTaskId, payload) =>
 }
 
 export const deleteDiscordMonitorTask = async (discordMonitorTaskId) => {
-  const { data } = await api.delete(
-    `/discord-monitor/tasks/${encodeURIComponent(discordMonitorTaskId)}`,
+  const { data } = await deleteTask(
+    discordMonitorTaskId,
+    api.delete(`/discord-monitor/tasks/${encodeURIComponent(discordMonitorTaskId)}`),
   )
   return normalizeDiscordMonitorTask(data?.task || {})
 }
 
 export const createDiscordMonitorTaskGroup = async (payload = {}) => {
-  const { data } = await api.post('/discord-monitor/task-groups', payload)
-  return normalizeDiscordTaskSnapshot(data || {})
+  return readSnapshot(api.post('/discord-monitor/task-groups', payload))
 }
 
 export const updateDiscordMonitorTaskGroup = async (discordTaskGroupId, payload) => {
-  const { data } = await api.patch(
+  return readSnapshot(api.patch(
     `/discord-monitor/task-groups/${encodeURIComponent(discordTaskGroupId)}`,
     payload,
-  )
-  return normalizeDiscordTaskSnapshot(data || {})
+  ))
 }
 
 export const deleteDiscordMonitorTaskGroup = async (discordTaskGroupId) => {
-  const { data } = await api.delete(
+  return readSnapshot(api.delete(
     `/discord-monitor/task-groups/${encodeURIComponent(discordTaskGroupId)}`,
-  )
-  return normalizeDiscordTaskSnapshot(data || {})
+  ))
 }
 
 export const saveDiscordMonitorTaskGroupLayout = async ({ groups, defaultGroupId }) => {
-  const { data } = await api.put('/discord-monitor/task-groups/layout', {
+  return readSnapshot(api.put('/discord-monitor/task-groups/layout', {
     taskGroups: normalizeList(groups).map((group) => ({
       id: group.id,
       title: group.title === group.titleOriginal ? group.titlePayload : group.title,
@@ -182,8 +184,7 @@ export const saveDiscordMonitorTaskGroupLayout = async ({ groups, defaultGroupId
       taskIds: normalizeList(group.taskIds),
     })),
     defaultTaskGroupId: defaultGroupId,
-  })
-  return normalizeDiscordTaskSnapshot(data || {})
+  }))
 }
 
 export const fetchDiscordMonitorGlobalKeywords = async () => {
@@ -211,12 +212,13 @@ export const normalizeDiscordMonitorChatRecordStorageUsage = (value) => {
   }
 }
 
-export const fetchDiscordMonitorChatRecords = async ({ discordAccountId, limit = 500 }) => {
+export const fetchDiscordMonitorChatRecords = async ({ discordAccountId, page, pageSize }) => {
   const { data } = await api.get('/discord-monitor/chat-records', {
-    params: { discordAccountId, limit },
+    params: { discordAccountId, page, page_size: pageSize },
   })
   return {
     records: normalizeList(data?.records),
+    pagination: data?.pagination,
     storageUsage: normalizeDiscordMonitorChatRecordStorageUsage(data?.storage_usage),
   }
 }

@@ -82,46 +82,51 @@ CoinCock 支持多个平台的现货、永续合约和预测市场的交易，�
 ## 界面预览
 
 <p align="center">
-  <img src="_misc/Example%20image/01%E8%87%AA%E5%8A%A8%E5%8C%96%E7%9A%84%E5%88%86%E4%BB%93%E7%AE%A1%E7%90%86%20%E5%92%8C%20%E8%AF%A6%E7%BB%86%E7%9A%84%E6%97%A5%E5%BF%97.png" width="840" alt="自动化的分仓管理 和 详细的日志"><br>
+  <img src="_misc/Example%20image/01%20%E5%BC%BA%E5%A4%A7%E5%A5%BD%E7%94%A8%E7%9A%84%E7%A4%BE%E4%BA%A4%E5%AA%92%E4%BD%93%E7%9B%91%E6%8E%A7%20%E5%92%8C%20%E8%BD%BB%E6%9D%BE%E8%AE%B0%E5%BD%95%E4%BD%A0%E5%85%B3%E6%B3%A8%E7%9A%84KOL%E7%9A%84%E5%96%8A%E5%8D%95%E5%8E%86%E5%8F%B2.png" width="840" alt="强大好用的社交媒体监控，轻松记录你关注的 KOL 的喊单历史"><br>
+  <strong>强大好用的社交媒体监控，轻松记录你关注的 KOL 的喊单历史</strong>
+</p>
+
+<p align="center">
+  <img src="_misc/Example%20image/02%20%E8%87%AA%E5%8A%A8%E5%8C%96%E7%9A%84%E5%88%86%E4%BB%93%E7%AE%A1%E7%90%86%20%E5%92%8C%20%E8%AF%A6%E7%BB%86%E7%9A%84%E6%97%A5%E5%BF%97.png" width="840" alt="自动化的分仓管理 和 详细的日志"><br>
   <strong>自动化的分仓管理 和 详细的日志</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/02%20%E5%A4%9A%E5%AE%A2%E6%88%B7%E7%AB%AF%E5%90%8C%E6%97%B6%E5%9C%A8%E7%BA%BF%EF%BC%8C%E8%87%AA%E5%8A%A8%E5%90%8C%E6%AD%A5%EF%BC%8C%E5%88%86%E5%88%AB%E4%BF%9D%E7%95%99%E7%8B%AC%E7%AB%8B%E9%85%8D%E7%BD%AE.png" width="840" alt="多客户端同时在线，自动同步，分别保留独立配置"><br>
+  <img src="_misc/Example%20image/03%20%E5%A4%9A%E5%AE%A2%E6%88%B7%E7%AB%AF%E5%90%8C%E6%97%B6%E5%9C%A8%E7%BA%BF%EF%BC%8C%E8%87%AA%E5%8A%A8%E5%90%8C%E6%AD%A5%EF%BC%8C%E5%88%86%E5%88%AB%E4%BF%9D%E7%95%99%E7%8B%AC%E7%AB%8B%E9%85%8D%E7%BD%AE.png" width="840" alt="多客户端同时在线，自动同步，分别保留独立配置"><br>
   <strong>多客户端同时在线，自动同步，分别保留独立配置</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/03%20%E5%A4%9A%E5%8A%9F%E8%83%BD%E5%BF%AB%E6%8D%B7%E9%94%AE%20%E5%92%8C%20%E5%9C%A8%E5%8E%9F%E4%B8%8D%E6%94%AF%E6%8C%81%E7%9A%84%E4%BA%A4%E6%98%93%E6%89%80%E5%AE%9E%E7%8E%B0%E8%BF%BD%E5%8D%95%20%E5%92%8C%20%E6%89%93%E7%A0%B4TWAP%E4%B8%8B%E5%8D%95%E9%87%8F%E8%A6%81%E6%B1%82%E9%99%90%E5%88%B6.png" width="840" alt="多功能快捷键 和 在原不支持的交易所实现追单 和 打破TWAP下单量要求限制"><br>
+  <img src="_misc/Example%20image/04%20%E5%A4%9A%E5%8A%9F%E8%83%BD%E5%BF%AB%E6%8D%B7%E9%94%AE%20%E5%92%8C%20%E5%9C%A8%E5%8E%9F%E4%B8%8D%E6%94%AF%E6%8C%81%E7%9A%84%E4%BA%A4%E6%98%93%E6%89%80%E5%AE%9E%E7%8E%B0%E8%BF%BD%E5%8D%95%20%E5%92%8C%20%E6%89%93%E7%A0%B4TWAP%E4%B8%8B%E5%8D%95%E9%87%8F%E8%A6%81%E6%B1%82%E9%99%90%E5%88%B6.png" width="840" alt="多功能快捷键 和 在原不支持的交易所实现追单 和 打破TWAP下单量要求限制"><br>
   <strong>多功能快捷键 和 在原不支持的交易所实现追单 和 打破TWAP下单量要求限制</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/04%20%E8%AF%A6%E7%BB%86%E7%9A%84%E5%8F%AF%E9%85%8D%E7%BD%AE%E5%81%8F%E5%A5%BD%E9%80%89%E9%A1%B9.png" width="500" alt="详细的可配置偏好选项"><br>
+  <img src="_misc/Example%20image/05%20%E8%AF%A6%E7%BB%86%E7%9A%84%E5%8F%AF%E9%85%8D%E7%BD%AE%E5%81%8F%E5%A5%BD%E9%80%89%E9%A1%B9.png" width="500" alt="详细的可配置偏好选项"><br>
   <strong>详细的可配置偏好选项</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/05%20%E5%8F%AF%E8%81%94%E5%8A%A8%E8%AE%A1%E7%AE%97%E7%9A%84%E8%AD%A6%E6%8A%A5%E4%BB%BB%E5%8A%A1.png" width="500" alt="可联动计算的警报任务"><br>
+  <img src="_misc/Example%20image/06%20%E5%8F%AF%E8%81%94%E5%8A%A8%E8%AE%A1%E7%AE%97%E7%9A%84%E8%AD%A6%E6%8A%A5%E4%BB%BB%E5%8A%A1.png" width="500" alt="可联动计算的警报任务"><br>
   <strong>可联动计算的警报任务</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/06%20%E5%8F%AF%E8%B7%A8%E6%89%80%E5%90%88%E6%88%90%E7%9A%84%E4%BB%93%E4%BD%8D%E6%80%BB%E8%A7%88%E5%8F%8A%E5%8E%86%E5%8F%B2%E6%94%B6%E7%9B%8A%E6%9B%B2%E7%BA%BF.png" width="500" alt="可跨所合成的仓位总览及历史收益曲线"><br>
+  <img src="_misc/Example%20image/07%20%E5%8F%AF%E8%B7%A8%E6%89%80%E5%90%88%E6%88%90%E7%9A%84%E4%BB%93%E4%BD%8D%E6%80%BB%E8%A7%88%E5%8F%8A%E5%8E%86%E5%8F%B2%E6%94%B6%E7%9B%8A%E6%9B%B2%E7%BA%BF.png" width="500" alt="可跨所合成的仓位总览及历史收益曲线"><br>
   <strong>可跨所合成的仓位总览及历史收益曲线</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/07%20%E9%9B%B6%E4%BB%A3%E7%A0%81%E7%BC%96%E7%BB%87%E7%9A%84%E4%BA%A4%E6%98%93%E9%80%BB%E8%BE%91%E6%A0%91.png" width="500" alt="零代码编织的交易逻辑树"><br>
+  <img src="_misc/Example%20image/08%20%E9%9B%B6%E4%BB%A3%E7%A0%81%E7%BC%96%E7%BB%87%E7%9A%84%E4%BA%A4%E6%98%93%E9%80%BB%E8%BE%91%E6%A0%91.png" width="500" alt="零代码编织的交易逻辑树"><br>
   <strong>零代码编织的交易逻辑树</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/08%20%E5%A5%BD%E7%94%A8%E7%9A%84%E6%89%8B%E5%B7%A5%E8%AE%B0%E8%B4%A6%E5%92%8C%E8%87%AA%E5%8A%A8%E7%94%9F%E6%88%90%E8%B4%A6%E6%9C%AC.png" width="500" alt="好用的手工记账和自动生成账本"><br>
+  <img src="_misc/Example%20image/09%20%E5%A5%BD%E7%94%A8%E7%9A%84%E6%89%8B%E5%B7%A5%E8%AE%B0%E8%B4%A6%E5%92%8C%E8%87%AA%E5%8A%A8%E7%94%9F%E6%88%90%E8%B4%A6%E6%9C%AC.png" width="500" alt="好用的手工记账和自动生成账本"><br>
   <strong>好用的手工记账和自动生成账本</strong>
 </p>
 
 <p align="center">
-  <img src="_misc/Example%20image/09%20%E5%A4%A7%E6%89%B9%E8%AE%A2%E5%8D%95%E7%9A%84%E5%BF%AB%E6%8D%B7%E7%AE%A1%E7%90%86%20%E5%92%8C%20%E9%A2%84%E6%B5%8B%E5%B8%82%E5%9C%BA%E4%B8%8B%E5%8D%95.png" width="500" alt="大批订单的快捷管理 和 预测市场下单"><br>
+  <img src="_misc/Example%20image/10%20%E5%A4%A7%E6%89%B9%E8%AE%A2%E5%8D%95%E7%9A%84%E5%BF%AB%E6%8D%B7%E7%AE%A1%E7%90%86%20%E5%92%8C%20%E9%A2%84%E6%B5%8B%E5%B8%82%E5%9C%BA%E4%B8%8B%E5%8D%95.png" width="500" alt="大批订单的快捷管理 和 预测市场下单"><br>
   <strong>大批订单的快捷管理 和 预测市场下单</strong>
 </p>

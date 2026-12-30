@@ -141,7 +141,6 @@ def create_prediction_market_order_task(
         "feed_mode": normalize_prediction_market_feed_mode(payload.feed_mode, "SAVER"),
         "fs": "-",
         "progress": progress,
-        "trigger_signal": False,
         "params": {
             "feedMode": normalize_prediction_market_feed_mode(payload.feed_mode, "SAVER"),
             "feed_mode": normalize_prediction_market_feed_mode(payload.feed_mode, "SAVER"),
@@ -211,7 +210,6 @@ def create_prediction_market_alert_task(
         "feed_mode": payload.feed_mode,
         "fs": "-",
         "progress": fi18n("ui.backend.text.monitoring"),
-        "trigger_signal": False,
         "params": {
             "monitorMode": payload.monitor_mode,
             "feedMode": payload.feed_mode,

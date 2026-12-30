@@ -1,10 +1,17 @@
 <script setup>
-import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
+import { useKolHistory } from '@/components/kolHistory/useKolHistory'
+import TwitterRemoteStopNotice from './TwitterRemoteStopNotice.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
+import { useMonitorPageLoad } from '@/composables/socialMedia/useMonitorPageLoad'
 import { tGlobal } from '@/i18n'
+import './twitterCapture.css'
+import TwitterPastPostsView from './TwitterPastPostsView.vue'
+import TwitterPastForm from './TwitterPastForm.vue'
+import { pastPath } from './twitterPastPosts'
 import TwitterMonitorAccountSelector from '@/components/twitterMonitor/TwitterMonitorAccountSelector.vue'
 import TwitterMonitorChatHistoryView from '@/components/twitterMonitor/TwitterMonitorChatHistoryView.vue'
+import MonitorArchiveStorageNote from '@/components/socialMedia/MonitorArchiveStorageNote.vue'
 import TwitterMonitorObjectCaptureView from '@/components/twitterMonitor/TwitterMonitorObjectCaptureView.vue'
 import TwitterMonitorTaskConfigView from '@/components/twitterMonitor/TwitterMonitorTaskConfigView.vue'
 import TelegramMonitorStatusCard from '@/components/telegramMonitor/TelegramMonitorStatusCard.vue'
@@ -38,7 +45,8 @@ const TWITTER_MONITOR_CHAT_RECORD_DEFAULT_MAX_TEXT = String(TWITTER_MONITOR_CHAT
 const TWITTER_MONITOR_TABS = Object.freeze([
   { id: 'capture', labelKey: 'ui.app.text.telegram_monitor_tab_capture' },
   { id: 'tasks', labelKey: 'ui.app.text.telegram_monitor_tab_tasks' },
-  { id: 'history', labelKey: 'ui.app.text.telegram_monitor_tab_history' },
+  { id: 'history', labelKey: 'ui.app.text.twitter_monitor_tab_activity' },
+  { id: 'past', labelKey: 'ui.app.text.twitter_past_tab' },
 ])
 
 const { selectNav } = useSidebarNavigation()
@@ -46,7 +54,9 @@ const {
   twitterMonitorEnabled,
   twitterMonitorRunning,
   twitterMonitorRuntimeLoading,
+  twitterMonitorRemoteStopPending,
   ensureTwitterMonitorRuntimeLoaded,
+  loadTwitterMonitorRuntime,
   setTwitterMonitorEnabled,
 } = useTwitterMonitorRuntimeSettings()
 const { ensureTwitterMonitorLogSettingsLoaded } = useTwitterMonitorLogSettings()
@@ -58,7 +68,7 @@ const twitterAvatarUrls = ref({})
 const twitterTasks = ref([])
 const selectedTwitterAccountId = ref('')
 const activeTabId = ref('capture')
-const pageLoading = ref(false)
+const runtimeLoadFailed = ref(false)
 const pageDataLoadFailed = ref(false)
 const twitterMonitorPageDataLoaded = ref(false)
 const serviceStarting = ref(false)
@@ -71,26 +81,22 @@ const savedChatRecordMaxValue = ref(TWITTER_MONITOR_CHAT_RECORD_DEFAULT_MAX)
 const chatRecordStorageUsage = ref({ recordBytes: 0, mediaBytes: 0, totalBytes: 0 })
 const taskConfigViewRef = ref(null)
 const chatHistoryViewRef = ref(null)
-let pageDataLoadSeq = 0
+const pastPostsViewRef = ref(null)
+const pastFormRef = ref(null)
+const pastPublisher = computed(() => pastPostsViewRef.value?.publisher)
+let disposed = false
 let avatarUrlLoadSeq = 0
 
 const activeTwitterAccounts = computed(() =>
   twitterAccounts.value.filter((account) => account.enabled !== false && account.authorized),
 )
 const hasActiveTwitterAccounts = computed(() => activeTwitterAccounts.value.length > 0)
-const twitterMonitorPageDataReady = computed(
-  () => twitterMonitorEnabled.value && twitterMonitorRunning.value && !twitterMonitorRuntimeLoading.value,
-)
 const isTwitterRuntimeUnavailable = computed(
-  () =>
-    twitterMonitorEnabled.value &&
-    !twitterMonitorRunning.value &&
-    !twitterMonitorRuntimeLoading.value,
+  () => twitterMonitorEnabled.value && !twitterMonitorRunning.value,
 )
 const isTwitterPageDataUnavailable = computed(
   () =>
     twitterMonitorEnabled.value &&
-    twitterMonitorRunning.value &&
     !pageLoading.value &&
     !twitterMonitorPageDataLoaded.value &&
     pageDataLoadFailed.value,
@@ -174,7 +180,7 @@ const syncSelectedAccount = () => {
 }
 
 const clearTwitterMonitorPageData = () => {
-  pageDataLoadSeq += 1
+  cancelPageLoad()
   avatarUrlLoadSeq += 1
   twitterAccounts.value = []
   twitterAccountRows.value = []
@@ -182,7 +188,6 @@ const clearTwitterMonitorPageData = () => {
   twitterAvatarUrls.value = {}
   twitterTasks.value = []
   selectedTwitterAccountId.value = ''
-  pageLoading.value = false
   pageDataLoadFailed.value = false
   twitterMonitorPageDataLoaded.value = false
   revokeAllTwitterMonitorAvatarObjectUrls()
@@ -205,40 +210,32 @@ const refreshTwitterAvatarUrls = async () => {
   twitterAvatarUrls.value = Object.fromEntries(entries.filter(Boolean))
 }
 
-const loadTwitterMonitorPageData = async () => {
-  if (!twitterMonitorPageDataReady.value) return
-  const loadSeq = pageDataLoadSeq + 1
-  pageDataLoadSeq = loadSeq
-  pageLoading.value = true
+const { load: loadTwitterMonitorPageData, loading: pageLoading, cancel: cancelPageLoad } = useMonitorPageLoad(async (signal) => {
+  if (!twitterMonitorEnabled.value) return
   pageDataLoadFailed.value = false
   try {
     const [accountsSnapshot, cardsSnapshot] = await Promise.all([
-      fetchTwitterAccounts(),
-      fetchTwitterMonitorCards(),
+      fetchTwitterAccounts(signal),
+      fetchTwitterMonitorCards(signal),
     ])
-    if (loadSeq !== pageDataLoadSeq || !twitterMonitorPageDataReady.value) return
+    if (signal.aborted || !twitterMonitorEnabled.value) return
     twitterAccounts.value = accountsSnapshot.accounts
     twitterAccountRows.value = accountsSnapshot.rows
     twitterCards.value = cardsSnapshot
     syncSelectedAccount()
     twitterMonitorPageDataLoaded.value = true
-    fetchTwitterMonitorTasks()
+    await fetchTwitterMonitorTasks(signal)
       .then((tasksSnapshot) => {
-        if (loadSeq !== pageDataLoadSeq || !twitterMonitorPageDataReady.value) return
+        if (signal.aborted || !twitterMonitorEnabled.value) return
         twitterTasks.value = tasksSnapshot.tasks
       })
       .catch(() => {})
   } catch {
-    if (loadSeq === pageDataLoadSeq) {
+    if (!signal.aborted) {
       pageDataLoadFailed.value = true
-      twitterMonitorPageDataLoaded.value = false
-    }
-  } finally {
-    if (loadSeq === pageDataLoadSeq) {
-      pageLoading.value = false
     }
   }
-}
+})
 
 const refreshTwitterCards = async () => {
   const [cardsSnapshot, tasksSnapshot] = await Promise.all([
@@ -254,7 +251,7 @@ const handleStartTwitterService = async () => {
   serviceStarting.value = true
   try {
     await setTwitterMonitorEnabled(true)
-    await ensureTwitterMonitorLogSettingsLoaded()
+    await ensureTwitterMonitorLogSettingsLoaded().catch(() => {})
     await loadTwitterMonitorPageData()
   } finally {
     serviceStarting.value = false
@@ -272,16 +269,16 @@ const handleSelectAccount = (accountId) => {
 
 const handleSelectTab = async (tabId) => {
   if (!TWITTER_MONITOR_TABS.some((tab) => tab.id === tabId)) return
+  const alreadySelected = activeTabId.value === tabId
   activeTabId.value = tabId
-  if (tabId === 'capture') await refreshTwitterCards()
+  if (tabId === 'capture' || tabId === 'past') await refreshTwitterCards()
   if (tabId === 'tasks') {
     await nextTick()
     taskConfigViewRef.value?.refresh?.()
   }
   if (tabId === 'history') {
     await loadChatRecordSettings()
-    await nextTick()
-    chatHistoryViewRef.value?.refresh?.()
+    if (alreadySelected) chatHistoryViewRef.value?.refresh?.()
   }
 }
 
@@ -310,10 +307,11 @@ const showTwitterMonitorCardError = (error, fallbackKey) => {
 
 const handleGenerateCard = async ({ username }) => {
   try {
-    await generateTwitterMonitorCard({
+    const { updatedExisting } = await generateTwitterMonitorCard({
       twitterAccountId: selectedTwitterAccountId.value,
       username,
     })
+    if (updatedExisting) window.alert(tGlobal('ui.app.text.twitter_monitor_card_existing_updated'))
     await refreshTwitterCards()
   } catch (error) {
     showTwitterMonitorCardError(error, 'ui.app.text.twitter_monitor_card_generate_failed')
@@ -322,7 +320,7 @@ const handleGenerateCard = async ({ username }) => {
 
 const handleRefreshCard = async (twitterCardId) => {
   try {
-    await refreshTwitterMonitorCard(twitterCardId)
+    await refreshTwitterMonitorCard(twitterCardId, selectedTwitterAccountId.value)
     await refreshTwitterCards()
   } catch (error) {
     showTwitterMonitorCardError(error, 'ui.app.text.twitter_monitor_card_refresh_failed')
@@ -334,17 +332,27 @@ const handleRenameCard = async ({ twitterCardId, name }) => {
   await refreshTwitterCards()
 }
 
+const deletingTwitterCards = new Set()
 const handleDeleteCard = async (twitterCardId) => {
+  if (deletingTwitterCards.has(twitterCardId)) return
+  deletingTwitterCards.add(twitterCardId)
   try {
-    await deleteTwitterMonitorCard(twitterCardId)
+    try {
+      await deleteTwitterMonitorCard(twitterCardId)
+    } catch (error) {
+      if (error?.response?.data?.detail !== 'twitter_past_delete_confirmation_required') throw error
+      if (!window.confirm(tGlobal('ui.app.text.twitter_past_delete_card_confirm'))) return
+      await deleteTwitterMonitorCard(twitterCardId, true)
+    }
     await refreshTwitterCards()
   } catch (error) {
     const detail = error?.response?.data?.detail
-    if (String(detail || '').includes('twitter_monitor_card_in_use')) {
-      window.alert(tGlobal('ui.app.text.twitter_monitor_card_delete_in_use'))
-      return
-    }
-    throw error
+    const key = detail === 'twitter_monitor_card_in_use'
+      ? 'twitter_monitor_card_delete_in_use'
+      : detail === 'twitter_search_busy' ? 'twitter_past_busy' : 'twitter_past_delete_card_failed'
+    window.alert(tGlobal('ui.app.text.' + key))
+  } finally {
+    deletingTwitterCards.delete(twitterCardId)
   }
 }
 
@@ -410,6 +418,13 @@ const handleChatRecordStorageUsageChange = (storageUsage) => {
 }
 
 const handleLocateTwitterMonitorTask = async (taskId) => {
+  const task = twitterTasks.value.find(item => item.twitter_monitor_task_id === taskId)
+  const account = activeTwitterAccounts.value.find(item => item.id === task?.twitter_account_id)
+  if (!account) {
+    window.alert(tGlobal('ui.app.text.twitter_monitor_task_account_required'))
+    return
+  }
+  selectedTwitterAccountId.value = account.id
   activeTabId.value = 'tasks'
   await nextTick()
   taskConfigViewRef.value?.focusTaskFromHistory?.(taskId)
@@ -421,6 +436,7 @@ const handleGenerateCardFromHistory = async ({ username }) => {
   await handleGenerateCard({ username })
 }
 
+const kolTarget = useKolHistory()?.target
 watch(activeTabId, (tabId) => persistStoredValue(TWITTER_MONITOR_ACTIVE_TAB_STORAGE_KEY, tabId))
 watch(selectedTwitterAccountId, (accountId) =>
   persistStoredValue(TWITTER_MONITOR_SELECTED_ACCOUNT_STORAGE_KEY, accountId),
@@ -431,48 +447,65 @@ watch(twitterCards, () => {
 
 watch(
   [twitterMonitorEnabled, twitterMonitorRunning, twitterMonitorRuntimeLoading],
-  ([enabled]) => {
+  ([enabled, , checking]) => {
     if (!enabled) {
       clearTwitterMonitorPageData()
       return
     }
-    if (twitterMonitorPageDataReady.value) loadTwitterMonitorPageData()
+    // 保留状态检查后的数据同步，检查期间仍接受上一轮读取的结果。
+    if (!checking && !serviceStarting.value && !runtimeLoadFailed.value) void loadTwitterMonitorPageData()
   },
 )
 
-onMounted(async () => {
-  activeTabId.value = readStoredActiveTab()
-  await ensureTwitterMonitorRuntimeLoaded()
+const openTwitterMonitor = async (retry = false) => {
+  runtimeLoadFailed.value = false
+  try {
+    if (retry) await loadTwitterMonitorRuntime()
+    else await ensureTwitterMonitorRuntimeLoaded()
+  } catch {
+    runtimeLoadFailed.value = true
+    return
+  }
   await loadTwitterMonitorPageData()
-  if (activeTabId.value === 'history') await loadChatRecordSettings().catch(() => {})
+  if (!disposed && activeTabId.value === 'history') await loadChatRecordSettings().catch(() => {})
+}
+
+onMounted(() => {
+  activeTabId.value = kolTarget?.value?.platform === 'twitter' ? kolTarget.value.tab : readStoredActiveTab()
+  return openTwitterMonitor()
+})
+
+watch([twitterMonitorEnabled, twitterMonitorRemoteStopPending], ([enabled, pending], _, onCleanup) => {
+  if (enabled || !pending) return
+  const timer = window.setInterval(() => loadTwitterMonitorRuntime().catch(() => {}), 3000)
+  onCleanup(() => window.clearInterval(timer))
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   avatarUrlLoadSeq += 1
   revokeAllTwitterMonitorAvatarObjectUrls()
 })
-useHotkeyPageTarget('social-media-monitor', (id) => {
-  const [platform, tab] = id.split(':')
-  if (platform === 'twitter') void handleSelectTab(tab)
-})
+defineExpose({ selectTab: handleSelectTab })
 </script>
 
 <template>
   <div class="twitter-monitor-page__main">
     <TelegramMonitorStatusCard
-      v-if="!twitterMonitorEnabled"
+      v-if="runtimeLoadFailed"
+      title-key="ui.app.text.twitter_monitor_data_load_failed_title"
+      body-key="ui.app.text.twitter_monitor_data_load_failed_body"
+      button-key="ui.app.text.twitter_monitor_data_load_retry_button"
+      @action="openTwitterMonitor(true)"
+    />
+    <section v-else-if="twitterMonitorRuntimeLoading && !twitterMonitorEnabled" class="trade-panel twitter-monitor-page__loading">
+      {{ $t('ui.app.text.loading') }}
+    </section>
+    <TelegramMonitorStatusCard
+      v-else-if="!twitterMonitorEnabled"
       title-key="ui.app.text.social_accounts_twitter_service_notice_title"
       body-key="ui.app.text.social_accounts_twitter_service_notice_body"
       button-key="ui.app.text.social_accounts_twitter_service_start_button"
-      :busy="serviceStarting"
-      @action="handleStartTwitterService"
-    />
-
-    <TelegramMonitorStatusCard
-      v-else-if="isTwitterRuntimeUnavailable"
-      title-key="ui.app.text.twitter_monitor_runtime_unavailable_title"
-      body-key="ui.app.text.twitter_monitor_runtime_unavailable_body"
-      button-key="ui.app.text.twitter_monitor_runtime_retry_button"
       :busy="serviceStarting"
       @action="handleStartTwitterService"
     />
@@ -486,25 +519,14 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
       @action="loadTwitterMonitorPageData"
     />
 
-    <TelegramMonitorStatusCard
-      v-else-if="
-        twitterMonitorRunning &&
-        twitterMonitorPageDataLoaded &&
-        !hasActiveTwitterAccounts
-      "
-      title-key="ui.app.text.twitter_monitor_no_account_title"
-      body-key="ui.app.text.twitter_monitor_no_account_body"
-      button-key="ui.app.text.twitter_monitor_go_account_button"
-      @action="handleGoTwitterAccounts"
-    />
-
-    <template v-else-if="twitterMonitorRunning && hasActiveTwitterAccounts">
+    <template v-else-if="twitterMonitorPageDataLoaded">
       <div
         id="twitter-monitor-task-groups-anchor"
         class="twitter-monitor-page__task-groups-anchor"
       ></div>
-      <section class="trade-panel twitter-monitor-page__workspace">
+      <section class="trade-panel twitter-monitor-page__workspace" :class="{ 'social-monitor-order-panel': activeTabId === 'tasks' }">
         <TwitterMonitorAccountSelector
+          v-if="hasActiveTwitterAccounts"
           :accounts="activeTwitterAccounts"
           :rows="twitterAccountRows"
           :selected-account-id="selectedTwitterAccountId"
@@ -537,15 +559,38 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
             @delete-card="handleDeleteCard"
             @refresh="refreshTwitterCards"
           />
+          <TelegramMonitorStatusCard
+            v-else-if="activeTabId === 'tasks' && !hasActiveTwitterAccounts"
+            title-key="ui.app.text.twitter_monitor_no_account_title"
+            body-key="ui.app.text.twitter_monitor_no_account_body"
+            button-key="ui.app.text.twitter_monitor_go_account_button"
+            @action="handleGoTwitterAccounts"
+          />
+          <TelegramMonitorStatusCard
+            v-else-if="activeTabId === 'tasks' && isTwitterRuntimeUnavailable"
+            title-key="ui.app.text.twitter_monitor_runtime_unavailable_title"
+            body-key="ui.app.text.twitter_monitor_runtime_unavailable_body"
+            button-key="ui.app.text.twitter_monitor_runtime_retry_button"
+            :busy="serviceStarting"
+            @action="handleStartTwitterService"
+          />
           <TwitterMonitorTaskConfigView
             v-else-if="activeTabId === 'tasks'"
             ref="taskConfigViewRef"
             :selected-account-id="selectedTwitterAccountId"
-            :accounts="activeTwitterAccounts"
+            :accounts="twitterAccounts"
             :cards="twitterCards"
             :avatar-urls="twitterAvatarUrls"
             groups-teleport-target="#twitter-monitor-task-groups-anchor"
             @tasks-change="handleTasksChange"
+          />
+          <TwitterPastPostsView
+            v-else-if="activeTabId === 'past'"
+            ref="pastPostsViewRef"
+            :fetching="pastFormRef?.busy"
+            :selected-account-id="selectedTwitterAccountId"
+            :cards="twitterCards"
+            :avatar-urls="twitterAvatarUrls"
           />
           <div v-else-if="activeTabId === 'history'" class="twitter-monitor-page__history-toolbar">
             <div class="twitter-monitor-page__history-tools-left">
@@ -584,7 +629,7 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
                 :disabled="chatRecordClearing || chatHistoryLoading"
                 @click="handleClearChatRecords"
               >
-                {{ $t('ui.app.text.telegram_monitor_history_clear_button') }}
+                {{ $t('ui.app.text.twitter_monitor_history_clear_button') }}
               </button>
               <button
                 type="button"
@@ -596,8 +641,23 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
               </button>
             </div>
           </div>
+          <MonitorArchiveStorageNote
+            v-if="activeTabId === 'history'"
+            notice-key="ui.app.text.twitter_monitor_history_footer_notice"
+            :usage="formattedChatRecordStorageUsage"
+          />
         </div>
       </section>
+
+      <TwitterPastForm
+        v-if="activeTabId === 'past' && pastPublisher"
+        ref="pastFormRef"
+        :key="pastPublisher.twitter_card_id"
+        :path="pastPath(pastPublisher.twitter_card_id)"
+        :selected-account-id="selectedTwitterAccountId"
+        :publisher="pastPublisher"
+        :balance="pastPostsViewRef.balance"
+      />
 
       <TwitterMonitorChatHistoryView
         v-if="activeTabId === 'history'"
@@ -610,17 +670,15 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
         @locate-task="handleLocateTwitterMonitorTask"
         @storage-usage-change="handleChatRecordStorageUsageChange"
       />
-      <div v-if="activeTabId === 'history'" class="twitter-monitor-page__history-footer">
-        <span>{{ $t('ui.app.text.twitter_monitor_history_footer_notice') }}</span>
-        <span>{{ $t('ui.app.text.telegram_monitor_history_storage_usage_param0', { p0: formattedChatRecordStorageUsage }) }}</span>
-      </div>
     </template>
     <section v-else class="trade-panel twitter-monitor-page__loading">
       {{ $t('ui.app.text.loading') }}
     </section>
+    <TwitterRemoteStopNotice v-if="!twitterMonitorEnabled" :pending="twitterMonitorRemoteStopPending" />
   </div>
 </template>
 
+<style scoped src="../socialMedia/twitterMonitorTabs.css"></style>
 <style scoped>
 .twitter-monitor-page__main {
   display: flex;
@@ -644,84 +702,12 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
   width: 100%;
 }
 
-.twitter-monitor-tabs-bar {
-  display: flex;
-  align-items: flex-end;
-  height: 28px;
-  padding: 0;
-  border-bottom: 1px solid var(--border-color);
-  background-color: transparent;
-  position: relative;
-}
-
-.twitter-monitor-tab {
-  display: block;
-  position: relative;
-  top: -8.5px;
-  margin: 0 0 -4px;
-  padding: 4px 12px;
-  border: none;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: normal;
-  cursor: pointer;
-  transition: all 0.2s;
-  user-select: none;
-}
-
-.twitter-monitor-tab.first-tab {
-  margin-left: 4px;
-}
-
-.twitter-monitor-tab.active {
-  z-index: 5;
-  border: 1px solid var(--border-color);
-  border-top: 2px solid var(--twitter-monitor-accent);
-  border-bottom: none;
-  background-color: var(--bg-card);
-  color: var(--text-primary);
-  box-shadow: 0 6px 0 0 var(--bg-card);
-}
-
-.twitter-monitor-tab.active::before,
-.twitter-monitor-tab.active::after {
-  content: '';
-  position: absolute;
-  bottom: -5px;
-  width: 6px;
-  height: 6px;
-  background-color: transparent;
-}
-
-.twitter-monitor-tab.active::before {
-  left: -6px;
-  border-right: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
-  border-bottom-right-radius: 6px;
-  box-shadow: 3px 3px 0 3px var(--bg-card);
-}
-
-.twitter-monitor-tab.active::after {
-  right: -6px;
-  border-left: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
-  border-bottom-left-radius: 6px;
-  box-shadow: -3px 3px 0 3px var(--bg-card);
-}
-
-.twitter-monitor-tab__label {
-  display: block;
-  max-width: 128px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .twitter-monitor-page__tab-content {
   padding: 10px 14px 14px;
+}
+
+.social-monitor-order-panel > .twitter-monitor-page__tab-content {
+  padding-inline: var(--order-entry-content-inset);
 }
 
 .twitter-monitor-page__history-toolbar {
@@ -802,19 +788,6 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
   cursor: not-allowed;
 }
 
-.twitter-monitor-page__history-footer {
-  order: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  margin-top: -6px;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  line-height: 1.25;
-}
-
 .twitter-monitor-page__loading {
   padding: 18px;
   color: var(--text-secondary);
@@ -826,8 +799,7 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
 @media (max-width: 780px) {
   .twitter-monitor-page__history-toolbar,
   .twitter-monitor-page__history-tools-left,
-  .twitter-monitor-page__history-tools-right,
-  .twitter-monitor-page__history-footer {
+  .twitter-monitor-page__history-tools-right {
     align-items: stretch;
     flex-direction: column;
   }

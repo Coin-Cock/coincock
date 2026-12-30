@@ -1,8 +1,16 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
+import AccountPagination from '@/components/account/AccountPagination.vue'
+import KolMarkButton from '@/components/kolHistory/KolMarkButton.vue'
+import MonitorRecordLink from '@/components/socialMedia/MonitorRecordLink.vue'
+import { getTelegramMessageLink } from '@/components/socialMedia/monitorRecordLinks'
+import { useKolTarget } from '@/components/kolHistory/useKolHistory'
+import { useMonitorArchivePages } from '@/composables/socialMedia/useMonitorArchivePages'
+import { telegramRecordPageSize } from '@/composables/user/useSocialMonitorRecordPageSize'
 import { tGlobal } from '@/i18n'
 import telegramChatWallpaperUrl from '@/assets/images/telegram-monitor/telegram-chat-wallpaper.jpg'
+import { buildTelegramMonitorMessageHighlights } from './telegramMonitorMessageHighlights.js'
 import {
   deleteTelegramMonitorChatRecord,
   deleteTelegramMonitorChatRecordsByObject,
@@ -24,6 +32,7 @@ const TELEGRAM_DOWNLOADED_FILE_STORAGE_LIMIT = 1000
 const TELEGRAM_FILE_PROGRESS_CIRCLE_LENGTH = 100.53
 
 const props = defineProps({
+  theme: { type: String, required: true },
   selectedAccountId: { type: String, default: '' },
   cards: { type: Object, default: () => ({ groups: [], channels: [], privateChats: [], bots: [] }) },
   avatarUrls: { type: Object, default: () => ({}) },
@@ -31,15 +40,32 @@ const props = defineProps({
 
 const emit = defineEmits(['loading-change', 'locate-task', 'locate-card', 'storage-usage-change'])
 
-const records = ref([])
-const loading = ref(false)
-const storageUsage = ref({ recordBytes: 0, mediaBytes: 0, totalBytes: 0 })
 const mediaObjectUrls = ref({})
 const fileDownloadStates = ref({})
 const downloadedFileRecordIds = ref(new Set())
 const hoveredBubbleGroupKey = ref('')
 const objectFilterKey = ref('')
+const { page, totalPages, records, loading, failed, refresh, selectPage, reload, loadFreshPage } = useMonitorArchivePages({
+  accountId: () => props.selectedAccountId,
+  pageSize: telegramRecordPageSize.size,
+  objectKey: objectFilterKey,
+  fetchPage: ({ accountId, page, pageSize, objectKey }) =>
+    fetchTelegramMonitorChatRecords({ telegramAccountId: accountId, page, pageSize, objectKey }),
+  emit,
+})
 const scrollViewportRef = ref(null)
+const kolHighlight = useKolTarget('telegram', 'history', async (target) => {
+  const result = await fetchTelegramMonitorChatRecords({
+    telegramAccountId: props.selectedAccountId, page: 1,
+    pageSize: telegramRecordPageSize.size.value, locateId: target.record_id,
+  })
+  if (!result.records.some(record => record.telegram_record_id === target.record_id)) return false
+  objectFilterKey.value = ''
+  await nextTick()
+  await loadFreshPage(result.pagination.page)
+  return records.value.some(record => record.telegram_record_id === target.record_id)
+}, target => Boolean(props.selectedAccountId) && (!target?.account_id || target.account_id === props.selectedAccountId))
+watch(page, () => { kolHighlight.value = '' })
 const chatContextMenu = ref({
   visible: false,
   type: 'bubble',
@@ -55,7 +81,6 @@ const scrollTop = ref(0)
 const scrollHeight = ref(0)
 const viewportHeight = ref(0)
 const unreadRecordIds = ref(new Set())
-let loadRecordsSeq = 0
 let scrollbarFeedbackTimer = 0
 let chatHistoryResizeObserver = null
 let scrollbarDragStartY = 0
@@ -63,14 +88,15 @@ let scrollbarDragStartScrollTop = 0
 let scrollbarDragTrackHeight = 0
 let scrollbarDragThumbHeight = 0
 let scrollPositionSaveTimer = 0
-let pendingScrollRestoreAccountId = ''
+let pendingScrollRestore = true
 const mediaObjectUrlCache = new Map()
 const mediaObjectUrlPending = new Map()
 const fileDownloadAbortControllers = new Map()
 
-const chatHistoryPanelStyle = computed(() => ({
-  backgroundImage: `url(${telegramChatWallpaperUrl})`,
-}))
+const chatHistoryPanelStyle = computed(() => props.theme === 'light'
+  ? { backgroundImage: `url(${telegramChatWallpaperUrl})` }
+  : undefined,
+)
 
 const maxScrollTop = computed(() => Math.max(0, scrollHeight.value - viewportHeight.value))
 const isChatScrollable = computed(() => maxScrollTop.value > TELEGRAM_BOTTOM_THRESHOLD_PX)
@@ -164,6 +190,7 @@ const normalizedRecords = computed(() => {
       objectKey,
       sourceKey: buildRecordSourceKey(record, senderName),
       text: String(record.telegram_text || '').trim(),
+      textSegments: messageHighlights.value.get(record),
       fileAvailable,
       fileName,
       fileNameStart: fileNameParts.start,
@@ -187,12 +214,9 @@ const normalizedRecords = computed(() => {
   })
 
   let groupIndex = -1
-  const visibleRecords = objectFilterKey.value
-    ? baseRecords.filter((record) => record.objectKey === objectFilterKey.value)
-    : baseRecords
-  return visibleRecords.map((record, index) => {
-    const continuesFromPrev = shouldGroupRecordWithPrevious(visibleRecords[index - 1], record)
-    const continuesToNext = shouldGroupRecordWithPrevious(record, visibleRecords[index + 1])
+  return baseRecords.map((record, index) => {
+    const continuesFromPrev = shouldGroupRecordWithPrevious(baseRecords[index - 1], record)
+    const continuesToNext = shouldGroupRecordWithPrevious(record, baseRecords[index + 1])
     if (!continuesFromPrev) groupIndex += 1
     return {
       ...record,
@@ -204,10 +228,13 @@ const normalizedRecords = computed(() => {
   })
 })
 
-function setLoading(nextLoading) {
-  loading.value = Boolean(nextLoading)
-  emit('loading-change', loading.value)
-}
+const messageHighlights = computed(() => new Map(records.value.map((record) => [
+  record,
+  buildTelegramMonitorMessageHighlights(
+    String(record.telegram_text || '').trim(),
+    record.telegram_matched_keywords,
+  ),
+])))
 
 function normalizeTelegramCardType(cardType) {
   const normalized = String(cardType || '').trim().toLowerCase()
@@ -647,12 +674,20 @@ async function handleFileBubbleClick(record) {
   await saveRecordFile(record)
 }
 
+async function reloadChatHistory() {
+  const filter = objectFilterKey.value
+  await reload()
+  if (filter && objectFilterKey.value === filter && !records.value.length && !loading.value && !failed.value) {
+    objectFilterKey.value = ''
+  }
+}
+
 async function handleDeleteContextRecord() {
   const recordId = String(contextMenuRecord.value?.id || '').trim()
   closeChatContextMenu()
   if (!recordId) return
   await deleteTelegramMonitorChatRecord(recordId)
-  await loadRecords()
+  await reloadChatHistory()
 }
 
 async function handleDeleteContextObject() {
@@ -669,7 +704,7 @@ async function handleDeleteContextObject() {
     telegramAccountId: props.selectedAccountId,
   })
   if (objectFilterKey.value === objectKey) objectFilterKey.value = ''
-  await loadRecords()
+  else await reload()
 }
 
 function handleLocateContextCard() {
@@ -756,6 +791,7 @@ function persistChatScrollPosition(accountId = props.selectedAccountId) {
 
 function schedulePersistChatScrollPosition() {
   clearScrollPositionSaveTimer()
+  if (page.value !== 1 || objectFilterKey.value) return
   scrollPositionSaveTimer = window.setTimeout(() => {
     scrollPositionSaveTimer = 0
     persistChatScrollPosition()
@@ -994,58 +1030,34 @@ function formatTime(rawValue) {
   }).format(date)
 }
 
-const loadRecords = async () => {
-  const loadSeq = loadRecordsSeq + 1
-  loadRecordsSeq = loadSeq
-  if (!props.selectedAccountId) {
-    records.value = []
-    storageUsage.value = { recordBytes: 0, mediaBytes: 0, totalBytes: 0 }
-    emit('storage-usage-change', storageUsage.value)
-    hoveredBubbleGroupKey.value = ''
-    setLoading(false)
-    return
-  }
-  setLoading(true)
-  hoveredBubbleGroupKey.value = ''
-  try {
-    const result = await fetchTelegramMonitorChatRecords({
-      telegramAccountId: props.selectedAccountId,
-      limit: 500,
-    })
-    if (loadSeq === loadRecordsSeq) {
-      records.value = result.records
-      storageUsage.value = result.storageUsage
-      emit('storage-usage-change', storageUsage.value)
-    }
-  } finally {
-    if (loadSeq === loadRecordsSeq) setLoading(false)
-  }
-}
-
-watch(() => props.selectedAccountId, (nextAccountId, previousAccountId) => {
-  clearScrollPositionSaveTimer()
-  persistChatScrollPosition(previousAccountId)
-  pendingScrollRestoreAccountId = String(nextAccountId || '').trim()
+watch(() => props.selectedAccountId, () => {
   objectFilterKey.value = ''
+})
+watch([() => props.selectedAccountId, page, objectFilterKey, telegramRecordPageSize.size], (values, previous) => {
+  clearScrollPositionSaveTimer()
+  if (previous[1] === 1 && !previous[2]) persistChatScrollPosition(previous[0])
+  pendingScrollRestore = true
+  hoveredBubbleGroupKey.value = ''
   closeChatContextMenu()
   clearUnreadRecords()
-  loadRecords()
 })
 watch(normalizedRecords, async (nextRecords, previousRecords = []) => {
   syncMediaObjectUrls(nextRecords)
-  const selectedAccountId = String(props.selectedAccountId || '').trim()
-  const shouldApplyStoredPosition = !previousRecords.length
-    || (Boolean(pendingScrollRestoreAccountId) && pendingScrollRestoreAccountId === selectedAccountId)
-  const savedPosition = shouldApplyStoredPosition ? readChatScrollPosition() : null
-  const shouldStickToBottom = !savedPosition && (isAtChatBottom.value || shouldApplyStoredPosition)
+  if (!nextRecords.length) {
+    clearUnreadRecords()
+    return
+  }
+  const navigation = pendingScrollRestore
+  pendingScrollRestore = false
+  const savedPosition = navigation && page.value === 1 && !objectFilterKey.value ? readChatScrollPosition() : null
+  const shouldStickToBottom = !savedPosition && (isAtChatBottom.value || navigation)
   const previousIds = new Set(previousRecords.map((record) => record.id))
   const nextUnreadIds = nextRecords
     .filter((record) => !previousIds.has(record.id))
     .map((record) => record.id)
   syncUnreadRecordsWithCurrentRecords(nextRecords)
-  if (!shouldApplyStoredPosition && !shouldStickToBottom) addUnreadRecords(nextUnreadIds)
+  if (!navigation && !shouldStickToBottom) addUnreadRecords(nextUnreadIds)
   await nextTick()
-  pendingScrollRestoreAccountId = ''
   if (shouldStickToBottom) {
     scrollChatHistoryToBottom('auto')
     return
@@ -1056,7 +1068,7 @@ watch(normalizedRecords, async (nextRecords, previousRecords = []) => {
 
 onMounted(() => {
   downloadedFileRecordIds.value = readDownloadedFileRecordIds()
-  const initialization = loadRecords()
+  const initialization = refresh()
   nextTick(() => {
     updateScrollMetrics()
     window.addEventListener('resize', updateScrollMetrics)
@@ -1071,8 +1083,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  loadRecordsSeq += 1
-  persistChatScrollPosition()
+  if (page.value === 1 && !objectFilterKey.value) persistChatScrollPosition()
   clearScrollbarFeedbackTimer()
   clearScrollPositionSaveTimer()
   handleScrollbarThumbPointerUp()
@@ -1085,17 +1096,17 @@ onBeforeUnmount(() => {
   }
   cancelAllFileDownloads()
   revokeAllMediaObjectUrls()
-  setLoading(false)
 })
 
 defineExpose({
-  refresh: loadRecords,
+  refresh: reloadChatHistory,
 })
 </script>
 
 <template>
   <section
-    class="trade-panel telegram-monitor-chat-history"
+    class="trade-panel telegram-monitor-chat-history monitor-archive-record-panel"
+    :data-theme="theme"
     :style="chatHistoryPanelStyle"
     @mouseenter="handleScrollAreaEnter"
     @mouseleave="handleScrollAreaLeave"
@@ -1126,10 +1137,10 @@ defineExpose({
               <button
                 v-if="record.sourceTaskId"
                 type="button"
-                class="telegram-monitor-chat-history__task-source"
+                class="telegram-monitor-chat-history__task-source monitor-history-task-link"
                 :class="{
                   'is-active': hoveredBubbleGroupKey === record.bubbleGroupKey,
-                  'is-deleted': !record.sourceTaskExists,
+                  'copy-press-feedback': record.sourceTaskExists,
                 }"
                 :disabled="!record.sourceTaskExists"
                 @click="handleTaskSourceClick(record)"
@@ -1155,6 +1166,7 @@ defineExpose({
                 {
                   'has-image-media': record.fileAvailable && record.fileIsImage,
                   'has-file-media': record.fileAvailable && !record.fileIsImage,
+                  'kol-jump-highlight': kolHighlight === record.id,
                 },
               ]"
               @mouseenter="handleBubbleMouseEnter(record.bubbleGroupKey)"
@@ -1260,7 +1272,11 @@ defineExpose({
                 </time>
               </button>
               <div v-else class="telegram-monitor-chat-history__content">
-                <span v-if="record.text" class="telegram-monitor-chat-history__text">{{ record.text }}</span>
+                <span v-if="record.text" class="telegram-monitor-chat-history__text"><span
+                  v-for="(segment, index) in record.textSegments"
+                  :key="index"
+                  :class="{ 'is-whitelist': segment.highlighted }"
+                >{{ segment.text }}</span></span>
                 <span v-else class="telegram-monitor-chat-history__text telegram-monitor-chat-history__muted">
                   {{ $t('ui.app.text.telegram_monitor_history_empty_message') }}
                 </span>
@@ -1269,10 +1285,19 @@ defineExpose({
                 </time>
               </div>
             </div>
+            <div class="telegram-record-actions">
+              <span class="telegram-record-mark">
+                <KolMarkButton platform="telegram" tab="history"
+                  :card-id="record.telegram_sender_display_card_id" :record-id="record.id"
+                  :account-id="selectedAccountId" :time="record.receivedAtIso" :body="record.text" />
+              </span>
+              <MonitorRecordLink platform="telegram"
+                :href="getTelegramMessageLink(record.telegram_chat_id, record.telegram_message_id, record.telegram_topic_id)" />
+            </div>
           </div>
         </article>
         <div v-if="!normalizedRecords.length" class="telegram-monitor-chat-history__empty">
-          {{ loading ? $t('ui.app.text.telegram_monitor_history_loading') : $t('ui.app.text.telegram_monitor_history_empty') }}
+          {{ $t(loading ? 'ui.app.text.telegram_monitor_history_loading' : failed ? 'ui.app.text.social_monitor_archive_load_failed' : 'ui.app.text.telegram_monitor_history_empty') }}
         </div>
       </div>
     </div>
@@ -1309,6 +1334,12 @@ defineExpose({
       <span class="telegram-monitor-chat-history__scroll-bottom-arrow"></span>
     </button>
   </section>
+  <AccountPagination
+    class="monitor-archive-pagination"
+    :model-value="page"
+    :total-pages="totalPages"
+    @update:model-value="selectPage"
+  />
   <Teleport to="body">
     <div
       v-if="chatContextMenu.visible"
@@ -1446,10 +1477,11 @@ defineExpose({
 .telegram-monitor-chat-history {
   --telegram-chat-bubble-bg: #fff;
   --telegram-chat-bubble-text: #111827;
+  --telegram-chat-muted-text: #6b7280;
+  --telegram-chat-file-name-color: #050505;
   --telegram-chat-name-color: #1d83d4;
   --telegram-chat-time-color: #a0acb6;
   --telegram-chat-source-color: rgba(75, 85, 99, 0.46);
-  --telegram-chat-source-linked-color: #8561BA;
   --telegram-chat-avatar-size: 30px;
   --telegram-chat-avatar-slot-width: 44px;
   --telegram-chat-scrollbar-width: 6px;
@@ -1472,6 +1504,15 @@ defineExpose({
   background-color: #7fb78f;
   background-position: center;
   background-size: cover;
+}
+
+.telegram-monitor-chat-history:is([data-theme='dark'], [data-theme='hyperliquid']) {
+  --telegram-chat-bubble-bg: #2a2f33;
+  --telegram-chat-bubble-text: var(--text-primary);
+  --telegram-chat-muted-text: #a0acb6;
+  --telegram-chat-file-name-color: var(--text-primary);
+  --telegram-chat-source-color: #a0acb6;
+  background-color: #18191d;
 }
 
 .telegram-monitor-chat-history__viewport {
@@ -1501,12 +1542,11 @@ defineExpose({
   align-items: flex-end;
   gap: 6px;
   width: 100%;
-  max-width: min(760px, 100%);
   margin-top: 1px;
 }
 
 .telegram-monitor-chat-history__item.is-group-start {
-  margin-top: 5px;
+  margin-top: 6px;
 }
 
 .telegram-monitor-chat-history__item:first-child {
@@ -1514,7 +1554,7 @@ defineExpose({
 }
 
 .telegram-monitor-chat-history__item.is-continued {
-  margin-top: 1px;
+  margin-top: 1.2px;
 }
 
 .telegram-monitor-chat-history__avatar-slot {
@@ -1534,11 +1574,10 @@ defineExpose({
 
 .telegram-monitor-chat-history__task-source {
   position: absolute;
-  left: 50%;
+  inset-inline: 0;
   bottom: calc(var(--telegram-chat-avatar-size) + 3px);
   width: 100%;
   max-width: var(--telegram-chat-avatar-slot-width);
-  transform: translateX(-50%);
   color: var(--telegram-chat-source-color);
   font-family: inherit;
   font-size: 9.5px;
@@ -1555,22 +1594,6 @@ defineExpose({
   border: 0;
   background: transparent;
   cursor: pointer;
-}
-
-.telegram-monitor-chat-history__task-source.is-active,
-.telegram-monitor-chat-history__task-source:hover {
-  color: var(--telegram-chat-source-linked-color);
-}
-
-.telegram-monitor-chat-history__task-source.is-deleted,
-.telegram-monitor-chat-history__task-source.is-deleted:hover,
-.telegram-monitor-chat-history__task-source.is-deleted.is-active {
-  color: #d64545;
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
-  text-decoration-color: currentColor;
-  cursor: default;
-  opacity: 1;
 }
 
 .telegram-monitor-chat-history__avatar {
@@ -1601,8 +1624,31 @@ defineExpose({
 }
 
 .telegram-monitor-chat-history__message {
+  display: flex;
+  flex: 1 1 0;
   min-width: 0;
-  max-width: min(650px, calc(100% - var(--telegram-chat-avatar-slot-width) - 6px));
+  align-items: center;
+  column-gap: 8px;
+}
+
+.telegram-record-actions {
+  --monitor-record-action-width: 24px;
+  --monitor-record-action-height: 24px;
+  --monitor-record-icon-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 9.5px;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.telegram-record-mark { display: inline-flex; }
+.telegram-record-mark:empty { display: none; }
+
+.telegram-monitor-chat-history[data-theme='light'] .telegram-record-actions {
+  --monitor-record-ink: #234537;
+  --monitor-record-hover-ink: #102e22;
+  --monitor-record-hover-bg: transparent;
 }
 
 .telegram-monitor-chat-history__bubble {
@@ -1611,7 +1657,7 @@ defineExpose({
   flex-direction: column;
   width: fit-content;
   min-width: 66px;
-  max-width: 100%;
+  max-width: min(650px, 100%);
   padding: 5px 8px 3px;
   background: var(--telegram-chat-bubble-bg);
   box-shadow:
@@ -1674,13 +1720,27 @@ defineExpose({
   display: none;
 }
 
+.telegram-monitor-chat-history__bubble.kol-jump-highlight,
+.telegram-monitor-chat-history__message:has(> .telegram-record-actions > .telegram-record-mark:hover) > .telegram-monitor-chat-history__bubble {
+  outline: none;
+  box-shadow: none;
+  /* 按气泡和尖角合成后的形状描边，交接处不会产生接缝。 */
+  filter:
+    drop-shadow(-2px 0 0 var(--accent-gold))
+    drop-shadow(2px 0 0 var(--accent-gold))
+    drop-shadow(0 -2px 0 var(--accent-gold))
+    drop-shadow(0 2px 0 var(--accent-gold))
+    drop-shadow(0 0 6px color-mix(in srgb, var(--accent-gold) 70%, transparent));
+}
+
 .telegram-monitor-chat-history__name {
   max-width: 100%;
   margin-bottom: 2px;
+  padding-top: 3px;
   overflow: hidden;
   color: var(--telegram-chat-name-color);
   font-size: 11.5px;
-  font-weight: 400;
+  font-weight: 700;
   line-height: 1.22;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1688,7 +1748,7 @@ defineExpose({
 
 .telegram-monitor-chat-history__bubble.has-image-media .telegram-monitor-chat-history__name,
 .telegram-monitor-chat-history__bubble.has-file-media .telegram-monitor-chat-history__name {
-  padding: 5px 8px 3px;
+  padding: 8px 8px 3px;
   margin-bottom: 0;
 }
 
@@ -1737,8 +1797,12 @@ defineExpose({
   line-height: 1.3;
 }
 
+.telegram-monitor-chat-history__text .is-whitelist {
+  color: var(--accent-gold);
+}
+
 .telegram-monitor-chat-history__muted {
-  color: #6b7280;
+  color: var(--telegram-chat-muted-text);
 }
 
 .telegram-monitor-chat-history__time {
@@ -1911,7 +1975,7 @@ defineExpose({
   display: flex;
   align-items: baseline;
   overflow: hidden;
-  color: #050505;
+  color: var(--telegram-chat-file-name-color);
   font-size: 13px;
   font-weight: 700;
   line-height: 1.1;
@@ -2175,10 +2239,6 @@ defineExpose({
 
   .telegram-monitor-chat-history__viewport {
     padding: 14px 18px 16px 5px;
-  }
-
-  .telegram-monitor-chat-history__message {
-    max-width: calc(100% - var(--telegram-chat-avatar-slot-width) - 6px);
   }
 
   .telegram-monitor-chat-history__image-frame,

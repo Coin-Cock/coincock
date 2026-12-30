@@ -27,14 +27,14 @@ def log_message_for(locale, key, *values, **params):
     return _log_catalog(locale, "messages")[key].format(*values, **params)
 
 
-def render_log_text(value):
+def render_log_text(value, *, language=None):
     """Render a log copy without altering the original frontend payload."""
     templates = None
 
     def expand(match):
         nonlocal templates
         if templates is None:
-            locale = get_log_language()
+            locale = language or get_log_language()
             templates = _log_catalog(locale, "shared_messages")
         payload = parse_frontend_i18n(match.group())
         template = templates[payload["key"]]

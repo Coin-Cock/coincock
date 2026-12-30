@@ -7,6 +7,7 @@ import { useCancellingStatus } from '@/composables/tasks/useCancellingStatus'
 
 const globalTasks = ref({})
 const isFirstLoad = ref(true)
+let fullSnapshotRevision = 0
 const nextSnapshotMode = ref('')
 const pruneMissingHistoryOnNextFullSnapshot = ref(false)
 let optimisticSubmitSeq = 0
@@ -79,6 +80,7 @@ const pruneOptimisticTaskTimers = () => {
 }
 
 export const requestGlobalTasksFullSnapshot = ({ pruneMissingHistory = false } = {}) => {
+  fullSnapshotRevision++
   nextSnapshotMode.value = 'full'
   if (pruneMissingHistory) {
     pruneMissingHistoryOnNextFullSnapshot.value = true
@@ -100,9 +102,12 @@ export function useGlobalTasks() {
         const snapshotMode =
           isFirstLoad.value || nextSnapshotMode.value === 'full' ? 'full' : 'active_only'
         const params = snapshotMode === 'full' ? {} : { active_only: true }
-        const res = await api.get('/tasks', { params })
+        const revision = fullSnapshotRevision
         const shouldPruneMissingHistory =
           snapshotMode === 'full' && pruneMissingHistoryOnNextFullSnapshot.value
+
+        const res = await api.get('/tasks', { params, headers: { 'Cache-Control': 'no-cache' } })
+        if (!res.data || typeof res.data !== 'object' || Array.isArray(res.data)) return false
 
         // [核心优化] 保持 UI 稳定性：合并时保留本地已存在的 _ui_key
         const backendTasks = res.data || {}
@@ -148,8 +153,10 @@ export function useGlobalTasks() {
         if (snapshotMode === 'full') {
           globalTasks.value = { ...optimisticTasksToPreserve, ...mergedTasks }
           isFirstLoad.value = false
-          nextSnapshotMode.value = ''
-          pruneMissingHistoryOnNextFullSnapshot.value = false
+          if (revision === fullSnapshotRevision) {
+            nextSnapshotMode.value = ''
+            pruneMissingHistoryOnNextFullSnapshot.value = false
+          }
         } else {
           const nextTasks = { ...globalTasks.value, ...mergedTasks }
           deletedTaskIds.forEach((taskId) => {
@@ -164,6 +171,7 @@ export function useGlobalTasks() {
           pruneMissingTerminalHistory: shouldPruneMissingHistory,
           deletedTaskIds,
         })
+        return true
       } catch {
         // 连接状态由底栏健康检查展示，后台轮询失败不重复写控制台。
       } finally {

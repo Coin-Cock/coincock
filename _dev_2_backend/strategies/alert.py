@@ -337,7 +337,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
     tasks_db[task_id]['notifications'] = {'audio': enable_audio, 'notify': enable_notify}
     trigger_limit = alert_trigger_limit(kwargs, force_once=is_once)
     tasks_db[task_id]["_alert_trigger_limit"] = trigger_limit
-    tasks_db[task_id]['trigger_signal'] = False 
 
     start_ts = time.time()
     if average is not None:
@@ -485,7 +484,6 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         last_trigger_time = time.time()
         timestamp = datetime.now().strftime('%H:%M:%S')
 
-        tasks_db[task_id]['trigger_signal'] = True
         if alert_mode == 'SCHEDULED_TIME':
             tasks_db[task_id]['error'] = fi18n("ui.backend.text.scheduled_time_triggered", {"p0": timestamp})
         elif alert_mode == 'COMPOSITE_LOGIC':
@@ -499,7 +497,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
         stats = tasks_db[task_id].setdefault('realtime_stats', {})
         stats['trigger_count'] = trigger_count
         stats['last_trigger_ts'] = last_trigger_time
-        record_alert_notification_event(task_id, enable_notify, trigger_count)
+        record_alert_notification_event(task_id, tasks_db[task_id], trigger_count)
     
     try:
         while not cancel_event.is_set():

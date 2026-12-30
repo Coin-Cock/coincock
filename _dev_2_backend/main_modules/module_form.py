@@ -204,8 +204,8 @@ def form_as_dict(
     alert_trigger_count_mode: Optional[str] = Form(None, alias="alertTriggerCountMode"),
     expiry: Optional[str] = Form("FOREVER"),
     expiryTimeISO: Optional[str] = Form(""),
-    enable_audio: Optional[str] = Form("true", alias="enableAudio"),
-    enable_notify: Optional[str] = Form("true", alias="enableNotify"),
+    enable_audio: bool = Form(True, alias="enableAudio"),
+    enable_notify: bool = Form(True, alias="enableNotify"),
     audio_file: Optional[str] = Form("tv_alert_single_tone.mp3", alias="audioFile"),
     volatility_direction: Optional[str] = Form("DOWN", alias="volatilityDirection"),
     volatility_time_window: Optional[str] = Form("60", alias="volatilityTimeWindow"),
@@ -538,8 +538,6 @@ def form_as_dict(
         "default_be_risk_ratio": "defaultBeRiskRatio",
         "default_sl_ratio": "defaultSlRatio",
         "default_tp_ratio": "defaultTpRatio",
-        "enable_audio": "enableAudio",
-        "enable_notify": "enableNotify",
         "break_even_entry_price": "entryPrice",
         "execution_method": "executionMethod",
         "execution_venue": "executionVenue",
@@ -700,6 +698,8 @@ def form_as_dict(
     for canonical_key, camel_case_key in camel_case_key_map.items():
         if canonical_key in params:
             params[camel_case_key] = params[canonical_key]
+    params["enableAudio"] = params.pop("enable_audio")
+    params["enableNotify"] = params.pop("enable_notify")
     params.pop("break_even_entry_price", None)
 
     # When flipAction and flip_action coexist, prefer explicit flip_action.

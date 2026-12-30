@@ -1,3 +1,5 @@
+import { splitKeywordRows } from '@/components/socialMedia/socialMonitorKeywordRules.js'
+
 export const TELEGRAM_MONITOR_KEYWORD_EMPTY_ROW_ID = '__telegram-monitor-keyword-empty-row__'
 
 const normalizeLineBreaks = (value) => String(value ?? '').replace(/\r\n?/g, '\n')
@@ -27,11 +29,8 @@ export const parseTelegramMonitorKeywordExpressionTerms = (expression) => {
   return terms
 }
 
-const escapeTelegramMonitorKeywordExpressionTerm = (term) =>
-  String(term || '').replace(/\+/g, '\\+')
-
-const TELEGRAM_MONITOR_KEYWORD_ESCAPABLE_OPERATORS = new Set(['+', ',', '，'])
-const TELEGRAM_MONITOR_KEYWORD_OPERATOR_CHARS = new Set(['+', ',', '，'])
+const TELEGRAM_MONITOR_KEYWORD_ESCAPABLE_OPERATORS = new Set(['+', ',', '，', '!', '(', ')', '&', '|', '\\'])
+const TELEGRAM_MONITOR_KEYWORD_OPERATOR_CHARS = new Set(['+', ',', '，', '!', '(', ')'])
 
 const pushTelegramMonitorKeywordInputSegment = (segments, type, text) => {
   if (!text) return
@@ -54,6 +53,11 @@ export const buildTelegramMonitorKeywordInputSegments = (value) => {
       index += 1
       continue
     }
+    if ((char === '&' || char === '|') && nextChar === char) {
+      pushTelegramMonitorKeywordInputSegment(segments, 'operator', char + nextChar)
+      index += 1
+      continue
+    }
     if (TELEGRAM_MONITOR_KEYWORD_OPERATOR_CHARS.has(char)) {
       pushTelegramMonitorKeywordInputSegment(segments, 'operator', char)
       continue
@@ -63,72 +67,19 @@ export const buildTelegramMonitorKeywordInputSegments = (value) => {
   return segments
 }
 
-export const normalizeTelegramMonitorKeywordExpression = (expression) =>
-  parseTelegramMonitorKeywordExpressionTerms(expression)
-    .map(escapeTelegramMonitorKeywordExpressionTerm)
-    .join('+')
-
 export const displayTelegramMonitorKeywordExpression = (expression) =>
-  parseTelegramMonitorKeywordExpressionTerms(expression).join('+')
+  String(expression || '').trim()
 
-export const parseTelegramMonitorKeywordText = (value) => {
-  const rows = normalizeLineBreaks(value).split('\n')
-  return rows.map((row) => {
-    const fields = []
-    let current = ''
-    for (let index = 0; index < row.length; index += 1) {
-      const char = row[index]
-      const nextChar = row[index + 1]
-      if (char === '\\' && nextChar === ',') {
-        current += ','
-        index += 1
-        continue
-      }
-      if (char === '\\' && nextChar === '，') {
-        current += '，'
-        index += 1
-        continue
-      }
-      if (char === ',' || char === '，') {
-        const field = normalizeTelegramMonitorKeywordExpression(current)
-        if (field) fields.push(field)
-        current = ''
-        continue
-      }
-      current += char
-    }
-    const tail = normalizeTelegramMonitorKeywordExpression(current)
-    if (tail) fields.push(tail)
-    return fields
-  })
-}
+export const parseTelegramMonitorKeywordText = splitKeywordRows
 
 export const flattenTelegramMonitorKeywordRows = (rows) =>
   (Array.isArray(rows) ? rows : []).flatMap((row) => (Array.isArray(row) ? row : []))
-
-const escapeTelegramMonitorKeywordField = (field) =>
-  String(field || '')
-    .replace(/,/g, '\\,')
-    .replace(/，/g, '\\，')
-
-const buildTelegramMonitorKeywordChipSegments = (field) => {
-  const terms = parseTelegramMonitorKeywordExpressionTerms(field)
-  if (!terms.length) return [{ type: 'text', text: '' }]
-  return terms.flatMap((term, index) => {
-    const segments = []
-    if (index > 0) {
-      segments.push({ type: 'operator', text: '+' })
-    }
-    segments.push({ type: 'text', text: term })
-    return segments
-  })
-}
 
 export const buildTelegramMonitorKeywordText = (rows) =>
   (Array.isArray(rows) ? rows : [])
     .map((row) => {
       const fields = Array.isArray(row) ? row.map((field) => String(field || '').trim()).filter(Boolean) : []
-      return fields.length ? `${fields.map(escapeTelegramMonitorKeywordField).join(',')},` : ''
+      return fields.length ? fields.join(',') + ',' : ''
     })
     .join('\n')
 
@@ -175,7 +126,7 @@ export const buildTelegramMonitorKeywordChipRows = (rows) =>
       id: `${rowIndex}-${field}`,
       text: field,
       displayText: displayTelegramMonitorKeywordExpression(field),
-      segments: buildTelegramMonitorKeywordChipSegments(field),
+      segments: buildTelegramMonitorKeywordInputSegments(field),
       empty: false,
     }))
   })

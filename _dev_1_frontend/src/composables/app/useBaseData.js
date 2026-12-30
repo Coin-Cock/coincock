@@ -36,6 +36,12 @@ const systemStats = ref({
 })
 const currentTheme = ref('dark')
 
+export function getNextTheme(theme) {
+  if (theme === 'dark') return 'light'
+  if (theme === 'light') return 'hyperliquid'
+  return 'dark'
+}
+
 /* ---------- [3] 按币量开仓配置 ---------- */
 const baseAmountModePreference = tradingPanelPreferences.baseAmountMode.model
 const baseAmountMode = computed(() => baseAmountTemporaryUnlock.value
@@ -145,14 +151,7 @@ export function useBaseData() {
   }
 
   const toggleTheme = () => {
-    if (currentTheme.value === 'dark') {
-      currentTheme.value = 'light'
-    } else if (currentTheme.value === 'light') {
-      currentTheme.value = 'hyperliquid'
-    } else {
-      currentTheme.value = 'dark'
-    }
-
+    currentTheme.value = getNextTheme(currentTheme.value)
     document.documentElement.setAttribute('data-theme', currentTheme.value)
     localStorage.setItem('user-theme', currentTheme.value)
   }

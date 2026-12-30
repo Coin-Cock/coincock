@@ -9,6 +9,7 @@ const twitterMonitorEnabled = ref(false)
 const twitterMonitorRunning = ref(false)
 const twitterMonitorRuntimeReady = ref(false)
 const twitterMonitorRuntimeLoading = ref(false)
+const twitterMonitorRemoteStopPending = ref(false)
 const twitterMonitorRuntimeSaveSeq = createMutationSequence()
 
 let loadTwitterMonitorRuntimePromise = null
@@ -37,6 +38,7 @@ const applyTwitterMonitorRuntimePayload = (payload) => {
   const nextState = resolveTwitterMonitorRuntimePayload(payload)
   twitterMonitorEnabled.value = nextState.enabled
   twitterMonitorRunning.value = nextState.running
+  twitterMonitorRemoteStopPending.value = Boolean(payload.twitter_remote_stop_pending)
   twitterMonitorRuntimeReady.value = true
   dispatchTwitterMonitorRuntimeUpdated()
   return nextState
@@ -109,6 +111,7 @@ export function useTwitterMonitorRuntimeSettings() {
     twitterMonitorRunning,
     twitterMonitorRuntimeReady,
     twitterMonitorRuntimeLoading,
+    twitterMonitorRemoteStopPending,
     ensureTwitterMonitorRuntimeLoaded,
     loadTwitterMonitorRuntime,
     setTwitterMonitorEnabled,

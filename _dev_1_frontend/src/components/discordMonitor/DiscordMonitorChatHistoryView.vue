@@ -1,5 +1,8 @@
 <script setup>
-import { onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { onBeforeUnmount, onDeactivated, ref } from 'vue'
+import AccountPagination from '@/components/account/AccountPagination.vue'
+import { useMonitorArchivePages } from '@/composables/socialMedia/useMonitorArchivePages'
+import { discordRecordPageSize } from '@/composables/user/useSocialMonitorRecordPageSize'
 import { onPageRefreshMounted as onMounted, onPageRefreshActivated as onActivated } from '@/composables/app/usePageRefresh'
 import { tGlobal } from '@/i18n'
 import {
@@ -19,13 +22,17 @@ const props = defineProps({
 
 const emit = defineEmits(['loading-change', 'locate-task', 'storage-usage-change'])
 
-const records = ref([])
-const loading = ref(false)
 const downloadingAttachmentKeys = ref([])
 let chatRecordPollingTimer = null
 let chatRecordPollingActive = false
-let chatRecordPollingRequestActive = false
-let chatRecordPollingLoadSeq = 0
+const { page, totalPages, records, loading, failed, refresh, selectPage, reload } = useMonitorArchivePages({
+  accountId: () => props.selectedAccountId,
+  pageSize: discordRecordPageSize.size,
+  fetchPage: ({ accountId, page, pageSize }) =>
+    fetchDiscordMonitorChatRecords({ discordAccountId: accountId, page, pageSize }),
+  active: () => chatRecordPollingActive,
+  emit,
+})
 
 const getRecordId = (record) => String(record?.discord_record_id || '').trim()
 const getTaskId = (record) => String(record?.discord_monitor_task_id || '').trim()
@@ -66,40 +73,8 @@ const getAttachmentKey = (record, mediaItem) =>
 const isAttachmentDownloading = (record, mediaItem) =>
   downloadingAttachmentKeys.value.includes(getAttachmentKey(record, mediaItem))
 
-const refresh = async ({ requirePollingActive = false } = {}) => {
-  const selectedAccountId = String(props.selectedAccountId || '').trim()
-  const loadSeq = chatRecordPollingLoadSeq + 1
-  chatRecordPollingLoadSeq = loadSeq
-  if (!selectedAccountId) {
-    records.value = []
-    emit('storage-usage-change', { recordBytes: 0, mediaBytes: 0, totalBytes: 0 })
-    return
-  }
-  if (chatRecordPollingRequestActive) return
-  chatRecordPollingRequestActive = true
-  loading.value = true
-  emit('loading-change', true)
-  try {
-    const result = await fetchDiscordMonitorChatRecords({
-      discordAccountId: selectedAccountId,
-    })
-    if (
-      loadSeq !== chatRecordPollingLoadSeq ||
-      selectedAccountId !== String(props.selectedAccountId || '').trim() ||
-      (requirePollingActive && !chatRecordPollingActive)
-    )
-      return
-    records.value = result.records
-    emit('storage-usage-change', result.storageUsage)
-  } finally {
-    chatRecordPollingRequestActive = false
-    loading.value = false
-    emit('loading-change', false)
-  }
-}
-
 const runDiscordMonitorChatRecordPollingTick = () => {
-  return refresh({ requirePollingActive: true }).catch(() => {})
+  if (!loading.value) return refresh()
 }
 
 const stopDiscordMonitorChatRecordPolling = () => {
@@ -139,7 +114,7 @@ const handleDeleteRecord = async (record) => {
   if (!recordId || !window.confirm(tGlobal('ui.app.text.discord_monitor_history_delete_confirm')))
     return
   await deleteDiscordMonitorChatRecord(recordId)
-  await refresh()
+  await reload()
 }
 
 const handleDownloadFile = async (record, mediaItem) => {
@@ -167,16 +142,6 @@ const handleDownloadFile = async (record, mediaItem) => {
   }
 }
 
-watch(
-  () => props.selectedAccountId,
-  () => {
-    chatRecordPollingLoadSeq += 1
-    records.value = []
-    emit('storage-usage-change', { recordBytes: 0, mediaBytes: 0, totalBytes: 0 })
-    if (chatRecordPollingActive) runDiscordMonitorChatRecordPollingTick()
-  },
-)
-
 onMounted(() => {
   window.addEventListener(
     FRONTEND_POLLING_SETTINGS_UPDATED_EVENT,
@@ -197,16 +162,16 @@ onBeforeUnmount(() => {
   )
 })
 
-defineExpose({ refresh })
+defineExpose({ refresh: reload })
 </script>
 
 <template>
-  <section class="discord-monitor-history">
-    <div v-if="loading" class="discord-monitor-history__state">
+  <section class="discord-monitor-history monitor-archive-record-panel">
+    <div v-if="loading && !records.length" class="discord-monitor-history__state">
       {{ $t('ui.app.text.discord_monitor_history_loading') }}
     </div>
     <div v-else-if="!records.length" class="discord-monitor-history__state">
-      {{ $t('ui.app.text.discord_monitor_history_empty') }}
+      {{ $t(failed ? 'ui.app.text.social_monitor_archive_load_failed' : 'ui.app.text.discord_monitor_history_empty') }}
     </div>
     <article
       v-for="record in records"
@@ -256,6 +221,7 @@ defineExpose({ refresh })
       </div>
     </article>
   </section>
+  <AccountPagination :model-value="page" :total-pages="totalPages" @update:model-value="selectPage" />
 </template>
 
 <style scoped>

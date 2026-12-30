@@ -1,6 +1,7 @@
 <!-- src/components/strategies/StrategyBreakEven.vue -->
 <script setup>
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import InstantOrderAction from '@/components/shared/InstantOrderAction.vue'
 import { useInstantOrder } from '@/components/strategies/composables/useInstantOrder'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
@@ -1593,7 +1594,7 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
             @input="update('amount', $event.target.value)"
             class="no-border"
             :placeholder="breakEvenAmountPlaceholder"
-            @keydown.tab.prevent="isPredictionMarket ? breakEvenFillMax() : breakEvenFillMax()"
+            @keydown.tab="handlePositionDataAmountTab($event, breakEvenFillMax)"
             :disabled="isLocked('amount')"
             :style="mode === 'EMBEDDED' ? 'color: var(--accent-gold); font-weight: bold;' : ''"
           /><span
@@ -1602,6 +1603,11 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
             @click="isPredictionMarket ? breakEvenFillPmMaxShares() : breakEvenFillMax()"
             >MAX</span
           >
+          <GetPositionDataButton
+            v-if="mode !== 'EMBEDDED' && !isPredictionMarket && amountType === 'COIN' && !isLocked('amount')"
+            :account-id="selectedAccount"
+            :market-type="marketType"
+          />
         </div>
       </div>
     </div>

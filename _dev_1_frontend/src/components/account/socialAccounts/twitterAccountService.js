@@ -26,8 +26,8 @@ export const normalizeTwitterAccountResponse = (account) => {
   }
 }
 
-export const fetchTwitterAccounts = async () => {
-  const { data } = await api.get('/twitter-monitor/accounts')
+export const fetchTwitterAccounts = async (signal) => {
+  const { data } = await api.get('/twitter-monitor/accounts', { signal })
   return {
     accounts: (Array.isArray(data?.accounts) ? data.accounts : []).map(normalizeTwitterAccountResponse),
     rows: normalizeLayoutRows(data?.layout_rows),

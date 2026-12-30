@@ -7,6 +7,26 @@ plugins {
     id("rust")
 }
 
+abstract class GenerateSocialMonitorSounds : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sounds: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val resources: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun generate() {
+        files.sync {
+            from(sounds) { into("raw") }
+            into(resources)
+        }
+    }
+}
+
 val tauriProperties = Properties().apply {
     val propFile = file("tauri.properties")
     if (propFile.exists()) {
@@ -69,6 +89,16 @@ android {
     }
     buildFeatures {
         buildConfig = true
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val generateSounds = tasks.register<GenerateSocialMonitorSounds>("generate${variantName}SocialMonitorSounds") {
+            sounds.from(fileTree("../../../../public") { include("tv_alert_*.mp3") })
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(generateSounds, GenerateSocialMonitorSounds::resources)
     }
 }
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from main_app.log_text import log_message
 import asyncio
+from strategies.alert_modules.web_push import record_alert_notification_event
 from strategies.alert_modules.trigger_count import alert_terminal_status, alert_trigger_limit, alert_trigger_limit_reached
 import time
 from typing import Any, Dict, Optional
@@ -278,7 +279,6 @@ async def run(
     task["marketFeedMode"] = "NONE"
     task["market_feed_mode"] = "NONE"
     task["fs"] = "-"
-    task["trigger_signal"] = False
     task["progress"] = fi18n("ui.backend.text.monitoring")
     task["error"] = ""
 
@@ -341,7 +341,6 @@ async def run(
             alert_trigger_count += 1
             last_trigger_ts = now_ts
             trigger_time_text = time.strftime("%H:%M:%S", time.gmtime(last_trigger_ts))
-            task["trigger_signal"] = True
             task["progress"] = fi18n("ui.backend.text.triggered_count", {"p0": alert_trigger_count})
             display_task_label = _normalize_text(monitor_task_label)
             display_task_id = _normalize_text(monitor_task_id)
@@ -377,6 +376,7 @@ async def run(
                     f"{current_count}",
                 ),
             )
+            record_alert_notification_event(task_id, task, alert_trigger_count)
             last_seen_count = current_count
             _write_stats(
                 task,
@@ -404,8 +404,7 @@ async def run(
                 query_delay_ms=query_delay_ms,
                 last_trigger_ts=last_trigger_ts,
             )
-            if not task.get("trigger_signal"):
-                task["progress"] = fi18n("ui.backend.text.monitoring")
+            task["progress"] = fi18n("ui.backend.text.monitoring")
 
         if await alert_wait_cancelable(cancel_event, alert_time_limit_delay(query_delay_seconds, time.time(), expiry_end_ts)):
             return

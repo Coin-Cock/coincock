@@ -1,0 +1,32 @@
+.monitor-record-action {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--monitor-record-action-width, 28px);
+  height: var(--monitor-record-action-height, 28px);
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--monitor-record-ink, var(--text-secondary));
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.monitor-record-action.is-compact {
+  --monitor-record-action-width: 22px;
+  --monitor-record-action-height: 22px;
+  --monitor-record-icon-size: 14px;
+}
+
+.monitor-record-action:hover,
+.monitor-record-action:focus-visible {
+  background: var(--monitor-record-hover-bg, var(--bg-hover));
+  color: var(--monitor-record-hover-ink, var(--accent-gold));
+}
+
+.monitor-record-action svg {
+  display: block;
+  width: var(--monitor-record-icon-size, 20px);
+  height: var(--monitor-record-icon-size, 20px);
+}

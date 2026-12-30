@@ -1,25 +1,24 @@
-"""为加到 Apple 主屏幕的网页提供 Alert 推送订阅管理。"""
+"""任务提醒设置、已授权客户端的触发事件流与 Apple 推送订阅。"""
 
 import base64
 import sqlite3
-from typing import Annotated
+from typing import Literal
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, StrictBool, StringConstraints
+from pydantic import BaseModel, Field, StrictBool
 
 from main_app.authorization_store import AuthorizationError, get_authorization_store
 from strategies.alert_modules.web_push import (
-    database, is_apple_endpoint, read_mobile_events, register_device, subscription_fingerprint,
-    update_task_preference, vapid_public_key,
+    database, is_apple_endpoint, read_trigger_events, register_device, subscription_fingerprint,
+    vapid_public_key,
 )
 
 
 router = APIRouter()
 _KEY_PATTERN = r"^[A-Za-z0-9_-]+$"
-TaskId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,128}$")]
 
 
 class PushKeys(BaseModel):
@@ -34,24 +33,55 @@ class DeviceSubscription(BaseModel):
     expected_fingerprint: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     title: str = Field(min_length=1, max_length=80)
     body: str = Field(min_length=1, max_length=180)
-    task_preferences: dict[TaskId, StrictBool] = Field(default_factory=dict, max_length=4096)
 
 
-class TaskPreference(BaseModel):
+class AlertSwitch(BaseModel):
+    key: Literal["enableAudio", "enableNotify"]
     enabled: StrictBool
 
 
-@router.get("/alert/mobile-events")
-async def mobile_alert_events(request: Request, response: Response, after: int | None = Query(default=None, ge=0)):
+@router.put("/tasks/{task_id}/alert-notification")
+async def update_alert_notification(task_id: str, payload: AlertSwitch):
+    from main_modules import module_task
+    from strategies.alert_modules.social_monitor_notifications import notification_changes
+
+    task = module_task.ACTIVE_TASKS.get(task_id)
+    if not task or task.get("strategy_name") != "alert":
+        raise HTTPException(404, detail={"code": "ALERT_TASK_NOT_FOUND"})
+    params = task["params"]
+    key, enabled = payload.key, payload.enabled
+    changes = notification_changes(params, {key: enabled})
+    if changes:
+        channel = "audio" if key == "enableAudio" else "notify"
+        updated = {
+            **task,
+            "params": {**params, key: enabled},
+            "notifications": {**task.get("notifications", {}), channel: enabled},
+        }
+        # 快照写入成功后才发布本次修改，运行中的策略继续使用原任务引用。
+        module_task.module_history_records.persist_snapshot(
+            {**module_task.ACTIVE_TASKS, task_id: updated}, force=True,
+        )
+        params[key] = enabled
+        task["notifications"] = updated["notifications"]
+        if not module_task._is_task_terminal(task):
+            module_task._print_scoped_task_log(task_id, task, changes[0])
+    return {"task_id": task_id, "key": key, "enabled": enabled}
+
+
+@router.get("/alert/trigger-events")
+async def trigger_events(request: Request, response: Response, after: int | None = Query(default=None, ge=0)):
     response.headers["Cache-Control"] = "no-store"
     try:
-        events = await read_mobile_events(after)
-        get_authorization_store().require_owner(request.state.authorization_id)
-        return events
+        store = get_authorization_store()
+        store.require_owner(request.state.authorization_id)
+        page = await read_trigger_events(after)
+        store.require_owner(request.state.authorization_id)
+        return page
     except AuthorizationError as exc:
         raise HTTPException(exc.status, detail={"code": exc.code}) from None
     except sqlite3.Error:
-        raise HTTPException(503, detail={"code": "ALERT_MOBILE_EVENTS_UNAVAILABLE"}) from None
+        raise HTTPException(503, detail={"code": "ALERT_TRIGGER_EVENTS_UNAVAILABLE"}) from None
 
 
 @router.get("/alert/web-push/{client_id}")
@@ -87,7 +117,7 @@ async def subscribe_web_push(client_id: UUID, payload: DeviceSubscription, reque
             raise HTTPException(409, detail={"code": "ALERT_WEB_PUSH_SUBSCRIPTION_CHANGED"})
         registered = register_device(
             request.state.authorization_id, str(client_id), payload.endpoint,
-            payload.keys.p256dh, payload.keys.auth, payload.title, payload.body, payload.task_preferences,
+            payload.keys.p256dh, payload.keys.auth, payload.title, payload.body,
             expected=payload.expected_fingerprint,
         )
     except AuthorizationError as exc:
@@ -98,17 +128,6 @@ async def subscribe_web_push(client_id: UUID, payload: DeviceSubscription, reque
         raise HTTPException(409, detail={"code": "ALERT_WEB_PUSH_SUBSCRIPTION_CHANGED"})
     if not registered:
         raise HTTPException(409, detail={"code": "ALERT_WEB_PUSH_DEVICE_LIMIT"})
-    return Response(status_code=204)
-
-
-@router.put("/alert/web-push/{client_id}/tasks/{task_id}", status_code=204)
-async def set_web_push_task_preference(client_id: UUID, task_id: TaskId, payload: TaskPreference, request: Request):
-    try:
-        found = update_task_preference(request.state.authorization_id, str(client_id), task_id, payload.enabled)
-    except sqlite3.Error:
-        raise HTTPException(503, detail={"code": "ALERT_WEB_PUSH_UNAVAILABLE"}) from None
-    if not found:
-        raise HTTPException(409, detail={"code": "ALERT_WEB_PUSH_DEVICE_MISSING"})
     return Response(status_code=204)
 
 

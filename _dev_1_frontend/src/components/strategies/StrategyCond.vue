@@ -1,6 +1,7 @@
 <!-- src/components/strategies/StrategyCond.vue -->
 <script setup>
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import InstantOrderAction from '@/components/shared/InstantOrderAction.vue'
 import { useInstantOrder } from '@/components/strategies/composables/useInstantOrder'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
@@ -763,7 +764,7 @@ defineExpose({ pmForm, pmExecutionTokenId, pmSelectedOption })
             type="number"
             :value="amount"
             @input="update('amount', $event.target.value)"
-            @keydown.tab.prevent="emit('handleAmountTab')"
+            @keydown.tab="handlePositionDataAmountTab($event, () => emit('handleAmountTab'))"
             autocomplete="off"
             :placeholder="
               amountPlaceholder ??
@@ -780,6 +781,11 @@ defineExpose({ pmForm, pmExecutionTokenId, pmSelectedOption })
           <span v-if="condShowMax && !isLocked('amount')" class="max-btn" @click="condFillMax"
             >MAX</span
           >
+          <GetPositionDataButton
+            v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showCondTopSlider && !isLocked('amount')"
+            :account-id="selectedAccount"
+            :market-type="marketType"
+          />
         </div>
       </div>
     </div>

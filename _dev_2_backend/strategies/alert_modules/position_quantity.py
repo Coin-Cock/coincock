@@ -31,7 +31,7 @@ async def run_position_quantity(task_id, tasks_db, cancel_event, **params):
     previous, last_trigger, pause_started = None, None, None
     next_sample = time.monotonic()
     stats = {"current": None, "trigger_count": 0, "query_count": 0}
-    task.update(realtime_stats=stats, trigger_signal=False, progress=frontend_i18n(PREFIX + "monitoring"))
+    task.update(realtime_stats=stats, progress=frontend_i18n(PREFIX + "monitoring"))
     while not cancel_event.is_set():
         now = time.time()
         if deadline is not None and now >= deadline:
@@ -72,9 +72,8 @@ async def run_position_quantity(task_id, tasks_db, cancel_event, **params):
                         stats["trigger_count"] += 1
                         last_trigger = now
                         stats["last_trigger_ts"] = now
-                        task["trigger_signal"] = True
                         task["error"] = frontend_i18n(PREFIX + "triggered", {"quantity": value})
-                        record_alert_notification_event(task_id, params.get("enableNotify"), stats["trigger_count"])
+                        record_alert_notification_event(task_id, task, stats["trigger_count"])
                         alert_log(task_id, f"Quantity alert #{stats['trigger_count']}: {value}")
                         if alert_trigger_limit_reached(trigger_limit, stats["trigger_count"]):
                             task["status"] = "COMPLETED"

@@ -17,6 +17,7 @@ defineEmits(['toggle'])
         :class="[{ active }, lockedClass]"
         :title="$t(kind === 'audio' ? 'strategy.strategy_alert.tooltip.audible_alarm' : 'strategy.strategy_alert.tooltip.system_pop_up_window')"
         :disabled="disabled"
+        :aria-pressed="active"
         @click="$emit('toggle')"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

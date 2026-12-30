@@ -1,6 +1,7 @@
 <!-- src/components/strategies/StrategyBTD.vue -->
 <script setup>
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
 import { tGlobal } from '@/i18n'
 import { getBTDActionKey, getBTDTrackingPreview } from './BTD/BTDTracking'
@@ -1457,7 +1458,7 @@ defineExpose({
               type="number"
               :value="amount"
               @input="update('amount', $event.target.value)"
-              @keydown.tab.prevent="emit('handleAmountTab')"
+              @keydown.tab="handlePositionDataAmountTab($event, () => emit('handleAmountTab'))"
               :placeholder="btdAmountPlaceholder"
               class="no-border"
               :disabled="isLocked('amount')"
@@ -1469,6 +1470,11 @@ defineExpose({
               @click="isPredictionMarket ? btdFillPmMaxShares() : emit('fillMax', maxPosition)"
               >MAX</span
             >
+            <GetPositionDataButton
+              v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showBTDAmountSlider && !isLocked('amount')"
+              :account-id="selectedAccount"
+              :market-type="marketType"
+            />
           </div>
         </div>
 

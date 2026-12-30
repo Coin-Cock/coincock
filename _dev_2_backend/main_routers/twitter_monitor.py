@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from main_routers.twitter_past_posts import router as twitter_past_router
 
 from twitter_monitor.twitter_monitor_models import (
     TwitterAccountCreateRequest,
@@ -26,6 +27,7 @@ from twitter_monitor.twitter_monitor_models import (
 
 
 router = APIRouter()
+router.include_router(twitter_past_router)
 _service = None
 
 
@@ -43,6 +45,8 @@ async def restore_runtime() -> None:
 
     if twitter_monitor_store.get_twitter_service_state()["runtime_enabled"]:
         await get_twitter_monitor_service().start_twitter_runtime(restore_enabled=True)
+    if twitter_monitor_store.get_twitter_remote_cleanup():
+        get_twitter_monitor_service().resume_twitter_remote_cleanup()
 
 
 async def shutdown_runtime() -> None:
@@ -56,9 +60,11 @@ async def get_twitter_monitor_runtime_api() -> Any:
         return await _service.build_twitter_runtime_summary()
     from twitter_monitor.twitter_monitor_store import twitter_monitor_store
 
+    service_state = twitter_monitor_store.get_twitter_service_state()
+    remote_stop_pending = bool(service_state.pop("remote_cleanup", {}))
     return {
         "status": "stopped", "running": False, "accounts": [],
-        "service_state": twitter_monitor_store.get_twitter_service_state(),
+        "service_state": service_state, "twitter_remote_stop_pending": remote_stop_pending,
     }
 
 
@@ -80,6 +86,27 @@ async def reload_twitter_monitor_runtime_api() -> Any:
 @router.get("/twitter-monitor/accounts")
 async def list_twitter_monitor_accounts_api() -> Any:
     return get_twitter_monitor_service().build_twitter_accounts_snapshot()
+
+
+@router.get("/twitter-monitor/accounts/{twitter_account_id}/balance")
+async def get_twitter_monitor_account_balance_api(
+    twitter_account_id: str, response: Response,
+) -> dict[str, float]:
+    from twitter_monitor.twitter_monitor_account_balance import fetch_twitter_account_balance
+
+    headers = {"Cache-Control": "no-store"}
+    try:
+        balance = await fetch_twitter_account_balance(twitter_account_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=exc.args[0], headers=headers) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc), headers=headers) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=502, detail="twitter_monitor_account_balance_unavailable", headers=headers,
+        ) from exc
+    response.headers.update(headers)
+    return {"balance": balance}
 
 
 @router.post("/twitter-monitor/accounts")
@@ -109,6 +136,8 @@ async def delete_twitter_monitor_account_api(twitter_account_id: str) -> Any:
         return await get_twitter_monitor_service().delete_twitter_account(twitter_account_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.put("/twitter-monitor/accounts/layout")
@@ -132,9 +161,9 @@ async def generate_twitter_monitor_card_api(payload: TwitterMonitorCardGenerateR
 
 
 @router.post("/twitter-monitor/cards/{twitter_card_id}/refresh")
-async def refresh_twitter_monitor_card_api(twitter_card_id: str) -> Any:
+async def refresh_twitter_monitor_card_api(twitter_card_id: str, twitterAccountId: str = Query(min_length=1)) -> Any:
     try:
-        return await get_twitter_monitor_service().refresh_twitter_monitor_card(twitter_card_id)
+        return await get_twitter_monitor_service().refresh_twitter_monitor_card(twitter_card_id, twitterAccountId)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -168,9 +197,9 @@ async def update_twitter_monitor_card_api(
 
 
 @router.delete("/twitter-monitor/cards/{twitter_card_id}")
-async def delete_twitter_monitor_card_api(twitter_card_id: str) -> Any:
+async def delete_twitter_monitor_card_api(twitter_card_id: str, delete_history: bool = False) -> Any:
     try:
-        return await get_twitter_monitor_service().delete_twitter_monitor_card(twitter_card_id)
+        return await get_twitter_monitor_service().delete_twitter_monitor_card(twitter_card_id, delete_history=delete_history)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -189,7 +218,10 @@ async def get_twitter_monitor_global_keywords_api() -> Any:
 
 @router.put("/twitter-monitor/global-keywords")
 async def update_twitter_monitor_global_keywords_api(payload: TwitterMonitorGlobalKeywordsRequest) -> Any:
-    return get_twitter_monitor_service().update_twitter_monitor_global_keywords(payload)
+    try:
+        return get_twitter_monitor_service().update_twitter_monitor_global_keywords(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/twitter-monitor/tasks")
@@ -266,13 +298,29 @@ async def update_twitter_monitor_task_form_layout_api(payload: TwitterMonitorTas
 
 @router.get("/twitter-monitor/chat-records")
 def list_twitter_monitor_chat_records_api(
-    twitterAccountId: str = Query(default=""),
-    limit: int = Query(default=500),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=0, le=100000),
+    locate_id: str = Query("", max_length=250),
 ) -> Any:
     return get_twitter_monitor_service().list_twitter_monitor_chat_records(
-        twitter_account_id=twitterAccountId,
-        limit=limit,
+        page=page,
+        page_size=page_size,
+        locate_id=locate_id,
     )
+
+
+@router.get("/twitter-monitor/chat-records/{twitter_record_id}/media/{index}")
+def get_twitter_monitor_record_media_api(twitter_record_id: str, index: int, preview: bool = False) -> Any:
+    try:
+        content, mime = get_twitter_monitor_service().get_twitter_monitor_record_media(
+            twitter_record_id, index, preview
+        )
+    except (KeyError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=404) from exc
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if preview:
+        return Response(content=content, media_type=mime, headers=headers)
+    return FileResponse(content, filename=content.name, media_type=mime, headers=headers)
 
 
 @router.get("/twitter-monitor/chat-record-settings")

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tauri::{plugin::PluginHandle, AppHandle, Manager, State, Wry};
 
@@ -35,6 +33,8 @@ pub struct NoticeLabels {
 pub struct MonitorStatus {
     running: bool,
     ready: bool,
+    baseline: i64,
+    delivered: i64,
     origin: Option<String>,
 }
 
@@ -58,24 +58,16 @@ pub async fn android_alert_monitor_start(
     app: AppHandle,
     backend: State<'_, Backend>,
     labels: NoticeLabels,
-    preferences: HashMap<String, bool>,
 ) -> Result<(), &'static str> {
     let (_credential_guard, origin, ca) = backend.alert_monitor_target().await.ok_or(FAILED)?;
     #[derive(Serialize)]
     struct Start {
         origin: String,
         ca: Option<String>,
-        preferences: HashMap<String, bool>,
         #[serde(flatten)]
         labels: NoticeLabels,
     }
-    let arguments = serde_json::to_value(Start {
-        origin,
-        ca,
-        preferences,
-        labels,
-    })
-    .map_err(|_| FAILED)?;
+    let arguments = serde_json::to_value(Start { origin, ca, labels }).map_err(|_| FAILED)?;
     call(app, "start", arguments).await
 }
 
@@ -87,19 +79,6 @@ pub async fn android_alert_monitor_stop(app: AppHandle) -> Result<(), &'static s
 #[tauri::command]
 pub async fn android_alert_monitor_status(app: AppHandle) -> Result<MonitorStatus, &'static str> {
     call(app, "status", serde_json::Value::Null).await
-}
-
-#[tauri::command]
-pub async fn android_alert_monitor_preferences(
-    app: AppHandle,
-    preferences: HashMap<String, bool>,
-) -> Result<(), &'static str> {
-    call(
-        app,
-        "preferences",
-        serde_json::json!({ "preferences": preferences }),
-    )
-    .await
 }
 
 #[tauri::command]

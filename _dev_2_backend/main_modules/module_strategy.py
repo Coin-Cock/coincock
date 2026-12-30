@@ -2044,7 +2044,7 @@ async def execute_strategy(background_tasks: BackgroundTasks, strategy_params: D
         "task_id": task_id, "strategy_name": strategy_name, "status": init_status,
         "params": strategy_params, "progress": fi18n("ui.backend.text.initializing"), "error": None, 
         "creation_time": datetime.now(timezone.utc).isoformat(), 
-        "start_time": None, "end_time": None, "trigger_signal": False, "notifications": {}
+        "start_time": None, "end_time": None, "notifications": {}
     }
     if strategy_name and strategy_name.startswith('plan_'):
         ACTIVE_TASKS[task_id]['plan_state'] = {"tr": []}

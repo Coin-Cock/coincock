@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from telegram_monitor.telegram_past_search import PastRequest
 
 from telegram_monitor.telegram_monitor_models import (
     TelegramAccountCreateRequest,
@@ -220,9 +221,9 @@ async def update_telegram_monitor_card_api(
 
 
 @router.delete("/telegram-monitor/cards/{telegram_card_id}")
-async def delete_telegram_monitor_card_api(telegram_card_id: str) -> Any:
+async def delete_telegram_monitor_card_api(telegram_card_id: str, confirm_past: bool = False) -> Any:
     try:
-        return get_telegram_monitor_service().delete_telegram_monitor_card(telegram_card_id)
+        return get_telegram_monitor_service().delete_telegram_monitor_card(telegram_card_id, confirm_past)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -304,7 +305,10 @@ async def get_telegram_monitor_global_keywords_api() -> Any:
 
 @router.put("/telegram-monitor/global-keywords")
 async def update_telegram_monitor_global_keywords_api(payload: TelegramMonitorGlobalKeywordsRequest) -> Any:
-    return get_telegram_monitor_service().update_telegram_monitor_global_keywords(payload)
+    try:
+        return get_telegram_monitor_service().update_telegram_monitor_global_keywords(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/telegram-monitor/tasks")
@@ -372,14 +376,63 @@ async def save_telegram_monitor_task_group_layout_api(payload: TelegramMonitorTa
     return get_telegram_monitor_service().save_telegram_monitor_task_group_layout(payload)
 
 
+@router.get("/telegram-monitor/past")
+async def telegram_past_status():
+    return get_telegram_monitor_service().past.state.copy()
+
+
+@router.post("/telegram-monitor/past")
+async def telegram_past_start(query: PastRequest):
+    try:
+        return get_telegram_monitor_service().past.start(query)
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+
+
+@router.post("/telegram-monitor/past/stop/{job}")
+async def telegram_past_stop(job: str):
+    return await get_telegram_monitor_service().past.stop(job)
+
+
+@router.get("/telegram-monitor/past/{publisher}")
+async def telegram_past_page(publisher: str, page: int = Query(1, ge=1), page_size: int = Query(50, ge=0, le=100000),
+                             locate_id: str = Query("", max_length=250)):
+    return get_telegram_monitor_service().past.store.page(publisher, page, page_size, locate_id)
+
+
+def _telegram_past_delete(publisher, chat_id=None, message_id=None):
+    past = get_telegram_monitor_service().past
+    try:
+        past.guard(publisher)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    return {"deleted": past.store.delete(publisher, chat_id, message_id)}
+
+
+@router.delete("/telegram-monitor/past/{publisher}")
+async def telegram_past_clear(publisher: str):
+    return _telegram_past_delete(publisher)
+
+
+@router.delete("/telegram-monitor/past/{publisher}/{chat_id}/{message_id}")
+async def telegram_past_delete(publisher: str, chat_id: int, message_id: int):
+    return _telegram_past_delete(publisher, chat_id, message_id)
+
+
 @router.get("/telegram-monitor/chat-records")
 def list_telegram_monitor_chat_records_api(
     telegramAccountId: str = Query(default=""),
-    limit: int = Query(default=500),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=0, le=100000),
+    object_key: str = Query(default=""),
+    locate_id: str = Query("", max_length=250),
 ) -> Any:
     return get_telegram_monitor_service().list_telegram_monitor_chat_records(
         telegram_account_id=telegramAccountId,
-        limit=limit,
+        page=page,
+        page_size=page_size,
+        object_key=object_key,
+        locate_id=locate_id,
     )
 
 

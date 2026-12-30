@@ -253,19 +253,6 @@ watch(
   { immediate: true },
 )
 
-watch(
-  () => props.copiedTask,
-  (value) => {
-    if (!value || props.mode !== 'STANDALONE') return
-    const nextStrategy = normalizeStrategyTabName(value.strategy_name)
-    if (!nextStrategy || !currentSelectableStrategyTabs.value.includes(nextStrategy)) {
-      return
-    }
-    strategyName.value = nextStrategy
-  },
-  { immediate: true, deep: true },
-)
-
 const embeddedAllowedStrategies = computed(() => {
   if (props.mode !== 'EMBEDDED') return null
   if (!Array.isArray(props.slotConfig?._allowedStrategies)) return null
@@ -383,6 +370,19 @@ const currentSelectableStrategyTabs = computed(() => {
   if (showAlertTab.value) nextTabs.push('alert')
   return [...new Set(nextTabs)]
 })
+
+watch(
+  () => props.copiedTask,
+  (value) => {
+    if (!value || props.mode !== 'STANDALONE') return
+    const nextStrategy = normalizeStrategyTabName(value.strategy_name)
+    if (!nextStrategy || !currentSelectableStrategyTabs.value.includes(nextStrategy)) {
+      return
+    }
+    strategyName.value = nextStrategy
+  },
+  { immediate: true, deep: true },
+)
 
 const embeddedHeaderRows = computed(() => {
   const rows = slotHeaderMeta.value?.rows
@@ -1229,7 +1229,7 @@ onUnmounted(() => {
   margin-left: 0;
 }
 .strategy-form-container {
-  padding: 0 16px 0px 16px;
+  padding-inline: var(--order-entry-content-inset, 16px);
 }
 .embedded-header {
   display: flex;

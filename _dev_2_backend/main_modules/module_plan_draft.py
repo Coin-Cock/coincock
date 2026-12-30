@@ -276,7 +276,6 @@ def create_draft_plan(
         "creation_time": _now_iso(),
         "start_time": None,
         "end_time": None,
-        "trigger_signal": False,
         "notifications": {},
         "client_create_key": normalized_client_key,
         "plan_state": {

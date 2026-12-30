@@ -2,6 +2,7 @@
 <!-- src/components/strategies/StrategyTrail.vue -->
 <script setup>
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import InstantOrderAction from '@/components/shared/InstantOrderAction.vue'
 import { useInstantOrder } from '@/components/strategies/composables/useInstantOrder'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
@@ -2009,7 +2010,7 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
               type="number"
               :value="amount"
               @input="update('amount', $event.target.value)"
-              @keydown.tab.prevent="emit('handleAmountTab')"
+              @keydown.tab="handlePositionDataAmountTab($event, () => emit('handleAmountTab'))"
               :placeholder="trailAmountPlaceholder"
               class="no-border"
               :disabled="isLocked('amount') || isBybitExchangeVenue"
@@ -2021,6 +2022,11 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
               @click="isPredictionMarket ? trailFillPmMaxShares() : emit('fillMax', maxPosition)"
               >MAX</span
             >
+            <GetPositionDataButton
+              v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showTrailAmountSlider && !isLocked('amount')"
+              :account-id="selectedAccount"
+              :market-type="marketType"
+            />
           </div>
         </div>
 

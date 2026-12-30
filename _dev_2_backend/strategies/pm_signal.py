@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from main_app.log_text import log_message
+from strategies.alert_modules.trigger_count import new_signal_triggers, start_signal_listening
 from exchanges.order_errors import is_insufficient_funds_error
 
 import asyncio
@@ -268,9 +269,7 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
     task["execution_mode"] = "MARKET"
     pm_touch(task)
 
-    last_trigger_signature = None
-    if target_task_id in tasks_db:
-        last_trigger_signature = tasks_db[target_task_id].get("error")
+    start_signal_listening(task, tasks_db.get(target_task_id, {}))
     triggered_count = 0
     child_tasks = []
     listening_closed = False
@@ -289,6 +288,7 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
                     if trigger_limit_mode in {"ONCE", "NUM"}:
                         continue
                     listening_closed = False
+                    start_signal_listening(task, tasks_db.get(target_task_id, {}))
                     if str(task.get("status") or "").upper() != "PAUSED":
                         task["status"] = "RUNNING"
                     miss_count = int(stats.get("insufficient_funds_miss_count", 0) or 0)
@@ -336,9 +336,7 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
                 return
 
             target_status = str(target_task.get("status") or "").upper()
-            current_signature = target_task.get("error")
-            if target_task.get("trigger_signal") and current_signature != last_trigger_signature:
-                last_trigger_signature = current_signature
+            for _ in new_signal_triggers(task, target_task):
                 fire_idx = triggered_count + 1
                 stats["trigger_count"] = fire_idx
                 stats["inflight_count"] = int(stats.get("inflight_count", 0) or 0) + 1
@@ -356,7 +354,9 @@ async def run(task_id: str, tasks_db: Dict[str, Any], cancel_event: asyncio.Even
                 if listening_closed:
                     task["status"] = "SETTLING"
                     pm_touch(task)
-                    continue
+                    break
+            if listening_closed:
+                continue
 
             if target_status not in {"RUNNING", "PAUSED", "COMPLETED"}:
                 if triggered_count > 0:

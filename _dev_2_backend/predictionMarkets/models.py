@@ -203,7 +203,6 @@ class PredictionMarketTaskRecord(BaseModel):
     feed_mode: PredictionMarketFeedMode = "SAVER"
     fs: str = "-"
     progress: str = ""
-    trigger_signal: bool = False
     params: Dict[str, Any] = Field(default_factory=dict)
     realtime_stats: Dict[str, Any] = Field(default_factory=dict)
     notifications: Dict[str, Any] = Field(default_factory=dict)

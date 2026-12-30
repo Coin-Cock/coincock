@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+from strategies.alert_modules.social_monitor_notifications import SocialMonitorNotification
 
 
 class TelegramProxyConfig(BaseModel):
@@ -97,8 +98,7 @@ class TelegramMonitorTaskCreateRequest(BaseModel):
     telegram_topic_ids: List[int] = Field(default_factory=list, alias="telegramTopicIds")
     telegram_is_anonymous: bool = Field(default=False, alias="telegramIsAnonymous")
     telegram_enable_media: bool = Field(default=True, alias="telegramEnableMedia")
-    telegram_enable_message_record: bool = Field(default=False, alias="telegramEnableMessageRecord")
-    telegram_message_record_ever_enabled: bool = Field(default=False, alias="telegramMessageRecordEverEnabled")
+    notification: SocialMonitorNotification = Field(default_factory=SocialMonitorNotification)
     telegram_keyword_mode: str = Field(default="off", alias="telegramKeywordMode")
     telegram_enable_keyword: bool = Field(default=False, alias="telegramEnableKeyword")
     telegram_keyword_text: str = Field(default="", alias="telegramKeywordText")
@@ -128,8 +128,7 @@ class TelegramMonitorTaskUpdateRequest(BaseModel):
     telegram_topic_ids: Optional[List[int]] = Field(default=None, alias="telegramTopicIds")
     telegram_is_anonymous: Optional[bool] = Field(default=None, alias="telegramIsAnonymous")
     telegram_enable_media: Optional[bool] = Field(default=None, alias="telegramEnableMedia")
-    telegram_enable_message_record: Optional[bool] = Field(default=None, alias="telegramEnableMessageRecord")
-    telegram_message_record_ever_enabled: Optional[bool] = Field(default=None, alias="telegramMessageRecordEverEnabled")
+    notification: Optional[SocialMonitorNotification] = None
     telegram_keyword_mode: Optional[str] = Field(default=None, alias="telegramKeywordMode")
     telegram_enable_keyword: Optional[bool] = Field(default=None, alias="telegramEnableKeyword")
     telegram_keyword_text: Optional[str] = Field(default=None, alias="telegramKeywordText")

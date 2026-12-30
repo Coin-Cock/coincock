@@ -1,6 +1,5 @@
 package app.coincock.mobile
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -31,6 +30,7 @@ import javax.net.ssl.TrustManagerFactory
 
 class AlertMonitorService : Service() {
     private var active: Monitor? = null
+    private val socialSound by lazy { SocialMonitorAlertSound(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,7 +51,7 @@ class AlertMonitorService : Service() {
         ))
         manager.createNotificationChannel(NotificationChannel(
             ALERT_CHANNEL, config.getString("alertChannel"), NotificationManager.IMPORTANCE_HIGH
-        ))
+        ).apply { setSound(null, null) })
         val ongoing = notification(MONITOR_CHANNEL, config.getString("ongoingTitle"), config.getString("ongoingBody"))
             .setOngoing(true).setOnlyAlertOnce(true).build()
         val serviceType = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
@@ -79,6 +79,7 @@ class AlertMonitorService : Service() {
             currentMonitor.compareAndSet(monitor, null)
             monitor.cancel()
         }
+        socialSound.close()
         super.onDestroy()
     }
 
@@ -107,18 +108,22 @@ class AlertMonitorService : Service() {
                 try {
                     val page = fetchEvents(monitor, cursor, socketFactory) ?: return
                     if (monitor.cancelled) return
+                    if (cursor == null) monitor.baseline = page.getLong("cursor")
                     cursor = page.getLong("cursor")
                     val events = page.getJSONArray("events")
                     for (index in 0 until events.length()) {
                         if (monitor.cancelled) return
                         val event = events.getJSONObject(index)
-                        val enabled = monitor.preferences[event.getString("task_id")] ?: (event.getInt("enabled") == 1)
-                        if (enabled) {
+                        socialSound.play(event.getString("audio_file")) { !monitor.cancelled }
+                        if (event.getInt("notify") == 1) {
                             val alert = notification(ALERT_CHANNEL, config.getString("alertTitle"), config.getString("alertBody"))
-                                .setAutoCancel(true).setDefaults(Notification.DEFAULT_SOUND).build()
+                                .setAutoCancel(true)
+                                .setSilent(true)
+                                .build()
                             manager.notify("alert-${event.getLong("id")}", ALERT_NOTIFICATION, alert)
                         }
                     }
+                    monitor.delivered = page.getLong("cursor")
                     monitor.ready = true
                     retry = FIRST_RETRY
                 } catch (error: IOException) {
@@ -138,7 +143,7 @@ class AlertMonitorService : Service() {
 
     private fun fetchEvents(monitor: Monitor, cursor: Long?, privateTrust: SSLSocketFactory?): JSONObject? {
         val query = cursor?.let { "?after=$it" } ?: ""
-        val request = URL("${monitor.origin}/alert/mobile-events$query").openConnection() as HttpsURLConnection
+        val request = URL("${monitor.origin}/alert/trigger-events$query").openConnection() as HttpsURLConnection
         request.instanceFollowRedirects = false
         request.connectTimeout = 8000
         request.readTimeout = 26000
@@ -178,8 +183,8 @@ class AlertMonitorService : Service() {
 
     internal class Monitor(val id: Long, val config: JSONObject, val token: String) {
         val origin = config.getString("origin")
-        private val taskPrefs = config.getJSONObject("preferences")
-        @Volatile var preferences: Map<String, Boolean> = taskPrefs.keys().asSequence().associateWith(taskPrefs::getBoolean)
+        @Volatile var baseline = -1L
+        @Volatile var delivered = -1L
         @Volatile var ready = false
         @Volatile var cancelled = false
             private set
@@ -225,7 +230,7 @@ class AlertMonitorService : Service() {
         private const val MONITOR_NOTIFICATION = 7301
         private const val ALERT_NOTIFICATION = 7302
         private const val MONITOR_CHANNEL = "coincock-alert-monitor"
-        private const val ALERT_CHANNEL = "coincock-alerts"
+        private const val ALERT_CHANNEL = "coincock-trigger-alerts"
         private val nextId = AtomicLong()
         private val currentMonitor = AtomicReference<Monitor?>()
 

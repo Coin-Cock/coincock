@@ -77,18 +77,36 @@ class MonitorArchive:
             db.executemany("INSERT INTO attachments VALUES (?, ?)", ((seq, str(path)) for path in set(paths)))
             return self._prune(db, limit)
 
-    def recent(self, account_id, limit):
+    def page(self, account_id, page, page_size, *, object_key="", locate_id=""):
+        filters = []
+        parameters = []
+        if account_id:
+            filters.append("account_id=?")
+            parameters.append(account_id)
+        if object_key:
+            filters.append("object_key=?")
+            parameters.append(object_key)
+        where = f" WHERE {' AND '.join(filters)}" if filters else ""
         with self._connect() as db:
-            if account_id:
-                result = db.execute(
-                    "SELECT payload FROM messages WHERE account_id=? ORDER BY received_at DESC, seq DESC LIMIT ?",
-                    (account_id, limit),
-                ).fetchall()
-            else:
-                result = db.execute(
-                    "SELECT payload FROM messages ORDER BY received_at DESC, seq DESC LIMIT ?", (limit,)
-                ).fetchall()
-        return [json.loads(payload) for (payload,) in reversed(result)]
+            db.execute("BEGIN")
+            total = db.execute(f"SELECT COUNT(*) FROM messages{where}", parameters).fetchone()[0]
+            total_pages = max(1, (total + page_size - 1) // page_size) if page_size else 1
+            if locate_id and page_size:
+                row = db.execute(
+                    "SELECT position FROM (SELECT record_id, row_number() OVER (ORDER BY received_at DESC, seq DESC) "
+                    f"AS position FROM messages{where}) WHERE record_id=? ORDER BY position LIMIT 1",
+                    (*parameters, locate_id),
+                ).fetchone()
+                if row:
+                    page = (row[0] - 1) // page_size + 1
+            page = min(page, total_pages)
+            rows = db.execute(
+                f"SELECT payload FROM messages{where} ORDER BY received_at DESC, seq DESC LIMIT ? OFFSET ?",
+                (*parameters, page_size or -1, (page - 1) * page_size),
+            ).fetchall()
+        return [json.loads(payload) for (payload,) in reversed(rows)], {
+            "page": page, "page_size": page_size, "total": total, "total_pages": total_pages,
+        }
 
     def find(self, record_id):
         with self._connect() as db:

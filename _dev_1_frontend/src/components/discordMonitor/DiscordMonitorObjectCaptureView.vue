@@ -1,4 +1,5 @@
 <script setup>
+import { useKolTarget } from '@/components/kolHistory/useKolHistory'
 import { computed, ref, watch } from 'vue'
 import { tGlobal } from '@/i18n'
 import {
@@ -11,6 +12,7 @@ const props = defineProps({
   selectedAccountId: { type: String, default: '' },
   cards: { type: Object, default: () => ({ guilds: [], channels: [], threads: [], members: [] }) },
   inUseCardIds: { type: Array, default: () => [] },
+  cardsOnly: Boolean,
 })
 
 const emit = defineEmits(['create-card', 'rename-card', 'delete-card'])
@@ -234,6 +236,10 @@ const handleRenameCard = (card) => {
 const handleDeleteCard = (card) => {
   const cardId = getCardId(card)
   if (!cardId) return
+  if (props.inUseCardIds.includes(cardId)) {
+    window.alert(tGlobal('ui.app.text.discord_monitor_card_delete_in_use'))
+    return
+  }
   if (!window.confirm(tGlobal('ui.app.text.discord_monitor_card_delete_confirm'))) return
   emit('delete-card', cardId)
 }
@@ -246,17 +252,19 @@ watch(
     channels.value = []
     members.value = []
     selectedGuildId.value = ''
-    refreshCurrent().catch(() => {})
+    if (!props.cardsOnly) refreshCurrent().catch(() => {})
   },
   { immediate: true },
 )
 
 defineExpose({ refreshCurrent })
+const kolHighlight = useKolTarget('discord', 'capture', ({ card_id }) =>
+  cardSections.value.some(section => section.cards.some(card => getCardId(card) === card_id)))
 </script>
 
 <template>
   <div class="discord-monitor-capture">
-    <div class="discord-monitor-capture__toolbar">
+    <div v-if="!cardsOnly" class="discord-monitor-capture__toolbar">
       <div class="discord-monitor-capture__type-tabs">
         <button
           v-for="option in captureTypeOptions"
@@ -294,16 +302,16 @@ defineExpose({ refreshCurrent })
       </button>
     </div>
 
-    <div v-if="captureLoading" class="discord-monitor-capture__state">
+    <div v-if="!cardsOnly && captureLoading" class="discord-monitor-capture__state">
       {{ $t('ui.app.text.discord_monitor_capture_loading') }}
     </div>
-    <div v-else-if="membersUnavailable" class="discord-monitor-capture__state">
+    <div v-else-if="!cardsOnly && membersUnavailable" class="discord-monitor-capture__state">
       {{ $t('ui.app.text.discord_monitor_capture_members_unavailable') }}
     </div>
-    <div v-else-if="!activeRows.length" class="discord-monitor-capture__state">
+    <div v-else-if="!cardsOnly && !activeRows.length" class="discord-monitor-capture__state">
       {{ $t('ui.app.text.discord_monitor_capture_empty') }}
     </div>
-    <div v-else class="discord-monitor-capture__rows">
+    <div v-else-if="!cardsOnly" class="discord-monitor-capture__rows">
       <article v-for="row in activeRows" :key="getRowId(row)" class="discord-monitor-capture__row">
         <img
           v-if="captureType === 'guilds' && row.discord_guild_icon_url"
@@ -351,18 +359,19 @@ defineExpose({ refreshCurrent })
           v-for="card in section.cards"
           :key="getCardId(card)"
           class="discord-monitor-capture__card"
+          :class="{ 'kol-jump-highlight': kolHighlight === getCardId(card) }"
         >
           <div>
             <strong>{{ getCardName(card) }}</strong>
             <small>{{ $t(getCardTypeLabelKey(card)) }}</small>
           </div>
-          <div class="discord-monitor-capture__card-actions">
+          <div v-if="!cardsOnly" class="discord-monitor-capture__card-actions">
             <button type="button" @click="handleRenameCard(card)">
               {{ $t('ui.app.text.discord_monitor_card_rename_button') }}
             </button>
             <button
               type="button"
-              :disabled="inUseCardIds.includes(getCardId(card))"
+              :aria-disabled="inUseCardIds.includes(getCardId(card))"
               @click="handleDeleteCard(card)"
             >
               {{ $t('ui.app.text.discord_monitor_card_delete_button') }}
@@ -506,7 +515,7 @@ defineExpose({ refreshCurrent })
   display: inline-flex;
   gap: 6px;
 }
-.discord-monitor-capture__card button:disabled {
+.discord-monitor-capture__card button:is(:disabled, [aria-disabled='true']) {
   cursor: not-allowed;
   opacity: 0.5;
 }

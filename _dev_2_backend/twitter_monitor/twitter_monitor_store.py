@@ -1,10 +1,13 @@
 """Persistent storage for the X monitor."""
 
 from __future__ import annotations
+
+from main_modules.social_monitor_keyword_rules import validate_keyword_fields
 from main_modules.monitor_task_group_titles import next_task_group_title, task_group_title_identity
 from main_app.atomic_json import write_json_atomically
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from main_app.monitor_credentials import MonitorCredentialError
+from strategies.alert_modules.social_monitor_notifications import SocialMonitorNotification
 
 
 from copy import deepcopy
@@ -13,8 +16,10 @@ import json
 import re
 from main_modules.module_id_pool import IdPool
 import threading
-from typing import Any, Dict, List, Optional
+from uuid import uuid4
+from typing import Any, Callable, Dict, List, Optional
 
+from twitter_monitor.twitter_monitor_activity_posts import normalize_post_filter
 from twitter_monitor.twitter_monitor_crypto import twitter_monitor_credentials
 from twitter_monitor.twitter_monitor_id import (
     generate_twitter_account_id,
@@ -94,12 +99,18 @@ TWITTER_MONITOR_ACTIVITY_PUBLIC_EVENT_TYPES = {
     "spaces.start",
     "spaces.end",
 }
+TWITTER_MONITOR_ACTIVITY_IMAGE_EVENTS = {"profile.update.profile_picture", "profile.update.banner_picture"}
+TWITTER_MONITOR_ACTIVITY_MEDIA_EVENTS = TWITTER_MONITOR_ACTIVITY_IMAGE_EVENTS | {"post.create"}
 TWITTER_MONITOR_ACTIVITY_LOCAL_FILTER_EVENT_TYPES = {
     "post.create",
     "post.delete",
     "profile.update.bio",
-    "spaces.start",
-    "spaces.end",
+    "profile.update.screenname",
+    "profile.update.handle",
+    "profile.update.geo",
+    "profile.update.url",
+    "profile.update.verified_badge",
+    "profile.update.affiliate_badge",
 }
 TWITTER_MONITOR_DEFAULT_TASK_GROUP_ID = "twitter_task_group_default"
 
@@ -322,6 +333,7 @@ def _twitter_monitor_clean_user_profile_payload(raw_profile: Dict[str, Any]) -> 
     public_metrics = profile.get("twitter_public_metrics")
     return {
         "twitter_user_id": twitter_user_id,
+        "twitter_user_created_at": _twitter_monitor_clean_text(profile.get("twitter_user_created_at")),
         "twitter_username": twitter_username,
         "twitter_display_name": _twitter_monitor_clean_text(profile.get("twitter_display_name")),
         "twitter_profile_image_url": _twitter_monitor_clean_text(profile.get("twitter_profile_image_url")),
@@ -353,6 +365,7 @@ def _twitter_monitor_card_avatar_available(card: Dict[str, Any]) -> bool:
 
 def _twitter_monitor_card_public_snapshot(card: Dict[str, Any]) -> Dict[str, Any]:
     snapshot = deepcopy(card)
+    snapshot.pop("twitter_account_id", None)
     snapshot["twitter_avatar_available"] = _twitter_monitor_card_avatar_available(snapshot)
     return snapshot
 
@@ -408,15 +421,21 @@ def _twitter_monitor_keyword_mode(raw_value: Any) -> str:
     return "on" if str(raw_value or "").strip().lower() == "on" else "off"
 
 
+def _twitter_monitor_clean_keyword_fields(raw_values: Any) -> List[str]:
+    if not isinstance(raw_values, list):
+        return []
+    return list(dict.fromkeys(text for item in raw_values if (text := str(item or "").strip())))
+
+
 def _twitter_monitor_clean_activity_local_filters(raw_value: Any) -> Dict[str, Any]:
     source = raw_value if isinstance(raw_value, dict) else {}
     mode = _twitter_monitor_keyword_mode(source.get("mode") or source.get("keywordMode"))
     blacklist_text = _twitter_monitor_clean_text(source.get("blacklist_text") or source.get("blacklistText"))
     whitelist_text = _twitter_monitor_clean_text(source.get("whitelist_text") or source.get("whitelistText"))
-    blacklist_keywords = _twitter_monitor_clean_text_list(
+    blacklist_keywords = _twitter_monitor_clean_keyword_fields(
         source.get("negative_keywords") or source.get("negativeKeywords")
     )
-    whitelist_keywords = _twitter_monitor_clean_text_list(source.get("keywords"))
+    whitelist_keywords = _twitter_monitor_clean_keyword_fields(source.get("keywords"))
     if mode != "on":
         blacklist_text = ""
         whitelist_text = ""
@@ -461,11 +480,11 @@ def _twitter_monitor_normalize_global_keywords(
     source = raw_value if isinstance(raw_value, dict) else {}
     return {
         "blacklist_text": _twitter_monitor_clean_text(source.get("blacklist_text") or source.get("blacklistText")),
-        "blacklist_keywords": _twitter_monitor_clean_text_list(
+        "blacklist_keywords": _twitter_monitor_clean_keyword_fields(
             source.get("blacklist_keywords") or source.get("blacklistKeywords")
         ),
         "whitelist_text": _twitter_monitor_clean_text(source.get("whitelist_text") or source.get("whitelistText")),
-        "whitelist_keywords": _twitter_monitor_clean_text_list(
+        "whitelist_keywords": _twitter_monitor_clean_keyword_fields(
             source.get("whitelist_keywords") or source.get("whitelistKeywords")
         ),
         "updated_at": updated_at or _twitter_monitor_clean_text(source.get("updated_at") or source.get("updatedAt")),
@@ -568,7 +587,9 @@ class TwitterMonitorStore:
             twitter_monitor_credentials.save_account(TWITTER_MONITOR_DATA_PATH, self.twitter_payload, twitter_account_id, account)
             return snapshot
 
-    def update_twitter_account(self, twitter_account_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def update_twitter_account(
+        self, twitter_account_id: str, payload: Dict[str, Any], *, stop_scopes: Optional[Dict[str, set[str]]] = None,
+    ) -> Dict[str, Any]:
         normalized_id = normalize_twitter_monitor_id(twitter_account_id)
         with self.twitter_store_lock:
             account = self.twitter_payload["twitter_accounts"].get(normalized_id)
@@ -594,7 +615,15 @@ class TwitterMonitorStore:
                 )
             account["updated_at"] = twitter_monitor_utc_now_iso()
             snapshot = self._twitter_account_public_snapshot(account)
-            twitter_monitor_credentials.save_account(TWITTER_MONITOR_DATA_PATH, self.twitter_payload, normalized_id, account)
+            changes = {"twitter_accounts": {**self.twitter_payload["twitter_accounts"], normalized_id: account}}
+            if stop_scopes:
+                # Persist the disabled account and both engines' outstanding work together.
+                state = deepcopy(self.twitter_payload["twitter_monitor_service_state"])
+                pending = state.setdefault("remote_cleanup", {})
+                for engine_key, scopes in stop_scopes.items():
+                    pending.setdefault(engine_key, {}).update(dict.fromkeys(scopes, uuid4().hex))
+                changes["twitter_monitor_service_state"] = state
+            twitter_monitor_credentials.save_state(TWITTER_MONITOR_DATA_PATH, self.twitter_payload, changes)
             return snapshot
 
     def delete_twitter_account(self, twitter_account_id: str) -> Dict[str, Any]:
@@ -656,6 +685,7 @@ class TwitterMonitorStore:
                 payload,
                 updated_at=twitter_monitor_utc_now_iso(),
             )
+            validate_keyword_fields(next_keywords["blacklist_keywords"], next_keywords["whitelist_keywords"])
             ensure_twitter_monitor_dirs()
             TWITTER_MONITOR_GLOBAL_KEYWORDS_PATH.write_text(
                 json.dumps(next_keywords, ensure_ascii=False, indent=2),
@@ -673,18 +703,17 @@ class TwitterMonitorStore:
             card = self.twitter_payload["twitter_monitor_cards"].get(normalized_id)
             return _twitter_monitor_card_public_snapshot(card) if isinstance(card, dict) else None
 
-    def create_twitter_monitor_card(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        twitter_account_id = normalize_twitter_monitor_id(payload.get("twitter_account_id") or payload.get("twitterAccountId"))
+    def upsert_twitter_monitor_card(self, payload: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
         user_profile = _twitter_monitor_clean_user_profile_payload(payload)
         with self.twitter_store_lock:
-            if not twitter_account_id or twitter_account_id not in self.twitter_payload["twitter_accounts"]:
-                raise KeyError("twitter_account_not_found")
+            for card in self.twitter_payload["twitter_monitor_cards"].values():
+                if card["twitter_user_id"] == user_profile["twitter_user_id"]:
+                    return self.refresh_twitter_monitor_card(card["twitter_card_id"], user_profile), True
             twitter_card_id = self.id_pools["card"].take()
             now = twitter_monitor_utc_now_iso()
             twitter_username = user_profile["twitter_username"]
             card = {
                 "twitter_card_id": twitter_card_id,
-                "twitter_account_id": twitter_account_id,
                 "twitter_card_type": TWITTER_MONITOR_CARD_TYPE_USER,
                 "twitter_card_name": user_profile["twitter_display_name"] or twitter_username,
                 "twitter_rule_fragment": f"from:{twitter_username}",
@@ -697,7 +726,7 @@ class TwitterMonitorStore:
             }
             self.twitter_payload["twitter_monitor_cards"][twitter_card_id] = card
             self._write_twitter_payload_locked()
-            return _twitter_monitor_card_public_snapshot(card)
+            return _twitter_monitor_card_public_snapshot(card), False
 
     def update_twitter_monitor_card(self, twitter_card_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         normalized_id = normalize_twitter_monitor_id(twitter_card_id)
@@ -731,15 +760,24 @@ class TwitterMonitorStore:
             self._write_twitter_payload_locked()
             return _twitter_monitor_card_public_snapshot(card)
 
-    def delete_twitter_monitor_card(self, twitter_card_id: str) -> Dict[str, Any]:
+    def delete_twitter_monitor_card(self, twitter_card_id: str, *, delete_history: bool = False) -> Dict[str, Any]:
+        from twitter_monitor.twitter_past_store import twitter_past_store
+
         normalized_id = normalize_twitter_monitor_id(twitter_card_id)
         with self.twitter_store_lock:
             for task in self.twitter_payload["twitter_monitor_tasks"].values():
                 if normalized_id in _twitter_monitor_clean_id_list(task.get("twitter_activity_card_ids")):
                     raise ValueError("twitter_monitor_card_in_use")
-            removed = self.twitter_payload["twitter_monitor_cards"].pop(normalized_id, None)
+            cards = self.twitter_payload["twitter_monitor_cards"]
+            removed = cards.get(normalized_id)
             if not isinstance(removed, dict):
                 raise KeyError("twitter_monitor_card_not_found")
+            target_id = twitter_past_store.archive_id(removed["twitter_user_id"], create=False)
+            if twitter_past_store.has_posts(target_id) and not delete_history:
+                raise ValueError("twitter_past_delete_confirmation_required")
+            if delete_history:
+                twitter_past_store.delete_posts(target_id)
+            cards.pop(normalized_id)
             self._delete_twitter_monitor_card_avatar_files(normalized_id)
             self._write_twitter_payload_locked()
             return _twitter_monitor_card_public_snapshot(removed)
@@ -835,6 +873,14 @@ class TwitterMonitorStore:
                 raise ValueError("twitter_monitor_activity_card_required")
             if len(activity_user_ids) != 1:
                 raise ValueError("twitter_monitor_activity_user_id_required")
+        is_activity = push_engine == TWITTER_MONITOR_PUSH_ENGINE_X_ACTIVITY_API
+        activity_event_type = activity_event_types[0] if is_activity else ""
+        media_download_enabled = (
+            not is_activity or activity_event_type in TWITTER_MONITOR_ACTIVITY_MEDIA_EVENTS
+        ) and bool(payload.get(
+            "twitter_enable_media",
+            payload.get("twitterEnableMedia", activity_event_type in TWITTER_MONITOR_ACTIVITY_IMAGE_EVENTS),
+        ))
         normalized_activity_local_filters = _twitter_monitor_clean_activity_local_filters(activity_local_filters)
         if (
             push_engine != TWITTER_MONITOR_PUSH_ENGINE_X_ACTIVITY_API
@@ -842,9 +888,23 @@ class TwitterMonitorStore:
             or activity_event_types[0] not in TWITTER_MONITOR_ACTIVITY_LOCAL_FILTER_EVENT_TYPES
         ):
             normalized_activity_local_filters = _twitter_monitor_disabled_activity_local_filters()
-        budget_amount = _twitter_monitor_clean_amount(
-            payload.get("twitter_task_budget_amount", payload.get("twitterTaskBudgetAmount"))
-        )
+        if normalized_activity_local_filters["mode"] == "on":
+            validate_keyword_fields(
+                normalized_activity_local_filters["negative_keywords"],
+                normalized_activity_local_filters["keywords"],
+            )
+        if is_activity and activity_event_type == "post.delete":
+            if normalized_activity_local_filters["mode"] == "off":
+                post_id = activity_local_filters.get("deleted_post_id", "") if isinstance(activity_local_filters, dict) else ""
+                if not isinstance(post_id, str) or (post_id and not re.fullmatch(r"[1-9][0-9]{0,18}", post_id)):
+                    raise ValueError("twitter_monitor_activity_deleted_post_id_invalid")
+                if post_id:
+                    normalized_activity_local_filters["deleted_post_id"] = post_id
+            budget_amount = 0.0
+        else:
+            budget_amount = _twitter_monitor_clean_amount(
+                payload.get("twitter_task_budget_amount", payload.get("twitterTaskBudgetAmount"))
+            )
         consumed_amount = _twitter_monitor_clean_amount(
             payload.get("twitter_task_consumed_amount", payload.get("twitterTaskConsumedAmount"))
         ) or 0.0
@@ -874,15 +934,15 @@ class TwitterMonitorStore:
             "twitter_activity_card_ids": activity_card_ids,
             "twitter_activity_user_ids": activity_user_ids,
             "twitter_activity_local_filters": normalized_activity_local_filters,
+            "twitter_activity_post_filter": normalize_post_filter(payload.get("twitter_activity_post_filter"))
+            if push_engine == TWITTER_MONITOR_PUSH_ENGINE_X_ACTIVITY_API and activity_event_types == ["post.create"]
+            else {},
             "twitter_activity_rule_preview": _twitter_monitor_clean_text(
                 payload.get("twitter_activity_rule_preview") or payload.get("twitterActivityRulePreview")
             ),
-            "twitter_enable_message_record": bool(
-                payload.get("twitter_enable_message_record", payload.get("twitterEnableMessageRecord", False))
-            ),
-            "twitter_enable_media": bool(
-                payload.get("twitter_enable_media", payload.get("twitterEnableMedia", False))
-            ),
+            "notification": SocialMonitorNotification.model_validate(payload.get("notification", {})).model_dump(),
+            "twitter_enable_message_record": True,
+            "twitter_enable_media": media_download_enabled,
             "twitter_task_limit_mode": limit_mode,
             "twitter_task_budget_amount": budget_amount,
             "twitter_task_consumed_amount": round(consumed_amount, 6),
@@ -948,6 +1008,8 @@ class TwitterMonitorStore:
             if not isinstance(task, dict):
                 raise KeyError("twitter_monitor_task_not_found")
             update_payload = {key: value for key, value in payload.items() if value is not None}
+            if "notification" in update_payload:
+                update_payload["notification"] = {**task["notification"], **update_payload["notification"]}
             normalized_update = self._normalize_twitter_monitor_task_payload({**task, **update_payload})
             current_limit_mode = _twitter_monitor_clean_task_limit_mode(task.get("twitter_task_limit_mode"))
             next_limit_mode = _twitter_monitor_clean_task_limit_mode(normalized_update.get("twitter_task_limit_mode"))
@@ -983,19 +1045,23 @@ class TwitterMonitorStore:
             self._write_twitter_payload_locked()
             return deepcopy(normalized_update)
 
-    def pause_all_twitter_monitor_tasks(self) -> Dict[str, Any]:
+    def pause_twitter_account_tasks(self, account_id: str) -> Dict[str, Any]:
         with self.twitter_store_lock:
             self._ensure_twitter_task_groups_locked()
             now = twitter_monitor_utc_now_iso()
             paused_task_ids: List[str] = []
+            changed = False
             for task_id, task in self.twitter_payload["twitter_monitor_tasks"].items():
                 normalized_task_id = normalize_twitter_monitor_id(task_id)
-                if not normalized_task_id or not isinstance(task, dict) or not bool(task.get("enabled")):
+                if not normalized_task_id or not isinstance(task, dict) or not task.get("enabled"):
                     continue
+                if task["twitter_account_id"] != account_id:
+                    continue
+                paused_task_ids.append(normalized_task_id)
                 task["enabled"] = False
                 task["updated_at"] = now
-                paused_task_ids.append(normalized_task_id)
-            if paused_task_ids:
+                changed = True
+            if changed:
                 self._write_twitter_payload_locked()
             return {
                 "paused_task_ids": paused_task_ids,
@@ -1014,7 +1080,9 @@ class TwitterMonitorStore:
             self._write_twitter_payload_locked()
             return deepcopy(removed)
 
-    def add_twitter_monitor_activity_push(self, twitter_event: Dict[str, Any]) -> Dict[str, Any]:
+    def add_twitter_monitor_activity_push(
+        self, twitter_event: Dict[str, Any], *, on_limit_pause: Optional[Callable[[], None]] = None
+    ) -> Dict[str, Any]:
         with self.twitter_store_lock:
             task_id = normalize_twitter_monitor_id(twitter_event.get("twitter_monitor_task_id"))
             task = self.twitter_payload["twitter_monitor_tasks"].get(task_id)
@@ -1045,11 +1113,14 @@ class TwitterMonitorStore:
             event_snapshot["twitter_task_push_count"] = task_push_count
             event_snapshot["twitter_activity_event_push_count"] = activity_push_count
             event_snapshot["twitter_activity_push_recorded"] = True
-            _twitter_monitor_apply_task_limit_pause_snapshot(task, event_snapshot)
+            if _twitter_monitor_apply_task_limit_pause_snapshot(task, event_snapshot) and on_limit_pause:
+                on_limit_pause()
             self._write_twitter_payload_locked()
             return deepcopy(event_snapshot)
 
-    def add_twitter_monitor_event(self, twitter_event: Dict[str, Any]) -> Dict[str, Any]:
+    def add_twitter_monitor_event(
+        self, twitter_event: Dict[str, Any], *, on_limit_pause: Optional[Callable[[], None]] = None
+    ) -> Dict[str, Any]:
         with self.twitter_store_lock:
             events = self.twitter_payload["twitter_monitor_events"]
             if not isinstance(events, list):
@@ -1086,11 +1157,13 @@ class TwitterMonitorStore:
                 )
                 event_snapshot["twitter_task_push_count"] = push_count
                 event_snapshot["twitter_activity_event_push_count"] = int(task.get("twitter_activity_event_push_count") or 0)
-                _twitter_monitor_apply_task_limit_pause_snapshot(task, event_snapshot)
+                limit_paused = _twitter_monitor_apply_task_limit_pause_snapshot(task, event_snapshot)
                 task["updated_at"] = twitter_monitor_utc_now_iso()
             events.append(deepcopy(event_snapshot))
             if len(events) > TWITTER_MONITOR_EVENT_LIMIT:
                 del events[0: len(events) - TWITTER_MONITOR_EVENT_LIMIT]
+            if isinstance(task, dict) and limit_paused and not push_recorded and on_limit_pause:
+                on_limit_pause()
             self._write_twitter_payload_locked()
             return deepcopy(event_snapshot)
 
@@ -1118,6 +1191,32 @@ class TwitterMonitorStore:
     def get_twitter_service_state(self) -> Dict[str, Any]:
         with self.twitter_store_lock:
             return deepcopy(self.twitter_payload["twitter_monitor_service_state"])
+
+    def get_twitter_remote_cleanup(self) -> Dict[str, Dict[str, str]]:
+        with self.twitter_store_lock:
+            return deepcopy(self.twitter_payload["twitter_monitor_service_state"].get("remote_cleanup", {}))
+
+    def queue_twitter_remote_cleanup(self, engine_key: str, scopes: set[str]) -> None:
+        if not scopes:
+            return
+        with self.twitter_store_lock:
+            pending = self.twitter_payload["twitter_monitor_service_state"].setdefault("remote_cleanup", {})
+            pending.setdefault(engine_key, {}).update(dict.fromkeys(scopes, uuid4().hex))
+            self._write_twitter_payload_locked()
+
+    def confirm_twitter_remote_cleanup(self, engine_key: str, confirmed: Dict[str, str]) -> set[str]:
+        with self.twitter_store_lock:
+            pending = self.twitter_payload["twitter_monitor_service_state"].get("remote_cleanup", {})
+            engine_pending = pending.get(engine_key, {})
+            remaining = {scope: revision for scope, revision in engine_pending.items() if confirmed.get(scope) != revision}
+            if remaining == engine_pending:
+                return set()
+            if remaining:
+                pending[engine_key] = remaining
+            else:
+                pending.pop(engine_key)
+            self._write_twitter_payload_locked()
+            return set(engine_pending) - set(remaining)
 
     def get_twitter_log_settings(self) -> Dict[str, Any]:
         with self.twitter_store_lock:

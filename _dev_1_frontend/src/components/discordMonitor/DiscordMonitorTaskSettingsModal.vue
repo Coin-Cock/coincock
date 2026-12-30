@@ -5,6 +5,7 @@ defineProps({
   title: { type: String, default: '' },
   compactBody: { type: Boolean, default: false },
   titleIcon: { type: String, default: '' },
+  saveDisabled: Boolean,
 })
 
 const emit = defineEmits(['close', 'save'])
@@ -15,6 +16,7 @@ const emit = defineEmits(['close', 'save'])
     :title="title"
     :compact-body="compactBody"
     :title-icon="titleIcon"
+    :save-disabled="saveDisabled"
     @close="emit('close')"
     @save="emit('save')"
   >

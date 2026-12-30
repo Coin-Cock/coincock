@@ -252,7 +252,6 @@ def _normalize_loaded_task(task: Dict[str, Any], now_iso: str) -> Dict[str, Any]
         normalized["params"] = {}
     if _is_plan_root(normalized) and not isinstance(normalized.get("plan_state"), dict):
         normalized["plan_state"] = {"tr": []}
-    normalized["trigger_signal"] = False
 
     current_status = str(normalized.get("status") or "").strip().upper()
     if current_status not in TERMINAL_TASK_STATUSES:

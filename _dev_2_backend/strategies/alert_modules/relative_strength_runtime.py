@@ -34,7 +34,6 @@ async def run_relative_strength(task_id, tasks_db, cancel_event, **params):
     market = alert_resolve_market_type("RELATIVE_STRENGTH", params["marketType"])
     price_type = alert_resolve_price_type(exchange, market, "RELATIVE_STRENGTH", params["priceType"])
     task["notifications"] = {"audio": params["enableAudio"], "notify": params["enableNotify"]}
-    task["trigger_signal"] = False
     task["progress"] = frontend_i18n("ui.backend.text.monitoring")
 
     def ensure_active():
@@ -174,10 +173,9 @@ async def run_relative_strength(task_id, tasks_db, cancel_event, **params):
                     ensure_active()
                     trigger_count += 1
                     last_trigger = now
-                    task["trigger_signal"] = True
                     task["error"] = frontend_i18n(PREFIX + "triggered_" + state.mode.lower(), {"difference": snapshot["current"], "count": state.required})
                     stats.update(trigger_count=trigger_count, last_trigger_ts=last_trigger)
-                    record_alert_notification_event(task_id, params["enableNotify"], trigger_count)
+                    record_alert_notification_event(task_id, task, trigger_count)
                     alert_log(task_id, log_message(
                         'strategies_alert_modules_relative_strength_runtime.run_relative_strength_02',
                         f"{trigger_count}",

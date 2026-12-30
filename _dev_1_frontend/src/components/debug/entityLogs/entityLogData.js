@@ -2,6 +2,7 @@ import { shallowRef } from 'vue'
 import { readLogBodyCache, TRADE_LOG_SOURCE } from '../logBodyCache'
 
 export const tradeLogSnapshot = shallowRef(null)
+export const isMonitorLogKind = (kind) => ['twitter', 'telegram', 'discord'].includes(kind)
 let loadingCache
 
 export const publishTradeLogs = (logs) => {

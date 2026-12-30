@@ -28,6 +28,8 @@ button[data-settings-dirty='true'] {
 /* 1. 字体引入 */
 :root {
   --font-code-example: ui-monospace, Consolas, monospace;
+  --task-card-label-gap: 8px;
+  --task-card-drawer-icon-gap: 10px;
 }
 @font-face {
   font-family: 'SourceHanSans';
@@ -59,7 +61,8 @@ input[type='number'] {
 }
 
 /* === 配色方案 (修改重点) === */
-:root {
+:root,
+[data-theme='light'] {
   --font-binance:
     'Microsoft YaHei', 'SourceHanSans', -apple-system, BlinkMacSystemFont,
     'Segoe UI', Roboto, sans-serif;
@@ -1129,6 +1132,26 @@ label {
   margin-left: 8px;
   flex-shrink: 0;
 }
+.monitor-archive-pagination {
+  order: 3;
+}
+
+.monitor-archive-record-panel {
+  margin-block-start: -6px;
+}
+
+.monitor-history-task-link:enabled:is(:hover, :focus-visible, .is-active) {
+  color: #8561ba;
+}
+
+.monitor-archive-record-panel .monitor-history-task-link:disabled {
+  color: #d64545;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  cursor: default;
+  opacity: 1;
+}
+
 .settings-inline-input-shell {
   height: auto;
   min-height: 0;
@@ -1728,6 +1751,35 @@ label {
   word-break: break-all;
   border: 1px solid var(--border-color);
 }
+
+.rule-expression {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  min-height: 20px;
+  color: var(--text-primary);
+}
+
+.rule-expression__term {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--text-secondary) 40%, transparent);
+  border-radius: 4px;
+}
+
+.rule-expression__operator {
+  color: #63b6ff;
+  font-weight: 700;
+}
+
+[data-theme='light'] .rule-expression__operator {
+  color: #075eae;
+}
+
 .symbol-tag {
   background-color: rgba(0, 0, 0, 0.2);
   border: 1px solid var(--border-color);
@@ -1952,6 +2004,17 @@ body.social-monitor-task-card-dragging .twitter-monitor-task-config__floating-to
   opacity: 0 !important;
   pointer-events: none !important;
   user-select: none;
+}
+
+.record-table-header {
+  --record-table-header-radius: 12px;
+  min-height: 38px;
+  border-radius: var(--record-table-header-radius);
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-card));
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
 }
 
 .simple-scrollbar {

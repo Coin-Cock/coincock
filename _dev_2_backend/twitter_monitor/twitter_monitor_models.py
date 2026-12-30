@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+from strategies.alert_modules.social_monitor_notifications import SocialMonitorNotification
 
 
 class TwitterAccountCreateRequest(BaseModel):
@@ -67,8 +68,9 @@ class TwitterMonitorTaskCreateRequest(BaseModel):
     twitter_activity_card_ids: List[str] = Field(default_factory=list, alias="twitterActivityCardIds")
     twitter_activity_user_ids: List[str] = Field(default_factory=list, alias="twitterActivityUserIds")
     twitter_activity_local_filters: Dict[str, Any] = Field(default_factory=dict, alias="twitterActivityLocalFilters")
+    twitter_activity_post_filter: Dict[str, Any] = Field(default_factory=dict, alias="twitterActivityPostFilter")
     twitter_activity_rule_preview: str = Field(default="", alias="twitterActivityRulePreview")
-    twitter_enable_message_record: bool = Field(default=False, alias="twitterEnableMessageRecord")
+    notification: SocialMonitorNotification = Field(default_factory=SocialMonitorNotification)
     twitter_enable_media: bool = Field(default=False, alias="twitterEnableMedia")
     twitter_task_limit_mode: str = Field(default="amount", alias="twitterTaskLimitMode")
     twitter_task_budget_amount: Optional[float] = Field(default=None, alias="twitterTaskBudgetAmount")
@@ -92,8 +94,9 @@ class TwitterMonitorTaskUpdateRequest(BaseModel):
     twitter_activity_card_ids: Optional[List[str]] = Field(default=None, alias="twitterActivityCardIds")
     twitter_activity_user_ids: Optional[List[str]] = Field(default=None, alias="twitterActivityUserIds")
     twitter_activity_local_filters: Optional[Dict[str, Any]] = Field(default=None, alias="twitterActivityLocalFilters")
+    twitter_activity_post_filter: Optional[Dict[str, Any]] = Field(default=None, alias="twitterActivityPostFilter")
     twitter_activity_rule_preview: Optional[str] = Field(default=None, alias="twitterActivityRulePreview")
-    twitter_enable_message_record: Optional[bool] = Field(default=None, alias="twitterEnableMessageRecord")
+    notification: Optional[SocialMonitorNotification] = None
     twitter_enable_media: Optional[bool] = Field(default=None, alias="twitterEnableMedia")
     twitter_task_limit_mode: Optional[str] = Field(default=None, alias="twitterTaskLimitMode")
     twitter_task_budget_amount: Optional[float] = Field(default=None, alias="twitterTaskBudgetAmount")

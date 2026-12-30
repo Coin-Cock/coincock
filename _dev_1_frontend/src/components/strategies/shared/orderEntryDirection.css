@@ -1,0 +1,70 @@
+.flex-1 {
+  flex: 1;
+  min-width: 0;
+}
+
+.split-labels-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 4px; /* 统一高度控制 */
+  align-items: center;
+  height: 17px; /* 强制高度与左侧对齐 */
+}
+.split-labels-row label {
+  margin-bottom: 0;
+  line-height: 17px; /* 垂直居中 */
+}
+.split-inputs-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  align-items: center;
+}
+.chase-pm-split-labels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 8px;
+  width: 100%;
+}
+.chase-pm-split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 8px;
+}
+.chase-pm-split-labels > label,
+.chase-pm-split-row > .segmented-control {
+  min-width: 0;
+}
+.chase-pm-split-row > .segmented-control {
+  width: 100%;
+}
+.pm-direction-control label,
+.pm-outcome-control label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.pm-direction-control input[value='BUY']:checked + label {
+  background-color: var(--accent-green) !important;
+  color: #fff !important;
+  box-shadow: none;
+}
+.pm-direction-control input[value='SELL']:checked + label {
+  background-color: var(--accent-red) !important;
+  color: #fff !important;
+  box-shadow: none;
+}
+.pm-outcome-control input[value='YES']:checked + label {
+  background-color: var(--accent-blue-base) !important;
+  color: #fff !important;
+  box-shadow: none;
+}
+.pm-outcome-control input[value='NO']:checked + label {
+  background-color: var(--accent-orange-base) !important;
+  color: #fff !important;
+  box-shadow: none;
+}

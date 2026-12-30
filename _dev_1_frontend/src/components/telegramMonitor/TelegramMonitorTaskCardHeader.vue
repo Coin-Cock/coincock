@@ -198,6 +198,7 @@ const saveAlias = () => {
           <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
         </svg>
       </button>
+      <slot name="end-actions" />
     </div>
     <div class="telegram-monitor-task-card-header__right">
       <button
@@ -258,7 +259,7 @@ const saveAlias = () => {
 }
 
 .telegram-monitor-task-card-header__left {
-  gap: 4.5px;
+  gap: var(--task-card-drawer-icon-gap);
 }
 
 .telegram-monitor-task-card-header__right {
@@ -449,7 +450,6 @@ const saveAlias = () => {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  margin-left: 3.5px;
 }
 
 .telegram-monitor-task-card-header__alias-btn {
@@ -473,7 +473,7 @@ const saveAlias = () => {
   position: relative;
   width: 13px;
   height: 13px;
-  margin-left: 1px;
+  margin-inline-start: -2px;
 }
 
 .telegram-monitor-task-card-header__copy-btn::after {

@@ -44,6 +44,10 @@
 .discord-monitor-page__tab-content {
   padding: 10px 14px 14px;
 }
+
+.social-monitor-order-panel > .discord-monitor-page__tab-content {
+  padding-inline: var(--order-entry-content-inset);
+}
 .discord-monitor-page__history-toolbar {
   display: flex;
   align-items: center;
@@ -81,10 +85,6 @@
 .discord-monitor-page__history-controls button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
-}
-.discord-monitor-page__history-footer {
-  color: var(--text-tertiary);
-  font-size: 11px;
 }
 .discord-monitor-page__loading {
   padding: 18px;

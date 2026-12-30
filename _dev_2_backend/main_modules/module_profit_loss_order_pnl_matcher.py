@@ -1,6 +1,6 @@
 """Fill-level matching for the order profit/loss system ledger."""
 
-from collections import deque
+from collections import defaultdict, deque
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -190,6 +190,33 @@ def history_match_keys(record: Dict[str, Any]) -> set[str]:
     return {"\x1f".join(("pnl", *_match_key(event))) for event in _iter_fill_events([record])}
 
 
+def iter_fifo_matches(events, match_key):
+    pools = defaultdict(lambda: (deque(), deque()))
+    for archive_order, event in enumerate(events):
+        entries, pending_exits = pools[match_key(event)]
+        if event["side"] == ENTRY:
+            entries.append((event, event["qty"], archive_order))
+        else:
+            pending_exits.append((event, event["qty"], archive_order, []))
+
+        while entries and pending_exits:
+            entry, available, entry_order = entries[0]
+            exit_event, remaining, exit_order, sources = pending_exits[0]
+            quantity = min(available, remaining)
+            entry_remaining = available - quantity
+            sources.append((entry, quantity, entry_remaining, entry_order < exit_order))
+            if entry_remaining:
+                entries[0] = (entry, entry_remaining, entry_order)
+            else:
+                entries.popleft()
+            if quantity < remaining:
+                pending_exits[0] = (exit_event, remaining - quantity, exit_order, sources)
+                continue
+
+            pending_exits.popleft()
+            yield exit_event, sources, event
+
+
 def build_order_pnl_records(
     all_history_records: Any,
     new_history_records: Any,
@@ -210,68 +237,48 @@ def build_order_pnl_records(
         for item in (existing_source_keys or set())
         if str(item or "").strip()
     }
-    pools = {_match_key(event): (deque(), deque()) for event in new_events}
+    groups = {_match_key(event) for event in new_events}
+    events = (event for event in _iter_fill_events(source_records) if _match_key(event) in groups)
     results: List[Dict[str, Any]] = []
 
     with localcontext() as context:
         context.prec = 50
-        for archive_order, event in enumerate(_iter_fill_events(source_records)):
-            pool = pools.get(_match_key(event))
-            if pool is None:
+        for exit_event, matches, completing_event in iter_fifo_matches(events, _match_key):
+            source_key = exit_event["source_key"]
+            if completing_event["source_history_record_id"] not in new_record_ids or source_key in used_source_keys:
                 continue
-            event["archive_order"] = archive_order
-            entries, pending_exits = pool
-            if event["side"] == ENTRY:
-                entries.append((event, event["qty"]))
-            else:
-                pending_exits.append((event, event["qty"], Decimal("0"), []))
-
-            while entries and pending_exits:
-                entry_event, available = entries[0]
-                exit_event, remaining, entry_cost, sources = pending_exits[0]
-                quantity = min(available, remaining)
-                entry_cost += quantity * entry_event["avg_price"]
-                entry_remaining = available - quantity
-                sources.append({
+            used_source_keys.add(source_key)
+            entry_cost = sum((quantity * entry["avg_price"] for entry, quantity, _, _ in matches), Decimal("0"))
+            sources = [
+                {
                     "reference": entry_event["source_reference"],
                     "direction": entry_event["direction"],
                     "instrument": entry_event["display_instrument"],
-                    "earlier": entry_event["archive_order"] < exit_event["archive_order"],
+                    "earlier": earlier,
                     "quantity": quantity,
                     "total_quantity": entry_event["qty"],
                     "remaining_quantity": entry_remaining,
-                })
-                if entry_remaining:
-                    entries[0] = (entry_event, entry_remaining)
-                else:
-                    entries.popleft()
-                if quantity < remaining:
-                    pending_exits[0] = (exit_event, remaining - quantity, entry_cost, sources)
-                    continue
-
-                pending_exits.popleft()
-                source_key = exit_event["source_key"]
-                if event["source_history_record_id"] not in new_record_ids or source_key in used_source_keys:
-                    continue
-                used_source_keys.add(source_key)
-                qty = exit_event["qty"]
-                realized_pnl = qty * exit_event["avg_price"] - entry_cost
-                if exit_event["pnl_mode"] == PNL_SHORT:
-                    realized_pnl = -realized_pnl
-                results.append({
-                    "source_history_record_id": exit_event["source_history_record_id"],
-                    "source_reference": exit_event["source_reference"],
-                    "sources": sources,
-                    "fill_sequence": exit_event["fill_sequence"],
-                    "source_history_order_pnl_key": source_key,
-                    "category": exit_event["category"],
-                    "direction": exit_event["direction"],
-                    "instrument": exit_event["display_instrument"],
-                    "record_time": exit_event["record_time"],
-                    "realized_pnl": realized_pnl,
-                    "matched_qty": qty,
-                    "entry_avg_price": entry_cost / qty,
-                    "exit_avg_price": exit_event["avg_price"],
-                })
+                }
+                for entry_event, quantity, entry_remaining, earlier in matches
+            ]
+            qty = exit_event["qty"]
+            realized_pnl = qty * exit_event["avg_price"] - entry_cost
+            if exit_event["pnl_mode"] == PNL_SHORT:
+                realized_pnl = -realized_pnl
+            results.append({
+                "source_history_record_id": exit_event["source_history_record_id"],
+                "source_reference": exit_event["source_reference"],
+                "sources": sources,
+                "fill_sequence": exit_event["fill_sequence"],
+                "source_history_order_pnl_key": source_key,
+                "category": exit_event["category"],
+                "direction": exit_event["direction"],
+                "instrument": exit_event["display_instrument"],
+                "record_time": exit_event["record_time"],
+                "realized_pnl": realized_pnl,
+                "matched_qty": qty,
+                "entry_avg_price": entry_cost / qty,
+                "exit_avg_price": exit_event["avg_price"],
+            })
 
     return results

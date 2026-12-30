@@ -1,7 +1,5 @@
-import { tGlobal } from '@/i18n'
+import { requestTaskNotificationPermission } from '@/components/shared/taskNotificationPermission'
 import { ALERT_AUDIO_FILES, DEFAULT_ALERT_AUDIO_FILE } from '@/constants/app/alertAudioFiles'
-import { isMobile } from '@/services/api/clientPlatform'
-import { requestMobileAlertPermission } from '../notifications/alertMobileDelivery'
 import { useMobileLayout } from '@/composables/app/useMobileLayout'
 import { readCustomSelectDefault } from '@/utils/customSelectDefault'
 
@@ -140,36 +138,8 @@ export function useAlertNotificationToggle(dependencies) {
 
   const alertToggleNotify = async () => {
     if (dependencies.isLocked('enableNotify')) return
-    if (isMobile && !dependencies.enableNotify.value) {
-      dependencies.enableNotify.value = await requestMobileAlertPermission()
-      return
-    }
-    if (!dependencies.enableNotify.value) {
-      if (!('Notification' in window))
-        return alert(
-          tGlobal(
-            'strategy.strategy_alert.dialog.current_browser_not_support_desktop_notifications',
-          ),
-        )
-      if (Notification.permission !== 'granted') {
-        try {
-          const permission = await Notification.requestPermission()
-          if (permission !== 'granted')
-            return alert(tGlobal('strategy.strategy_alert.dialog.notification_permission_denied'))
-        } catch (e) {
-          console.error(
-            tGlobal('strategy.strategy_alert.dialog.notification_permission_request_failed'),
-            e,
-          )
-          return alert(
-            tGlobal(
-              'strategy.strategy_alert.dialog.unable_request_notification_permission_non_https',
-            ),
-          )
-        }
-      }
-    }
     dependencies.enableNotify.value = !dependencies.enableNotify.value
+    if (dependencies.enableNotify.value) void requestTaskNotificationPermission()
   }
   return { alertToggleAudio, alertToggleNotify }
 }

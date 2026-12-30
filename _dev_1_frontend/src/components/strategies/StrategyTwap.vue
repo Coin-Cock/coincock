@@ -1,6 +1,7 @@
 <!-- src/components/strategies/StrategyTwap.vue -->
 <script setup>
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
 import { tGlobal } from '@/i18n'
 import { computed, watch, ref } from 'vue'
@@ -1082,7 +1083,7 @@ defineExpose({
           type="number"
           :value="amount"
           @input="update('amount', $event.target.value)"
-          @keydown.tab.prevent="emit('handleAmountTab')"
+          @keydown.tab="handlePositionDataAmountTab($event, () => emit('handleAmountTab'))"
           :placeholder="twapAmountPlaceholder"
           class="no-border"
           :disabled="isLocked('amount')"
@@ -1094,6 +1095,11 @@ defineExpose({
           @click="isPredictionMarket ? twapFillPmMaxShares() : emit('fillMax')"
           >MAX</span
         >
+        <GetPositionDataButton
+          v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showTwapAmountSlider && !isLocked('amount')"
+          :account-id="selectedAccount"
+          :market-type="marketType"
+        />
       </div>
     </div>
 
@@ -1449,7 +1455,6 @@ defineExpose({
   /* 仅作用于虚线框本身，不再通过容器 padding/margin 影响控件布局 */
   --twap-dashed-top: -8px;
   --twap-dashed-right: -8px;
-  --twap-dashed-bottom: -4px;
   --twap-dashed-left: calc(50% + (var(--twap-row-gap) / 2) - 8px);
   position: relative;
   padding: 0;
@@ -1539,7 +1544,7 @@ defineExpose({
 .twap-trigger-outline {
   top: var(--twap-dashed-top);
   right: var(--twap-dashed-right);
-  bottom: var(--twap-dashed-bottom);
+  bottom: var(--order-entry-outline-bottom);
   left: var(--twap-dashed-left);
   z-index: 0;
 }

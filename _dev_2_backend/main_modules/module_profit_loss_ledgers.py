@@ -1,6 +1,6 @@
 """Profit/loss ledger persistence and API operations."""
 
-from main_app.log_text import log_message
+from main_app.log_text import log_message, render_log_text
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from exchanges.utils import dlog
 from main_app.frontend_i18n import frontend_i18n as fi18n, parse_frontend_i18n
@@ -468,10 +468,6 @@ def _normalize_view(value: Any) -> str:
     return PROFIT_LOSS_LEDGER_VIEW_LEDGER
 
 
-def _normalize_search_keyword(value: Any) -> str:
-    return str(value or "").strip().casefold()
-
-
 def _normalize_label_key(value: Any) -> str:
     return str(value or "").strip().casefold()
 
@@ -516,17 +512,6 @@ def _record_sort_timestamp_ms(record: Dict[str, Any]) -> int:
     if not parsed:
         return 0
     return int(parsed.timestamp() * 1000)
-
-
-def _sort_aggregate_records(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return sorted(
-        items,
-        key=lambda item: (
-            _record_sort_timestamp_ms(item),
-            str(item.get("source_key") or ""),
-        ),
-        reverse=True,
-    )
 
 
 def _build_label_record_counts(records: List[Dict[str, Any]]) -> Dict[str, int]:
@@ -712,34 +697,64 @@ def _build_labels_by_id(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     }
 
 
-def _record_matches_search(
-    record: Dict[str, Any],
-    labels_by_id: Dict[str, Dict[str, Any]],
-    keyword: str,
-    search_label_keys: frozenset[str] = frozenset(),
-) -> bool:
-    if not keyword:
-        return True
-    if keyword in str(record.get("alias") or "").casefold():
-        return True
-    for label_id in record.get("label_ids") or []:
-        label = labels_by_id.get(str(label_id or "").strip())
-        if label:
-            label_key = _normalize_label_key(label.get("name"))
-            if keyword in label_key or label_key in search_label_keys:
-                return True
-    return False
+class LedgerFilter(BaseModel):
+    start: Optional[datetime] = None
+    end: Optional[datetime] = None
+    program: List[str] = Field(default_factory=list)
+    direction_labels: Dict[str, str] = Field(default_factory=dict)
+    language: str = "en"
 
+    def validate_query(self):
+        if any(bound is not None and bound.tzinfo is None for bound in (self.start, self.end)):
+            raise HTTPException(status_code=422)
+        if self.start and self.end and self.start >= self.end:
+            raise HTTPException(status_code=422)
+        depth = 0
+        for token in self.program:
+            if token in ("&&", "||"):
+                depth -= 1
+            elif token != "!":
+                depth += 1
+            if depth < 1 or not token:
+                raise HTTPException(status_code=422)
+        if depth > 1:
+            raise HTTPException(status_code=422)
 
-def _filter_records_by_search(
-    records: List[Dict[str, Any]],
-    labels_by_id: Dict[str, Dict[str, Any]],
-    keyword: str,
-    search_label_keys: frozenset[str],
-) -> List[Dict[str, Any]]:
-    if not keyword:
-        return records
-    return [record for record in records if _record_matches_search(record, labels_by_id, keyword, search_label_keys)]
+    def matches(self, record, labels_by_id):
+        if self.start or self.end:
+            timestamp = _parse_record_datetime(record.get("created_at"))
+            if not timestamp or (self.start and timestamp < self.start) or (self.end and timestamp >= self.end):
+                return False
+        if not self.program:
+            return True
+
+        alias = str(record.get("alias") or "")
+        if parse_frontend_i18n(alias):
+            try:
+                alias = render_log_text(alias, language="zh" if self.language == "zh" else "en")
+            except (KeyError, TypeError, RecursionError):
+                alias = ""
+        fields = [alias.casefold()]
+        for label_id in record.get("label_ids") or []:
+            label = labels_by_id.get(str(label_id))
+            if label:
+                name = str(label.get("name") or "")
+                if name in ORDER_PNL_DIRECTION_LABEL_KEYS:
+                    name = self.direction_labels.get(name, name)
+                fields.append(name.casefold())
+
+        stack = []
+        for token in self.program:
+            if token == "!":
+                stack[-1] = not stack[-1]
+            elif token in ("&&", "||"):
+                right = stack.pop()
+                left = stack.pop()
+                stack.append((left and right) if token == "&&" else (left or right))
+            else:
+                keyword = token.casefold()
+                stack.append(any(keyword in field for field in fields))
+        return stack[0]
 
 
 def _paginate_items(
@@ -756,7 +771,7 @@ def _paginate_items(
     normalized_target_record_id = str(target_record_id or "").strip()
     if normalized_target_record_id:
         for index, item in enumerate(items):
-            item_record_id = str((item or {}).get("id") or "").strip() if isinstance(item, dict) else ""
+            item_record_id = str(item[1].get("id") or "").strip()
             if item_record_id == normalized_target_record_id:
                 resolved_page = (index // page_size) + 1
                 break
@@ -769,17 +784,6 @@ def _paginate_items(
         "page_size": page_size,
         "total_records": total_records,
         "total_pages": total_pages,
-    }
-
-
-def _build_empty_record_page(page: int, page_size: int) -> Dict[str, Any]:
-    return {
-        "page": _normalize_page_number(page),
-        "page_size": _normalize_page_size(page_size),
-        "total_records": 0,
-        "total_pages": 1,
-        "unfiltered_total_records": 0,
-        "records": [],
     }
 
 
@@ -810,31 +814,6 @@ def _build_aggregate_record_response(
     }
 
 
-def _build_all_aggregate_records(
-    items: List[Dict[str, Any]],
-    *,
-    keyword: str,
-    search_label_keys: frozenset[str] = frozenset(),
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Decimal]:
-    aggregate_records: List[Dict[str, Any]] = []
-    raw_records: List[Dict[str, Any]] = []
-    initial_capital_total = Decimal("0")
-
-    for ledger in items:
-        if _normalize_include_in_all_stats(ledger.get("include_in_all_stats"), default=True) is False:
-            continue
-        initial_capital_total += _amount_text_to_decimal(ledger.get("initial_capital"))
-        labels_by_id = _build_labels_by_id(ledger)
-        for record in ledger.get("records") or []:
-            if not isinstance(record, dict):
-                continue
-            raw_records.append(record)
-            if _record_matches_search(record, labels_by_id, keyword, search_label_keys):
-                aggregate_records.append(_build_aggregate_record_response(ledger, record, labels_by_id))
-
-    return _sort_aggregate_records(aggregate_records), raw_records, initial_capital_total
-
-
 def _build_label_key_to_ids(ledger: Dict[str, Any]) -> Dict[str, List[str]]:
     label_key_to_ids: Dict[str, List[str]] = {}
     for label in ledger.get("labels") or []:
@@ -859,45 +838,40 @@ def _record_has_all_label_groups(record: Dict[str, Any], required_label_id_group
     return all(any(label_id in record_label_ids for label_id in group) for group in required_label_id_groups)
 
 
-def _build_label_aggregate_records(
-    items: List[Dict[str, Any]],
-    *,
-    label_keys: List[str],
-    keyword: str,
-    search_label_keys: frozenset[str] = frozenset(),
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Decimal]:
-    if not label_keys:
-        return [], [], Decimal("0")
-
-    aggregate_records: List[Dict[str, Any]] = []
-    raw_records: List[Dict[str, Any]] = []
-    initial_capital_total = Decimal("0")
-
+def _collect_view_records(items, view, active_ledger_id, label_keys, query):
+    records = []
+    total = 0
+    capital = Decimal("0")
     for ledger in items:
-        label_key_to_ids = _build_label_key_to_ids(ledger)
-        required_label_id_groups = [label_key_to_ids.get(label_key, []) for label_key in label_keys]
-        if any(not group for group in required_label_id_groups):
+        if view == PROFIT_LOSS_LEDGER_VIEW_LEDGER and ledger.get("id") != active_ledger_id:
             continue
-
-        labels_by_id = _build_labels_by_id(ledger)
-        matched_records = [
-            record
-            for record in ledger.get("records") or []
-            if isinstance(record, dict) and _record_has_all_label_groups(record, required_label_id_groups)
-        ]
-        if not matched_records:
+        if view == PROFIT_LOSS_LEDGER_VIEW_ALL and not _normalize_include_in_all_stats(
+            ledger.get("include_in_all_stats"), default=True
+        ):
             continue
+        candidates = _build_records_desc(ledger)
+        if view == PROFIT_LOSS_LEDGER_VIEW_LABEL:
+            ids = _build_label_key_to_ids(ledger)
+            groups = [ids.get(key, []) for key in label_keys]
+            candidates = [record for record in candidates if _record_has_all_label_groups(record, groups)]
+            if not candidates:
+                continue
 
-        initial_capital_total += _amount_text_to_decimal(ledger.get("initial_capital"))
-        raw_records.extend(matched_records)
-        for record in matched_records:
-            if _record_matches_search(record, labels_by_id, keyword, search_label_keys):
-                aggregate_records.append(_build_aggregate_record_response(ledger, record, labels_by_id))
+        capital += _amount_text_to_decimal(ledger.get("initial_capital"))
+        total += len(candidates)
+        labels = _build_labels_by_id(ledger)
+        for record in candidates:
+            if query.matches(record, labels):
+                records.append((ledger, record, labels))
 
-    return _sort_aggregate_records(aggregate_records), raw_records, initial_capital_total
+    if view != PROFIT_LOSS_LEDGER_VIEW_LEDGER:
+        records.sort(key=lambda item: (
+            _record_sort_timestamp_ms(item[1]), f"{item[0]['id']}:{item[1]['id']}"
+        ), reverse=True)
+    return records, total, capital
 
 
-def _build_chart_points(records: List[Dict[str, Any]], initial_capital: Any) -> List[Dict[str, Any]]:
+def _build_chart_points(records: List[Dict[str, Any]], initial_capital: Any, query: LedgerFilter) -> List[Dict[str, Any]]:
     record_points = []
     for record in records or []:
         if not isinstance(record, dict):
@@ -912,6 +886,24 @@ def _build_chart_points(records: List[Dict[str, Any]], initial_capital: Any) -> 
 
     record_points.sort(key=lambda item: item[0])
     initial_capital_decimal = _amount_text_to_decimal(initial_capital)
+    if query.start or query.end or query.program:
+        start = query.start or record_points[0][0]
+        end = query.end or record_points[-1][0]
+        # 按时间等距采样，保留区间两端和最后一笔，短区间也能展示日内变化。
+        span = end - start
+        steps = min(720, max(1, int(span.total_seconds())))
+        cumulative = Decimal("0")
+        index = 0
+        points = []
+        for step in range(steps + 1):
+            timestamp = end if step == steps else start + span * (step / steps)
+            while index < len(record_points) and record_points[index][0] <= timestamp:
+                cumulative += record_points[index][1]
+                index += 1
+            roi = cumulative / initial_capital_decimal * 100 if initial_capital_decimal > 0 else Decimal("0")
+            points.append({"timestamp": int(timestamp.timestamp() * 1000), "pnl": float(cumulative), "roi": float(roi)})
+        return points
+
     start_date = record_points[0][0].date()
     end_date = datetime.now(timezone.utc).date()
     cursor = start_date
@@ -989,8 +981,7 @@ def _build_response_from_items(
     view: Any = PROFIT_LOSS_LEDGER_VIEW_LEDGER,
     page: Any = 1,
     page_size: Any = PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT,
-    search: Any = "",
-    search_label_keys: Any = None,
+    query: Optional[LedgerFilter] = None,
     label_keys: Any = None,
     target_record_id: Any = None,
 ) -> Dict[str, Any]:
@@ -998,77 +989,31 @@ def _build_response_from_items(
     normalized_view = _normalize_view(view)
     normalized_page = _normalize_page_number(page)
     normalized_page_size = _normalize_page_size(page_size)
-    keyword = _normalize_search_keyword(search)
-    localized_label_keys = frozenset(_parse_label_keys(search_label_keys)).intersection(ORDER_PNL_DIRECTION_LABEL_KEYS)
+    query = query or LedgerFilter()
+    query.validate_query()
     normalized_label_keys = _parse_label_keys(label_keys)
     resolved_active_ledger_id = _resolve_active_ledger_id(sorted_items, active_ledger_id)
-    records_by_ledger_id: Dict[str, List[Dict[str, Any]]] = {}
-    record_page = _build_empty_record_page(normalized_page, normalized_page_size)
-    view_summary = _build_stats_payload("0", [])
-    chart_points: List[Dict[str, Any]] = []
-
-    if normalized_view == PROFIT_LOSS_LEDGER_VIEW_LEDGER:
-        active_item = _find_ledger_item_or_none(sorted_items, resolved_active_ledger_id)
-        if active_item is not None:
-            labels_by_id = _build_labels_by_id(active_item)
-            all_records_desc = _build_records_desc(active_item)
-            filtered_records = _filter_records_by_search(all_records_desc, labels_by_id, keyword, localized_label_keys)
-            page_records, page_meta = _paginate_items(
-                filtered_records,
-                normalized_page,
-                normalized_page_size,
-                target_record_id=target_record_id,
-            )
-            records_by_ledger_id[resolved_active_ledger_id] = page_records
-            record_page = {
-                **page_meta,
-                "unfiltered_total_records": len(all_records_desc),
-                "records": [_build_record_response(record) for record in page_records],
-            }
-            raw_records = [
-                record
-                for record in active_item.get("records") or []
-                if isinstance(record, dict)
-            ]
-            view_summary = _build_stats_payload(active_item.get("initial_capital"), raw_records)
-            chart_points = _build_chart_points(raw_records, active_item.get("initial_capital"))
-    elif normalized_view == PROFIT_LOSS_LEDGER_VIEW_ALL:
-        aggregate_records, raw_records, initial_capital_total = _build_all_aggregate_records(
-            sorted_items,
-            keyword=keyword,
-            search_label_keys=localized_label_keys,
-        )
-        page_records, page_meta = _paginate_items(
-            aggregate_records,
-            normalized_page,
-            normalized_page_size,
-        )
-        record_page = {
-            **page_meta,
-            "unfiltered_total_records": len(raw_records),
-            "records": page_records,
-        }
-        view_summary = _build_stats_payload(initial_capital_total, raw_records)
-        chart_points = _build_chart_points(raw_records, initial_capital_total)
-    else:
-        aggregate_records, raw_records, initial_capital_total = _build_label_aggregate_records(
-            sorted_items,
-            label_keys=normalized_label_keys,
-            keyword=keyword,
-            search_label_keys=localized_label_keys,
-        )
-        page_records, page_meta = _paginate_items(
-            aggregate_records,
-            normalized_page,
-            normalized_page_size,
-        )
-        record_page = {
-            **page_meta,
-            "unfiltered_total_records": len(raw_records),
-            "records": page_records,
-        }
-        view_summary = _build_stats_payload(initial_capital_total, raw_records)
-        chart_points = _build_chart_points(raw_records, initial_capital_total)
+    matches, total, capital = _collect_view_records(
+        sorted_items, normalized_view, resolved_active_ledger_id, normalized_label_keys, query
+    )
+    page_items, page_meta = _paginate_items(
+        matches, normalized_page, normalized_page_size, target_record_id=target_record_id
+    )
+    single = normalized_view == PROFIT_LOSS_LEDGER_VIEW_LEDGER
+    records_by_ledger_id = {}
+    if single:
+        records_by_ledger_id[resolved_active_ledger_id] = [record for _, record, _ in page_items]
+    record_page = {
+        **page_meta,
+        "unfiltered_total_records": total,
+        "records": [
+            _build_record_response(record) if single else _build_aggregate_record_response(ledger, record, labels)
+            for ledger, record, labels in page_items
+        ],
+    }
+    matched_records = [record for _, record, _ in matches]
+    view_summary = _build_stats_payload(capital, matched_records)
+    chart_points = _build_chart_points(matched_records, capital, query)
 
     return {
         "items": [
@@ -1084,7 +1029,6 @@ def _build_response_from_items(
         "view_summary": view_summary,
         "chart_points": chart_points,
         "label_keys": normalized_label_keys,
-        "search": str(search or "").strip(),
     }
 
 
@@ -1532,8 +1476,7 @@ def list_ledgers(
     view: Any = PROFIT_LOSS_LEDGER_VIEW_LEDGER,
     page: Any = 1,
     page_size: Any = PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT,
-    search: Any = "",
-    search_label_keys: Any = None,
+    query: Optional[LedgerFilter] = None,
     label_keys: Any = None,
     target_record_id: Any = None,
 ) -> Dict[str, Any]:
@@ -1545,8 +1488,7 @@ def list_ledgers(
             view=view,
             page=page,
             page_size=page_size,
-            search=search,
-            search_label_keys=search_label_keys,
+            query=query,
             label_keys=label_keys,
             target_record_id=target_record_id,
         )
@@ -2165,14 +2107,28 @@ def _error_to_status_code(detail: str) -> int:
 router = APIRouter()
 
 
+@router.post("/account/profit-loss-ledgers/query")
+def query_profit_loss_ledgers_api(
+    query: LedgerFilter,
+    ledger_id: Optional[str] = None,
+    view: str = PROFIT_LOSS_LEDGER_VIEW_LEDGER,
+    page: int = 1,
+    page_size: int = PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT,
+    label_keys: Optional[str] = None,
+    target_record_id: Optional[str] = None,
+):
+    return list_ledgers(
+        active_ledger_id=ledger_id, view=view, page=page, page_size=page_size,
+        query=query, label_keys=label_keys, target_record_id=target_record_id,
+    )
+
+
 @router.get("/account/profit-loss-ledgers")
 def list_profit_loss_ledgers_api(
     ledger_id: Optional[str] = None,
     view: str = PROFIT_LOSS_LEDGER_VIEW_LEDGER,
     page: int = 1,
     page_size: int = PROFIT_LOSS_LEDGER_RECORDS_PAGE_SIZE_DEFAULT,
-    search: str = "",
-    search_label_keys: Optional[str] = None,
     label_keys: Optional[str] = None,
     target_record_id: Optional[str] = None,
 ):
@@ -2181,8 +2137,6 @@ def list_profit_loss_ledgers_api(
         view=view,
         page=page,
         page_size=page_size,
-        search=search,
-        search_label_keys=search_label_keys,
         label_keys=label_keys,
         target_record_id=target_record_id,
     )

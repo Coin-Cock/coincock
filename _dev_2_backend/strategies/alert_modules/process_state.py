@@ -96,7 +96,7 @@ async def run_process_state(task_id, tasks_db, cancel_event, **params):
     task["_alert_trigger_limit"] = trigger_limit
     count, last_trigger = 0, None
     deadline = set_alert_expiry_deadline(task, params.get("expiry", "FOREVER"), time.time())
-    task.update(trigger_signal=False, error="", progress=frontend_i18n(PREFIX + "monitoring"))
+    task.update(error="", progress=frontend_i18n(PREFIX + "monitoring"))
     task["realtime_stats"] = {"process_current_state": previous, "trigger_count": 0, "query_count": 0}
     alert_log(task_id, log_message(
         'strategies_alert_modules_process_state.run_process_state_04',
@@ -146,11 +146,10 @@ async def run_process_state(task_id, tasks_db, cancel_event, **params):
                 if matched and (last_trigger is None or now - last_trigger >= cooldown):
                     count += 1
                     last_trigger = now
-                    task["trigger_signal"] = True
                     task["error"] = frontend_i18n(PREFIX + "triggered", {"before": previous, "after": current})
                     stats.update(trigger_count=count, last_trigger_ts=now,
                                  process_trigger_before=previous, process_trigger_after=current)
-                    record_alert_notification_event(task_id, params.get("enableNotify"), count)
+                    record_alert_notification_event(task_id, task, count)
                     alert_log(task_id, log_message(
                         'strategies_alert_modules_process_state.run_process_state_01',
                         f"{count}",

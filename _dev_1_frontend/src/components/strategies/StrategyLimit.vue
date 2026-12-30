@@ -1,6 +1,7 @@
 <!-- src/components/strategies/StrategyLimit.vue -->
 <script setup>
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import InstantOrderAction from '@/components/shared/InstantOrderAction.vue'
 import { useInstantOrder } from '@/components/strategies/composables/useInstantOrder'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
@@ -1065,8 +1066,7 @@ const limitHandleAmountTabKey = (event) => {
     limitHandlePmAmountTab(event)
     return
   }
-  event?.preventDefault()
-  emit('handleAmountTab')
+  handlePositionDataAmountTab(event, () => emit('handleAmountTab'))
 }
 
 const limitHandlePmAmountSliderChange = (pct) => {
@@ -2073,6 +2073,11 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
           <span v-if="isPredictionMarket && limitPmShowAmountMaxTools && !isLocked('amount')" class="max-btn" @click="limitFillPmMaxShares"
             >MAX</span
           >
+          <GetPositionDataButton
+            v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showSlider && !isLocked('amount')"
+            :account-id="selectedAccount"
+            :market-type="marketType"
+          />
         </div>
       </div>
     </div>

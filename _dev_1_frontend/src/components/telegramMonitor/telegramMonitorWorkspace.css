@@ -1,0 +1,94 @@
+.telegram-monitor-page__workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  order: 1;
+  padding: 10px 4px 0;
+  overflow: visible;
+}
+
+.telegram-monitor-tabs-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 28px;
+  padding: 0;
+  border-bottom: 1px solid var(--border-color);
+  background-color: transparent;
+  position: relative;
+}
+
+.telegram-monitor-tab {
+  display: block;
+  position: relative;
+  top: -8.5px;
+  margin: 0;
+  margin-bottom: -4px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: normal;
+  cursor: pointer;
+  transition: all 0.2s;
+  user-select: none;
+}
+
+.telegram-monitor-tab.first-tab {
+  margin-left: 4px;
+}
+
+.telegram-monitor-tab.active {
+  top: -8.5px;
+  z-index: 5;
+  border: 1px solid var(--border-color);
+  border-top: 2px solid var(--telegram-monitor-accent, #3390ec);
+  border-bottom: none;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 6px 0 0 var(--bg-card);
+}
+
+.telegram-monitor-tab.active::before,
+.telegram-monitor-tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  width: 6px;
+  height: 6px;
+  background-color: transparent;
+}
+
+.telegram-monitor-tab.active::before {
+  left: -6px;
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  border-bottom-right-radius: 6px;
+  box-shadow: 3px 3px 0 3px var(--bg-card);
+}
+
+.telegram-monitor-tab.active::after {
+  right: -6px;
+  border-left: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  border-bottom-left-radius: 6px;
+  box-shadow: -3px 3px 0 3px var(--bg-card);
+}
+
+.telegram-monitor-tab__label {
+  display: block;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.telegram-monitor-page__tab-content {
+  padding: 10px 14px 14px;
+}
+
+.social-monitor-order-panel > .telegram-monitor-page__tab-content {
+  padding-inline: var(--order-entry-content-inset);
+}

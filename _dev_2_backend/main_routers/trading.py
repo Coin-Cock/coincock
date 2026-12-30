@@ -241,11 +241,6 @@ async def delete_task_history_records_by_status(payload: HistoryRecordBatchDelet
     return await module_runtime.delete_task_history_records_by_status_api(payload.status, payload.tag)
 
 
-@router.post("/tasks/{task_id}/ack_alert")
-async def acknowledge_alert_api(task_id: str):
-    return await module_task.acknowledge_alert_api(task_id)
-
-
 @router.get("/tasks")
 async def get_tasks_status(active_only: bool = False):
     return await module_task.get_tasks_status(active_only=active_only)

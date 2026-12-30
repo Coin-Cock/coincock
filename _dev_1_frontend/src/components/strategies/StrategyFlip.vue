@@ -1,6 +1,7 @@
 <!-- src/components/strategies/StrategyFlip.vue -->
 <script setup>
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import { tGlobal } from '@/i18n'
 import { computed, ref, watch } from 'vue'
 import AmountSlider from '@/components/shared/AmountSlider.vue'
@@ -426,8 +427,13 @@ const handleSubmit = () => {
         </div>
         <div class="input-wrapper" :class="[{ 'suffix-input': showMaxBtn }, lockClass('amount')]">
           <OkxMarginModeButton />
-          <input autocomplete="off" v-number-input min="0" type="number" :value="amount" @input="update('amount', $event.target.value)" @keydown.tab.prevent="emit('handleAmountTab')" :placeholder="amountPlaceholder ?? (isFetchingPos && (!maxPosition || maxPosition == 0) ? '...' : showMaxBtn ? maxPosition : '0.00')" class="no-border" :disabled="isLocked('amount')" :style="mode === 'EMBEDDED' ? 'color: var(--accent-gold); font-weight: bold;' : ''" />
+          <input autocomplete="off" v-number-input min="0" type="number" :value="amount" @input="update('amount', $event.target.value)" @keydown.tab="handlePositionDataAmountTab($event, () => emit('handleAmountTab'))" :placeholder="amountPlaceholder ?? (isFetchingPos && (!maxPosition || maxPosition == 0) ? '...' : showMaxBtn ? maxPosition : '0.00')" class="no-border" :disabled="isLocked('amount')" :style="mode === 'EMBEDDED' ? 'color: var(--accent-gold); font-weight: bold;' : ''" />
           <span v-if="showMaxBtn && !isLocked('amount')" class="max-btn" @click="emit('fillMax')">MAX</span>
+          <GetPositionDataButton
+            v-if="mode !== 'EMBEDDED' && !isOpenMode && orderMode === 'BY_BASE' && !isLocked('amount')"
+            :account-id="selectedAccount"
+            market-type="FUTURES"
+          />
         </div>
       </div>
     </div>
@@ -525,7 +531,7 @@ const handleSubmit = () => {
 .amount-label-row .input-hint-text, .flip-amount-slider-row .input-hint-text { flex-shrink: 0; white-space: nowrap; }
 .flip-outline-block, .flip-outline-inline { padding: 0; margin-left: 0; width: 100%; margin-bottom: 20px; }
 .flip-outline-block > .form-row.no-bottom-gap { margin-bottom: 0; }
-.flip-outline-block > .dashed-outline { inset: -8px; }
+.flip-outline-block > .dashed-outline { inset: -8px -8px var(--order-entry-outline-bottom); }
 .flip-reverse-composite > :not(.flip-reverse-outline-svg) { position: relative; }
 .flip-reverse-bottom-row { align-items: flex-end; }
 .flip-submit-group { justify-content: flex-end; }

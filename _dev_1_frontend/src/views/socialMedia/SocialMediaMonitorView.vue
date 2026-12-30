@@ -1,17 +1,24 @@
 <script setup>
 import DockedPageMenu from '@/components/sidebar/DockedPageMenu.vue'
+import SidebarThemeIcon from '@/components/sidebar/icons/SidebarThemeIcon.vue'
 import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
+import { useMonitorPageLoad } from '@/composables/socialMedia/useMonitorPageLoad'
 import { tGlobal } from '@/i18n'
 import TelegramMonitorAccountSelector from '@/components/telegramMonitor/TelegramMonitorAccountSelector.vue'
 import TelegramMonitorCardsPanel from '@/components/telegramMonitor/TelegramMonitorCardsPanel.vue'
 import TelegramMonitorChatHistoryView from '@/components/telegramMonitor/TelegramMonitorChatHistoryView.vue'
+import TelegramPastMessages from '@/components/telegramMonitor/TelegramPastMessages.vue'
+import MonitorArchiveStorageNote from '@/components/socialMedia/MonitorArchiveStorageNote.vue'
 import TelegramMonitorObjectCaptureView from '@/components/telegramMonitor/TelegramMonitorObjectCaptureView.vue'
 import TelegramMonitorStatusCard from '@/components/telegramMonitor/TelegramMonitorStatusCard.vue'
 import TelegramMonitorTaskConfigView from '@/components/telegramMonitor/TelegramMonitorTaskConfigView.vue'
+import { useTelegramChatHistoryTheme } from '@/components/telegramMonitor/useTelegramChatHistoryTheme'
 import DiscordMonitorView from '@/components/discordMonitor/DiscordMonitorView.vue'
 import TwitterMonitorView from '@/components/twitterMonitor/TwitterMonitorView.vue'
+import KolHistoryView from '@/components/kolHistory/KolHistoryView.vue'
+import { provideKolHistory, useKolTarget } from '@/components/kolHistory/useKolHistory'
 import UnderConstructionPage from '@/components/shared/UnderConstructionPage.vue'
 import {
   TWITTER_PAGES_AVAILABLE,
@@ -23,6 +30,7 @@ import {
   createTelegramMonitorCard,
   deleteTelegramMonitorCardAvatar,
   deleteTelegramMonitorCard,
+  hasTelegramPastMessages,
   downloadTelegramMonitorCardAvatar,
   fetchTelegramMonitorCards,
   getTelegramMonitorCardAvatarObjectUrl,
@@ -51,6 +59,7 @@ const SOCIAL_MEDIA_MONITOR_PLATFORM_STORAGE_KEY = 'trade_social_media_monitor_pl
 const SOCIAL_MEDIA_MONITOR_PLATFORM_TELEGRAM = 'telegram'
 const SOCIAL_MEDIA_MONITOR_PLATFORM_TWITTER = 'twitter'
 const SOCIAL_MEDIA_MONITOR_PLATFORM_DISCORD = 'discord'
+const SOCIAL_MEDIA_MONITOR_PLATFORM_KOL = 'kol'
 const TELEGRAM_MONITOR_CHAT_RECORD_DEFAULT_MAX = 10000
 const TELEGRAM_MONITOR_CHAT_RECORD_DEFAULT_MAX_TEXT = String(TELEGRAM_MONITOR_CHAT_RECORD_DEFAULT_MAX)
 const TELEGRAM_MONITOR_CHAT_STORAGE_WARNING_BYTES = 128 * 1024 * 1024
@@ -67,6 +76,7 @@ const TELEGRAM_MONITOR_TABS = Object.freeze([
     id: 'history',
     labelKey: 'ui.app.text.telegram_monitor_tab_history',
   },
+  { id: 'past', labelKey: 'ui.app.text.telegram_past_tab' },
 ])
 
 const SOCIAL_MEDIA_MONITOR_PLATFORM_TABS = Object.freeze([
@@ -82,17 +92,23 @@ const SOCIAL_MEDIA_MONITOR_PLATFORM_TABS = Object.freeze([
     id: SOCIAL_MEDIA_MONITOR_PLATFORM_TELEGRAM,
     labelKey: 'ui.app.text.social_media_monitor_platform_telegram',
   },
+  {
+    id: SOCIAL_MEDIA_MONITOR_PLATFORM_KOL,
+    labelKey: 'ui.app.text.kol_history_title',
+  },
 ])
 
-const { selectNav } = useSidebarNavigation()
+const { activeNavId, selectNav } = useSidebarNavigation()
 const {
   telegramMonitorEnabled,
   telegramMonitorRunning,
-  telegramMonitorRuntimeLoading,
+  telegramMonitorRuntimeReady,
   ensureTelegramMonitorRuntimeLoaded,
+  loadTelegramMonitorRuntime,
   setTelegramMonitorEnabled,
 } = useTelegramMonitorRuntimeSettings()
 const { ensureTelegramMonitorLogSettingsLoaded } = useTelegramMonitorLogSettings()
+const { chatHistoryTheme, cycleChatHistoryTheme } = useTelegramChatHistoryTheme()
 
 const telegramAccounts = ref([])
 const telegramAccountRows = ref([])
@@ -100,8 +116,9 @@ const telegramCards = ref({ groups: [], channels: [], privateChats: [], bots: []
 const telegramCardInUseIds = ref([])
 const telegramAvatarUrls = ref({})
 const selectedTelegramAccountId = ref('')
-const activeTabId = ref('capture')
-const pageLoading = ref(false)
+const activeTabId = ref(readStoredActiveTab())
+const telegramRuntimeLoadFailed = ref(false)
+const telegramPageDataLoadFailed = ref(false)
 const telegramMonitorPageDataLoaded = ref(false)
 const serviceStarting = ref(false)
 const chatHistoryLoading = ref(false)
@@ -114,10 +131,13 @@ const chatRecordStorageUsage = ref({ recordBytes: 0, mediaBytes: 0, totalBytes: 
 const captureViewRef = ref(null)
 const taskConfigViewRef = ref(null)
 const chatHistoryViewRef = ref(null)
+const pastToolbar = ref(null)
 const cardsPanelRef = ref(null)
+const twitterViewRef = ref(null)
+const discordViewRef = ref(null)
 const downloadingAvatarCardIds = ref([])
-const activeMonitorPlatformId = ref(SOCIAL_MEDIA_MONITOR_PLATFORM_TWITTER)
-let pageDataLoadSeq = 0
+const activeMonitorPlatformId = ref(readStoredMonitorPlatform())
+let disposed = false
 let avatarUrlLoadSeq = 0
 let optimisticTelegramMonitorCardSeq = 0
 
@@ -127,10 +147,7 @@ const authorizedTelegramAccounts = computed(() =>
 
 const hasAuthorizedTelegramAccounts = computed(() => authorizedTelegramAccounts.value.length > 0)
 const telegramMonitorPageDataReady = computed(
-  () =>
-    telegramMonitorEnabled.value &&
-    telegramMonitorRunning.value &&
-    !telegramMonitorRuntimeLoading.value,
+  () => telegramMonitorEnabled.value && telegramMonitorRunning.value,
 )
 const canSaveChatRecordMax = computed(() => (
   !chatRecordSettingsLoading.value
@@ -270,7 +287,7 @@ const refreshTelegramAvatarUrls = async () => {
   telegramAvatarUrls.value = Object.fromEntries(entries.filter(Boolean))
 }
 
-const readStoredActiveTab = () => {
+function readStoredActiveTab() {
   try {
     const value = String(localStorage.getItem(TELEGRAM_MONITOR_ACTIVE_TAB_STORAGE_KEY) || '').trim()
     return TELEGRAM_MONITOR_TABS.some((tab) => tab.id === value) ? value : 'capture'
@@ -279,7 +296,7 @@ const readStoredActiveTab = () => {
   }
 }
 
-const readStoredMonitorPlatform = () => {
+function readStoredMonitorPlatform() {
   try {
     const value = String(localStorage.getItem(SOCIAL_MEDIA_MONITOR_PLATFORM_STORAGE_KEY) || '').trim()
     return SOCIAL_MEDIA_MONITOR_PLATFORM_TABS.some((tab) => tab.id === value)
@@ -421,7 +438,7 @@ const syncSelectedAccount = () => {
 }
 
 const clearTelegramMonitorPageData = () => {
-  pageDataLoadSeq += 1
+  cancelPageLoad()
   avatarUrlLoadSeq += 1
   telegramAccounts.value = []
   telegramAccountRows.value = []
@@ -429,51 +446,61 @@ const clearTelegramMonitorPageData = () => {
   telegramCardInUseIds.value = []
   telegramAvatarUrls.value = {}
   selectedTelegramAccountId.value = ''
-  pageLoading.value = false
+  telegramPageDataLoadFailed.value = false
   telegramMonitorPageDataLoaded.value = false
   revokeAllTelegramMonitorAvatarObjectUrls()
 }
 
-const loadTelegramMonitorPageData = async () => {
-  if (!telegramMonitorPageDataReady.value) return
-  const loadSeq = pageDataLoadSeq + 1
-  pageDataLoadSeq = loadSeq
-  pageLoading.value = true
+const { load: loadTelegramMonitorPageData, loading: pageLoading, cancel: cancelPageLoad } = useMonitorPageLoad(async (signal) => {
+  if (!isTelegramMonitorPlatform.value || !telegramMonitorPageDataReady.value) return
+  telegramPageDataLoadFailed.value = false
   try {
     const [accountsSnapshot, cardsSnapshot, tasksSnapshot] = await Promise.all([
-      fetchTelegramAccounts(),
-      fetchTelegramMonitorCards(),
-      fetchTelegramMonitorTasks(),
+      fetchTelegramAccounts(signal),
+      fetchTelegramMonitorCards(signal),
+      fetchTelegramMonitorTasks(signal),
     ])
-    if (loadSeq !== pageDataLoadSeq || !telegramMonitorPageDataReady.value) return
+    if (signal.aborted || !telegramMonitorPageDataReady.value) return
     telegramAccounts.value = accountsSnapshot.accounts
     telegramAccountRows.value = accountsSnapshot.rows
     telegramCards.value = cardsSnapshot
     telegramCardInUseIds.value = collectTelegramMonitorCardInUseIds(tasksSnapshot)
     syncSelectedAccount()
     telegramMonitorPageDataLoaded.value = true
-  } catch (error) {
-    const message = getMonitorCredentialErrorMessage(error)
-    if (!message) throw error
-    if (loadSeq === pageDataLoadSeq && telegramMonitorPageDataReady.value) window.alert(message)
-  } finally {
-    if (loadSeq === pageDataLoadSeq) {
-      pageLoading.value = false
+  } catch {
+    if (!signal.aborted && telegramMonitorPageDataReady.value) {
+      telegramPageDataLoadFailed.value = true
     }
+  }
+})
+
+const openTelegramMonitor = async (retry = false) => {
+  telegramRuntimeLoadFailed.value = false
+  try {
+    if (retry) await loadTelegramMonitorRuntime()
+    else await ensureTelegramMonitorRuntimeLoaded()
+  } catch {
+    telegramRuntimeLoadFailed.value = true
+    return
+  }
+  await loadTelegramMonitorPageData()
+  if (!disposed && isTelegramMonitorPlatform.value && activeTabId.value === 'history') {
+    await loadChatRecordSettings().catch(() => {})
   }
 }
 
 const handleStartTelegramService = async () => {
   if (serviceStarting.value) return
   serviceStarting.value = true
+  telegramRuntimeLoadFailed.value = false
   try {
     await setTelegramMonitorEnabled(true)
-    await ensureTelegramMonitorLogSettingsLoaded()
+    await ensureTelegramMonitorLogSettingsLoaded().catch(() => {})
     await loadTelegramMonitorPageData()
   } catch (error) {
     const message = getMonitorCredentialErrorMessage(error)
-    if (!message) throw error
-    window.alert(message)
+    if (message) window.alert(message)
+    telegramRuntimeLoadFailed.value = true
   } finally {
     serviceStarting.value = false
   }
@@ -490,6 +517,7 @@ const handleSelectAccount = (accountId) => {
 
 const handleSelectTab = async (tabId) => {
   if (!TELEGRAM_MONITOR_TABS.some((tab) => tab.id === tabId)) return
+  const alreadySelected = activeTabId.value === tabId
   activeTabId.value = tabId
   if (tabId === 'capture') {
     if (telegramMonitorPageDataReady.value) {
@@ -500,15 +528,42 @@ const handleSelectTab = async (tabId) => {
   }
   if (tabId === 'history') {
     loadChatRecordSettings().catch(() => {})
-    await nextTick()
-    chatHistoryViewRef.value?.refresh?.()
+    if (alreadySelected) chatHistoryViewRef.value?.refresh?.()
   }
 }
 
+const discordKolCardsOnly = ref(false)
 const handleSelectMonitorPlatform = (platformId) => {
   if (!SOCIAL_MEDIA_MONITOR_PLATFORM_TABS.some((tab) => tab.id === platformId)) return
+  discordKolCardsOnly.value = false
   activeMonitorPlatformId.value = platformId
 }
+
+const kol = provideKolHistory(() => {
+  handleSelectMonitorPlatform(SOCIAL_MEDIA_MONITOR_PLATFORM_KOL)
+}, (target) => {
+  discordKolCardsOnly.value = target.platform === 'discord' && !DISCORD_PAGES_AVAILABLE
+  activeMonitorPlatformId.value = target.platform
+  if (target.platform === 'telegram') {
+    if (target.account_id) selectedTelegramAccountId.value = target.account_id
+    activeTabId.value = target.tab
+  }
+})
+
+watch(
+  () => activeNavId.value === 'social-media-monitor' &&
+    activeMonitorPlatformId.value === SOCIAL_MEDIA_MONITOR_PLATFORM_KOL &&
+    kol.tab.value === 'detail',
+  (isViewingKolDetails) => {
+    if (!isViewingKolDetails) kol.source.value = null
+  },
+  { flush: 'sync' },
+)
+
+watch([kol.target, () => telegramMonitorPageDataLoaded.value], ([target, loaded]) => {
+  if (!loaded || target?.platform !== 'telegram' || !target.account_id) return
+  if (!authorizedTelegramAccounts.value.some(account => account.id === target.account_id)) kol.missingTarget(target)
+})
 
 const handleRefreshChatHistory = () => {
   chatHistoryViewRef.value?.refresh?.()
@@ -555,6 +610,12 @@ const handleLocateTelegramMonitorCard = async (record) => {
   await nextTick()
   cardsPanelRef.value?.focusCard?.(telegramCardId, sectionId, true)
 }
+
+useKolTarget('telegram', 'capture', async ({ card_id }) => {
+  if (!findTelegramMonitorCardSection(card_id)) return false
+  await handleLocateTelegramMonitorCard({ telegram_sender_card_id: card_id })
+  return true
+}, () => isTelegramMonitorPlatform.value && activeTabId.value === 'capture' && Boolean(cardsPanelRef.value), kol)
 
 const refreshCards = async () => {
   const [cardsSnapshot, tasksSnapshot] = await Promise.all([
@@ -605,10 +666,16 @@ const handleRenameCard = async ({ telegramCardId, nickname }) => {
 
 const handleDeleteCard = async (telegramCardId) => {
   try {
-    await deleteTelegramMonitorCard(telegramCardId)
+    const confirmPast = findTelegramMonitorCardSection(telegramCardId) === 'privateChats'
+      && await hasTelegramPastMessages(telegramCardId)
+    const key = confirmPast ? 'telegram_past_delete_card' : 'telegram_monitor_card_delete_confirm'
+    if (!window.confirm(tGlobal('ui.app.text.' + key))) return
+    await deleteTelegramMonitorCard(telegramCardId, confirmPast)
     await refreshCards()
   } catch (error) {
     const detail = error?.response?.data?.detail
+    if (detail === 'confirm_past') return handleDeleteCard(telegramCardId)
+    if (detail === 'busy') return window.alert(tGlobal('ui.app.text.telegram_past_busy'))
     if (String(detail || '').includes('telegram_monitor_card_in_use')) {
       window.alert(tGlobal('ui.app.text.telegram_monitor_card_delete_in_use'))
       return
@@ -641,40 +708,43 @@ const handleDeleteCardAvatar = async (telegramCardId) => {
 
 watch(activeTabId, persistActiveTab)
 watch(activeMonitorPlatformId, persistMonitorPlatform)
+watch(isTelegramMonitorPlatform, (active) => {
+  if (active) void openTelegramMonitor()
+})
 watch(selectedTelegramAccountId, persistSelectedAccount)
 watch(telegramCards, () => {
   refreshTelegramAvatarUrls().catch(() => {})
 }, { deep: true, immediate: true })
 
-watch(
-  [telegramMonitorEnabled, telegramMonitorRunning, telegramMonitorRuntimeLoading],
-  ([enabled]) => {
-    if (!enabled) {
-      clearTelegramMonitorPageData()
-      return
-    }
-    if (telegramMonitorPageDataReady.value) {
-      loadTelegramMonitorPageData()
-    }
-  },
-)
+watch([telegramMonitorEnabled, telegramMonitorRunning], ([enabled, running]) => {
+  if (!enabled) {
+    clearTelegramMonitorPageData()
+    return
+  }
+  if (!running || serviceStarting.value) return
+  telegramRuntimeLoadFailed.value = false
+  void loadTelegramMonitorPageData()
+})
 
-onMounted(async () => {
-  activeMonitorPlatformId.value = readStoredMonitorPlatform()
-  activeTabId.value = readStoredActiveTab()
-  await ensureTelegramMonitorRuntimeLoaded()
-  await loadTelegramMonitorPageData()
-  if (activeTabId.value === 'history') await loadChatRecordSettings().catch(() => {})
+onMounted(() => {
+  const profiles = kol.refresh()
+  if (activeMonitorPlatformId.value === SOCIAL_MEDIA_MONITOR_PLATFORM_KOL) return profiles
+  if (isTelegramMonitorPlatform.value) return openTelegramMonitor()
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   avatarUrlLoadSeq += 1
   revokeAllTelegramMonitorAvatarObjectUrls()
 })
-useHotkeyPageTarget('social-media-monitor', (id) => {
+useHotkeyPageTarget('social-media-monitor', async (id) => {
   const [platform, tab] = id.split(':')
   handleSelectMonitorPlatform(platform)
+  await nextTick()
+  if (activeMonitorPlatformId.value !== platform) return
   if (platform === 'telegram') void handleSelectTab(tab)
+  if (platform === 'twitter') void twitterViewRef.value?.selectTab(tab)
+  if (platform === 'discord') void discordViewRef.value?.selectTab(tab)
 })
 </script>
 
@@ -697,11 +767,26 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
       </DockedPageMenu>
 
       <div
-        v-show="isTelegramMonitorPlatform"
-        class="layout-docked-aside__main telegram-monitor-page__main"
+        v-if="isTelegramMonitorPlatform"
+        class="layout-docked-aside__main social-media-monitor-platform telegram-monitor-page__main"
       >
         <TelegramMonitorStatusCard
-          v-if="!telegramMonitorEnabled"
+          v-if="telegramRuntimeLoadFailed"
+          title-key="ui.app.text.telegram_monitor_runtime_load_failed_title"
+          body-key="ui.app.text.telegram_monitor_runtime_load_failed_body"
+          button-key="ui.app.text.telegram_monitor_capture_refresh_button"
+          @action="openTelegramMonitor(true)"
+        />
+
+        <section
+          v-else-if="!telegramMonitorRuntimeReady || serviceStarting"
+          class="trade-panel telegram-monitor-page__loading"
+        >
+          {{ $t('ui.app.text.loading') }}
+        </section>
+
+        <TelegramMonitorStatusCard
+          v-else-if="!telegramMonitorEnabled"
           title-key="ui.app.text.social_accounts_telegram_service_notice_title"
           body-key="ui.app.text.social_accounts_telegram_service_notice_body"
           button-key="ui.app.text.social_accounts_telegram_service_start_button"
@@ -710,23 +795,41 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
         />
 
         <TelegramMonitorStatusCard
-          v-else-if="
-            telegramMonitorRunning &&
-            telegramMonitorPageDataLoaded &&
-            !hasAuthorizedTelegramAccounts
-          "
+          v-else-if="!telegramMonitorRunning"
+          title-key="ui.app.text.telegram_monitor_runtime_stopped_title"
+          body-key="ui.app.text.telegram_monitor_runtime_stopped_body"
+          button-key="ui.app.text.social_accounts_telegram_service_start_button"
+          :busy="serviceStarting"
+          @action="handleStartTelegramService"
+        />
+
+        <TelegramMonitorStatusCard
+          v-else-if="telegramPageDataLoadFailed && !telegramMonitorPageDataLoaded"
+          title-key="ui.app.text.telegram_monitor_page_data_failed_title"
+          body-key="ui.app.text.telegram_monitor_page_data_failed_body"
+          button-key="ui.app.text.telegram_monitor_capture_refresh_button"
+          :busy="pageLoading"
+          @action="loadTelegramMonitorPageData"
+        />
+
+        <section v-else-if="!telegramMonitorPageDataLoaded" class="trade-panel telegram-monitor-page__loading">
+          {{ $t('ui.app.text.loading') }}
+        </section>
+
+        <TelegramMonitorStatusCard
+          v-else-if="!hasAuthorizedTelegramAccounts"
           title-key="ui.app.text.telegram_monitor_no_account_title"
           body-key="ui.app.text.telegram_monitor_no_account_body"
           button-key="ui.app.text.telegram_monitor_go_account_button"
           @action="handleGoTelegramAccounts"
         />
 
-        <template v-else-if="telegramMonitorRunning && hasAuthorizedTelegramAccounts">
+        <template v-else>
           <div
             id="telegram-monitor-task-groups-anchor"
             class="telegram-monitor-page__task-groups-anchor"
           ></div>
-          <section class="trade-panel telegram-monitor-page__workspace">
+          <section class="trade-panel telegram-monitor-page__workspace" :class="{ 'social-monitor-order-panel': activeTabId === 'tasks' }">
             <TelegramMonitorAccountSelector
               :accounts="authorizedTelegramAccounts"
               :rows="telegramAccountRows"
@@ -811,6 +914,15 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
                 <div class="telegram-monitor-page__history-tools-right">
                   <button
                     type="button"
+                    class="telegram-monitor-page__history-refresh-btn telegram-monitor-page__history-theme-btn"
+                    :title="$t('ui.app.text.telegram_monitor_history_theme_toggle')"
+                    :aria-label="$t('ui.app.text.telegram_monitor_history_theme_toggle')"
+                    @click="cycleChatHistoryTheme"
+                  >
+                    <SidebarThemeIcon :theme="chatHistoryTheme" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
                     class="telegram-monitor-page__history-refresh-btn telegram-monitor-page__history-clear-btn"
                     :disabled="chatRecordClearing || chatHistoryLoading"
                     @click="handleClearChatRecords"
@@ -827,11 +939,21 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
                   </button>
                 </div>
               </div>
+              <div v-if="activeTabId === 'past'" ref="pastToolbar"></div>
+              <MonitorArchiveStorageNote
+                v-if="activeTabId === 'history'"
+                notice-key="ui.app.text.telegram_monitor_history_media_delete_notice"
+                :usage="formattedChatRecordStorageUsage"
+                :warning="isChatRecordStorageWarning"
+              />
             </div>
           </section>
+          <TelegramPastMessages v-if="activeTabId === 'past'" :toolbar="pastToolbar"
+            :cards="telegramCards" :avatar-urls="telegramAvatarUrls" :account="selectedTelegramAccountId" />
           <TelegramMonitorChatHistoryView
             v-if="activeTabId === 'history'"
             ref="chatHistoryViewRef"
+            :theme="chatHistoryTheme"
             :selected-account-id="selectedTelegramAccountId"
             :cards="telegramCards"
             :avatar-urls="telegramAvatarUrls"
@@ -840,36 +962,27 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
             @locate-card="handleLocateTelegramMonitorCard"
             @storage-usage-change="handleChatRecordStorageUsageChange"
           />
-          <div v-if="activeTabId === 'history'" class="telegram-monitor-page__history-footer">
-            <span class="telegram-monitor-page__history-footer-text">
-              {{ $t('ui.app.text.telegram_monitor_history_media_delete_notice') }}
-            </span>
-            <span
-              class="telegram-monitor-page__history-footer-text telegram-monitor-page__history-storage-usage"
-              :class="{ 'is-warning': isChatRecordStorageWarning }"
-            >
-              {{ $t('ui.app.text.telegram_monitor_history_storage_usage_param0', { p0: formattedChatRecordStorageUsage }) }}
-            </span>
-          </div>
         </template>
-        <section v-else class="trade-panel telegram-monitor-page__loading">
-          {{ $t('ui.app.text.loading') }}
-        </section>
       </div>
+      <KolHistoryView
+        v-if="activeMonitorPlatformId === SOCIAL_MEDIA_MONITOR_PLATFORM_KOL"
+        class="layout-docked-aside__main social-media-monitor-platform"
+      />
       <TwitterMonitorView
-        v-if="TWITTER_PAGES_AVAILABLE"
-        v-show="isTwitterMonitorPlatform"
-        class="layout-docked-aside__main"
+        v-if="isTwitterMonitorPlatform && TWITTER_PAGES_AVAILABLE"
+        ref="twitterViewRef"
+        class="layout-docked-aside__main social-media-monitor-platform"
       />
       <DiscordMonitorView
-        v-if="DISCORD_PAGES_AVAILABLE"
-        v-show="isDiscordMonitorPlatform"
-        class="layout-docked-aside__main"
+        v-if="isDiscordMonitorPlatform && (DISCORD_PAGES_AVAILABLE || discordKolCardsOnly)"
+        ref="discordViewRef"
+        :kol-cards-only="discordKolCardsOnly"
+        class="layout-docked-aside__main social-media-monitor-platform"
       />
       <UnderConstructionPage
         v-if="
           (isTwitterMonitorPlatform && !TWITTER_PAGES_AVAILABLE) ||
-          (isDiscordMonitorPlatform && !DISCORD_PAGES_AVAILABLE)
+          (isDiscordMonitorPlatform && !DISCORD_PAGES_AVAILABLE && !discordKolCardsOnly)
         "
         class="layout-docked-aside__main"
       />
@@ -877,7 +990,12 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
   </div>
 </template>
 
+<style scoped src="@/components/telegramMonitor/telegramMonitorWorkspace.css"></style>
 <style scoped>
+.social-media-monitor-platform {
+  isolation: isolate;
+}
+
 .telegram-monitor-page__main {
   display: flex;
   flex-direction: column;
@@ -885,101 +1003,9 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
   min-width: 0;
 }
 
-.telegram-monitor-page__workspace {
-  --telegram-monitor-accent: #3390ec;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  order: 1;
-  padding: 10px 4px 0;
-  overflow: visible;
-}
-
 .telegram-monitor-page__task-groups-anchor {
   order: 2;
   width: 100%;
-}
-
-.telegram-monitor-tabs-bar {
-  display: flex;
-  align-items: flex-end;
-  height: 28px;
-  padding: 0;
-  border-bottom: 1px solid var(--border-color);
-  background-color: transparent;
-  position: relative;
-}
-
-.telegram-monitor-tab {
-  display: block;
-  position: relative;
-  top: -8.5px;
-  margin: 0;
-  margin-bottom: -4px;
-  padding: 4px 12px;
-  border: none;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: normal;
-  cursor: pointer;
-  transition: all 0.2s;
-  user-select: none;
-}
-
-.telegram-monitor-tab.first-tab {
-  margin-left: 4px;
-}
-
-.telegram-monitor-tab.active {
-  top: -8.5px;
-  z-index: 5;
-  border: 1px solid var(--border-color);
-  border-top: 2px solid var(--telegram-monitor-accent);
-  border-bottom: none;
-  background-color: var(--bg-card);
-  color: var(--text-primary);
-  box-shadow: 0 6px 0 0 var(--bg-card);
-}
-
-.telegram-monitor-tab.active::before,
-.telegram-monitor-tab.active::after {
-  content: '';
-  position: absolute;
-  bottom: -5px;
-  width: 6px;
-  height: 6px;
-  background-color: transparent;
-}
-
-.telegram-monitor-tab.active::before {
-  left: -6px;
-  border-right: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
-  border-bottom-right-radius: 6px;
-  box-shadow: 3px 3px 0 3px var(--bg-card);
-}
-
-.telegram-monitor-tab.active::after {
-  right: -6px;
-  border-left: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
-  border-bottom-left-radius: 6px;
-  box-shadow: -3px 3px 0 3px var(--bg-card);
-}
-
-.telegram-monitor-tab__label {
-  display: block;
-  max-width: 128px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.telegram-monitor-page__tab-content {
-  padding: 10px 14px 14px;
 }
 
 .telegram-monitor-page__history-toolbar {
@@ -1049,6 +1075,19 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
   padding: 3px 12px;
 }
 
+.telegram-monitor-page__history-theme-btn {
+  width: 24px;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.telegram-monitor-page__history-theme-btn :deep(svg) {
+  width: 14px;
+  height: 14px;
+}
+
 .telegram-monitor-page__history-max-label {
   flex: 0 0 auto;
   color: var(--text-secondary);
@@ -1080,45 +1119,6 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
   color: var(--text-secondary);
   font-size: 11px;
   flex-shrink: 0;
-}
-
-.telegram-monitor-page__history-footer {
-  order: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  margin-top: -6px;
-  padding: 0;
-  box-sizing: border-box;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  line-height: 1.25;
-}
-
-.telegram-monitor-page__history-footer-text {
-  min-width: 0;
-  color: var(--text-tertiary);
-  transition: color 0.16s ease;
-}
-
-.telegram-monitor-page__history-footer-text:hover {
-  color: var(--text-primary);
-}
-
-.telegram-monitor-page__history-storage-usage {
-  flex: 0 0 auto;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.telegram-monitor-page__history-storage-usage.is-warning {
-  color: var(--danger-color, #ef4444);
-}
-
-.telegram-monitor-page__history-storage-usage.is-warning:hover {
-  color: var(--text-primary);
 }
 
 .telegram-monitor-page__placeholder {

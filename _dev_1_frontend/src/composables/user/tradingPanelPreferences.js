@@ -50,7 +50,17 @@ export const BASE_AMOUNT_MODE = Object.freeze({
 })
 export const baseAmountTemporaryUnlock = ref(false)
 
+const cardDrawerActions = [
+  choice('pin', 'PIN', 'settings_preferences_card_drawer_pin'),
+  choice('feed', 'FEED', 'settings_preferences_card_drawer_feed'),
+  choice('alias', 'ALIAS', 'settings_preferences_card_drawer_alias'),
+  choice('copy', 'COPY', 'settings_preferences_card_drawer_copy'),
+  choice('logs', 'LOGS', 'settings_preferences_card_drawer_logs'),
+]
+
 const definitions = {
+  taskCardDrawerActions: selections('trade_task_card_drawer_actions', cardDrawerActions),
+  planCardDrawerActions: selections('trade_plan_card_drawer_actions', cardDrawerActions),
   soundEffects: selections('trade_sound_effects', [
     choice('task', 'TASK', 'settings_preferences_sound_task_title'),
     choice('sub-task', 'SUB_TASK', 'settings_preferences_sound_sub_task_title'),

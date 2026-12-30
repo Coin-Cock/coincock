@@ -494,7 +494,6 @@ async def run(
     task["provider_id"] = getattr(provider, "provider_id", task.get("provider_id") or "polymarket")
     task["account_id"] = account_id
     task["error"] = ""
-    task["trigger_signal"] = False
     task["fs"] = "-"
     if has_price_trigger:
         task["status"] = "WAITING"

@@ -291,6 +291,18 @@ const cardFilterGroups = Object.freeze([
 ])
 
 const soundEffectOptions = tradingPanelPreferences.soundEffects.options
+const cardDrawerRows = [
+  {
+    id: 'task',
+    labelKey: 'ui.app.text.settings_preferences_task_card_drawer_label',
+    ...tradingPanelPreferences.taskCardDrawerActions,
+  },
+  {
+    id: 'plan',
+    labelKey: 'ui.app.text.settings_preferences_plan_card_drawer_label',
+    ...tradingPanelPreferences.planCardDrawerActions,
+  },
+]
 
 const autoAliasOptions = tradingPanelPreferences.autoAlias.options
 
@@ -2478,6 +2490,47 @@ const openBinanceUsdcPairsSettings = () => {
                   }}
                 </span>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-panel-preferences__setting">
+        <div class="premium-setting-header">
+          <h3 class="premium-setting-title">
+            {{ $t('ui.app.text.settings_preferences_card_drawer_title') }}
+          </h3>
+        </div>
+        <div class="settings-panel-preferences__stack">
+          <div
+            v-for="row in cardDrawerRows"
+            :key="row.id"
+            class="settings-panel-preferences__compound-row"
+            role="group"
+            :aria-labelledby="`preferences-${row.id}-card-drawer-label`"
+          >
+            <span
+              :id="`preferences-${row.id}-card-drawer-label`"
+              class="settings-panel-preferences__form-label"
+            >
+              {{ $t(row.labelKey) }}
+            </span>
+            <div class="settings-panel-preferences__chip-row settings-panel-preferences__inline-chip-row">
+              <template v-for="option in row.options" :key="option.id">
+                <input
+                  :id="`preferences-${row.id}-card-drawer-${option.id}`"
+                  v-model="row.model.value"
+                  class="account-radio-input"
+                  type="checkbox"
+                  :value="option.value"
+                />
+                <label
+                  :for="`preferences-${row.id}-card-drawer-${option.id}`"
+                  class="account-radio-label settings-panel-preferences__chip-label"
+                >
+                  {{ $t(option.labelKey) }}
+                </label>
+              </template>
             </div>
           </div>
         </div>

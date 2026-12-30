@@ -1,6 +1,8 @@
 <!-- src/components/strategies/StrategyChase.vue -->
 <script setup>
+import OrderEntryDirectionControls from '@/components/strategies/shared/OrderEntryDirectionControls.vue'
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton, { handlePositionDataAmountTab } from '@/components/strategies/shared/GetPositionDataButton.vue'
 import InstantOrderAction from '@/components/shared/InstantOrderAction.vue'
 import { useInstantOrder } from '@/components/strategies/composables/useInstantOrder'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
@@ -1102,136 +1104,20 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
 
     <!-- Row 1 -->
     <div class="form-row order-entry-aligned-row">
-      <div class="form-item-group">
-        <template v-if="isPredictionMarket">
-          <div class="split-labels-row chase-pm-split-labels">
-            <label class="flex-1">{{ $t('ui.app.text.prediction_markets_direction_label') }}</label>
-            <label class="flex-1">{{ $t('ui.app.text.prediction_markets_outcome_label') }}</label>
-          </div>
-          <div class="split-inputs-row chase-pm-split-row">
-            <div class="segmented-control pm-direction-control flex-1" :class="lockClass('futuresSide')">
-              <input
-                autocomplete="off"
-                type="radio"
-                id="chase_pm_buy"
-                value="BUY"
-                :checked="futuresSide === 'BUY'"
-                @change="chaseHandlePmSideChange('BUY')"
-                :disabled="isLocked('futuresSide')"
-              />
-              <label for="chase_pm_buy">{{ $t('ui.app.text.prediction_markets_side_buy') }}</label>
-              <input
-                autocomplete="off"
-                type="radio"
-                id="chase_pm_sell"
-                value="SELL"
-                :checked="futuresSide === 'SELL'"
-                @change="chaseHandlePmSideChange('SELL')"
-                :disabled="isLocked('futuresSide')"
-              />
-              <label for="chase_pm_sell">{{ $t('ui.app.text.prediction_markets_side_sell') }}</label>
-            </div>
-            <div class="segmented-control pm-outcome-control flex-1 disabled-mode">
-              <input autocomplete="off" type="radio" id="chase_pm_outcome_yes" value="YES" :checked="pmForm.outcomeSide === 'YES'" disabled />
-              <label for="chase_pm_outcome_yes">{{ pmOutcomeLabels.left }}</label>
-              <input autocomplete="off" type="radio" id="chase_pm_outcome_no" value="NO" :checked="pmForm.outcomeSide === 'NO'" disabled />
-              <label for="chase_pm_outcome_no">{{ pmOutcomeLabels.right }}</label>
-            </div>
-          </div>
-        </template>
-        <template v-else-if="marketType === 'SPOT'">
-          <div class="label-row">
-            <label>{{ $t('strategy.strategy_chase.text.spot_direction') }}</label>
-          </div>
-          <div class="segmented-control" :class="lockClass('futuresSide')">
-            <input
-              autocomplete="off"
-              type="radio"
-              id="chase_spot_buy"
-              value="BUY"
-              :checked="futuresSide === 'BUY'"
-              @change="chaseHandleSpotSideChange('BUY')"
-              :disabled="isLocked('futuresSide')"
-            />
-            <label for="chase_spot_buy" class="BUY">{{
-              $t('strategy.strategy_chase.text.buy')
-            }}</label>
-            <input
-              autocomplete="off"
-              type="radio"
-              id="chase_spot_sell"
-              value="SELL"
-              :checked="futuresSide === 'SELL'"
-              @change="chaseHandleSpotSideChange('SELL')"
-              :disabled="isLocked('futuresSide')"
-            />
-            <label for="chase_spot_sell" class="SELL">{{
-              $t('strategy.strategy_chase.text.sell')
-            }}</label>
-          </div>
-        </template>
-        <template v-else>
-          <div class="split-labels-row">
-            <label class="flex-1">{{ $t('strategy.strategy_chase.text.position') }}</label>
-            <label class="flex-1">{{ $t('strategy.strategy_chase.text.direction') }}</label>
-          </div>
-          <div class="split-inputs-row">
-            <div class="segmented-control flex-1" :class="lockClass('futuresAction')">
-              <input
-                autocomplete="off"
-                type="radio"
-                id="fOpen"
-                value="OPEN"
-                :checked="futuresAction === 'OPEN'"
-                @change="handleFuturesActionChange('OPEN')"
-                :disabled="isLocked('futuresAction')"
-              /><label for="fOpen">{{ $t('strategy.strategy_chase.text.open_a_position') }}</label>
-              <input
-                autocomplete="off"
-                type="radio"
-                id="fClose"
-                value="CLOSE"
-                :checked="futuresAction === 'CLOSE'"
-                @change="handleFuturesActionChange('CLOSE')"
-                :disabled="isLocked('futuresAction')"
-              /><label for="fClose">{{ $t('strategy.strategy_chase.text.close_position') }}</label>
-            </div>
-
-            <div class="segmented-control flex-1 order-entry-direction" :class="lockClass('futuresSide')">
-              <input
-                autocomplete="off"
-                type="radio"
-                id="fBuy"
-                value="BUY"
-                :checked="futuresSide === 'BUY'"
-                @change="update('futuresSide', 'BUY')"
-                :disabled="isLocked('futuresSide')"
-              /><label for="fBuy" :class="futuresSide">
-                <span class="order-entry-side-text is-stacked">{{
-                  futuresAction === 'OPEN'
-                    ? $t('strategy.strategy_chase.text.open_long')
-                    : $t('strategy.strategy_chase.text.empty')
-                }}</span>
-              </label>
-              <input
-                autocomplete="off"
-                type="radio"
-                id="fSell"
-                value="SELL"
-                :checked="futuresSide === 'SELL'"
-                @change="update('futuresSide', 'SELL')"
-                :disabled="isLocked('futuresSide')"
-              /><label for="fSell" :class="futuresSide">
-                <span class="order-entry-side-text is-stacked">{{
-                  futuresAction === 'OPEN'
-                    ? $t('strategy.strategy_chase.text.open_short')
-                    : $t('strategy.strategy_chase.text.pinduo')
-                }}</span>
-              </label>
-            </div>
-          </div>
-        </template>
-      </div>
+      <OrderEntryDirectionControls
+        :market-type="marketType"
+        :is-prediction-market="isPredictionMarket"
+        :futures-action="futuresAction"
+        :futures-side="futuresSide"
+        :outcome-side="pmForm.outcomeSide"
+        :pm-outcome-labels="pmOutcomeLabels"
+        :is-locked="isLocked"
+        :lock-class="lockClass"
+        @change-futures-action="handleFuturesActionChange"
+        @change-futures-side="update('futuresSide', $event)"
+        @change-spot-side="chaseHandleSpotSideChange"
+        @change-pm-side="chaseHandlePmSideChange"
+      />
       <div class="form-item-group">
         <label>{{ $t('strategy.strategy_chase.text.price_trigger_optional') }}</label>
         <div class="trigger-inputs">
@@ -1434,7 +1320,7 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
             type="number"
             :value="amount"
             @input="update('amount', $event.target.value)"
-            @keydown.tab.prevent="emit('handleAmountTab')"
+            @keydown.tab="handlePositionDataAmountTab($event, () => emit('handleAmountTab'))"
             :placeholder="chaseAmountPlaceholder"
             class="no-border"
             :disabled="isLocked('amount')"
@@ -1443,6 +1329,11 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
           <span v-if="chaseShowMaxButton && !isLocked('amount')" class="max-btn" @click="chaseFillAmountMax"
             >MAX</span
           >
+          <GetPositionDataButton
+            v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showSlider && !isLocked('amount')"
+            :account-id="selectedAccount"
+            :market-type="marketType"
+          />
         </div>
       </div>
     </div>
@@ -1732,6 +1623,7 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
 </template>
 
 <style scoped src="@/components/strategies/predictionMarket/pm-strategy.css"></style>
+<style scoped src="./shared/orderEntryDirection.css"></style>
 <style scoped>
 .strategy-wrapper {
   display: flex;
@@ -1780,71 +1672,6 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
   min-width: 0;
 }
 /* 标签行 */
-.split-labels-row {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  margin-bottom: 4px; /* 统一高度控制 */
-  align-items: center;
-  height: 17px; /* 强制高度与左侧对齐 */
-}
-.split-labels-row label {
-  margin-bottom: 0;
-  line-height: 17px; /* 垂直居中 */
-}
-.split-inputs-row {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  align-items: center;
-}
-.chase-pm-split-labels {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 8px;
-  width: 100%;
-}
-.chase-pm-split-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 8px;
-}
-.chase-pm-split-labels > label,
-.chase-pm-split-row > .segmented-control {
-  min-width: 0;
-}
-.chase-pm-split-row > .segmented-control {
-  width: 100%;
-}
-.pm-direction-control label,
-.pm-outcome-control label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-left: 6px;
-  padding-right: 6px;
-}
-.pm-direction-control input[value='BUY']:checked + label {
-  background-color: var(--accent-green) !important;
-  color: #fff !important;
-  box-shadow: none;
-}
-.pm-direction-control input[value='SELL']:checked + label {
-  background-color: var(--accent-red) !important;
-  color: #fff !important;
-  box-shadow: none;
-}
-.pm-outcome-control input[value='YES']:checked + label {
-  background-color: var(--accent-blue-base) !important;
-  color: #fff !important;
-  box-shadow: none;
-}
-.pm-outcome-control input[value='NO']:checked + label {
-  background-color: var(--accent-orange-base) !important;
-  color: #fff !important;
-  box-shadow: none;
-}
 .pm-trigger-input-wrapper .real-input {
   padding-right: 22px;
 }
@@ -1893,11 +1720,6 @@ const { enabled: instantEnabled, available: instantAvailable, takeSubmitInstant 
 .split-inputs-row.chase-native-target-row > .toggle-button,
 .split-inputs-row.chase-native-target-row > .input-wrapper {
   width: 100%;
-  min-width: 0;
-}
-/* 比例类 - 确保 flex-1 也能撑开 */
-.flex-1 {
-  flex: 1;
   min-width: 0;
 }
 .flex-2 {

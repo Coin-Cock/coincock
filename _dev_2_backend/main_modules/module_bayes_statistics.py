@@ -25,6 +25,7 @@ from main_modules.module_history_direction_codes import (
     DIRECTION_SELL_NO,
     DIRECTION_SELL_YES,
 )
+from main_modules.module_profit_loss_order_pnl_matcher import iter_fifo_matches
 
 
 BAYES_STATISTICS_VERSION = 1
@@ -371,19 +372,6 @@ def _is_grid_history_record(record: Dict[str, Any]) -> bool:
     )
 
 
-def _time_sort_value(value: Any, fallback: int) -> Tuple[int, float, int]:
-    text = str(value or "").strip()
-    if not text:
-        return 1, 0.0, fallback
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except Exception:
-        return 1, 0.0, fallback
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return 0, parsed.astimezone(timezone.utc).timestamp(), fallback
-
-
 def _direction_role(category: str, direction: str) -> Optional[Tuple[str, str, str, str]]:
     if category == CATEGORY_CRYPTO_SPOT:
         if direction == DIRECTION_BUY:
@@ -416,8 +404,7 @@ def _direction_role(category: str, direction: str) -> Optional[Tuple[str, str, s
 
 
 def _iter_fill_events(history_records: Iterable[Dict[str, Any]]) -> Iterable[Dict[str, Any]]:
-    events: List[Dict[str, Any]] = []
-    for record_index, record in enumerate(history_records):
+    for record in history_records:
         if not isinstance(record, dict):
             continue
         if _is_grid_history_record(record):
@@ -446,205 +433,97 @@ def _iter_fill_events(history_records: Iterable[Dict[str, Any]]) -> Iterable[Dic
             role = _direction_role(category, direction)
             if role is None:
                 continue
-            record_time = str(record.get("record_time") or "")
-            events.append(
-                {
-                    "time_sort_value": _time_sort_value(record_time, record_index),
-                    "fill_sort_value": _sequence_sort_value(fill.get("sequence"), fill_index),
-                    "record_index": record_index,
-                    "source_history_record_id": source_record_id,
-                    "fill_sequence": sequence,
-                    "source_key": _source_key(source_record_id, sequence),
-                    "category": category,
-                    "market_type": market_type,
-                    "instrument": instrument,
-                    "record_time": record_time,
-                    "direction": direction,
-                    "qty": qty,
-                    "avg_price": avg_price,
-                    "estimated_fee": _to_decimal(fill.get("estimated_fee")),
-                    "side": role[0],
-                    "position_key": role[1],
-                    "pnl_mode": role[2],
-                    "close_loop_type": role[3],
-                }
-            )
-    events.sort(
-        key=lambda item: (
-            item.get("time_sort_value", (1, 0.0, 0)),
-            item.get("record_index", 0),
-            item.get("fill_sort_value", (0, 0)),
-        )
-    )
-    for event in events:
-        event.pop("time_sort_value", None)
-        event.pop("fill_sort_value", None)
-        yield event
+            yield {
+                "source_history_record_id": source_record_id,
+                "fill_sequence": sequence,
+                "source_key": _source_key(source_record_id, sequence),
+                "category": category,
+                "market_type": market_type,
+                "instrument": instrument,
+                "record_time": str(record.get("record_time") or ""),
+                "qty": qty,
+                "avg_price": avg_price,
+                "estimated_fee": _to_decimal(fill.get("estimated_fee")),
+                "side": role[0],
+                "position_key": role[1],
+                "pnl_mode": role[2],
+                "close_loop_type": role[3],
+            }
 
 
-def _apply_entry(pool: Dict[str, Any], event: Dict[str, Any]) -> None:
-    qty = event["qty"]
-    avg_price = event["avg_price"]
-    pool["qty"] += qty
-    pool["cost"] += qty * avg_price
-    pool["fee_total"] += event["estimated_fee"]
-    pool["source_keys"].append(str(event.get("source_key") or ""))
-    pool["source_refs"].append(
-        {
-            "history_record_id": str(event.get("source_history_record_id") or ""),
-            "fill_sequence": str(event.get("fill_sequence") or ""),
-            "role": ENTRY,
-            "qty": _format_decimal(qty),
-            "matched_qty": _format_decimal(qty),
-            "avg_price": _format_decimal(avg_price),
-            "fee": _format_decimal(event["estimated_fee"]),
-        }
-    )
+def _match_key(event: Dict[str, Any]) -> Tuple[str, str, str, str]:
+    return event["category"], event["instrument"], event["position_key"], event["close_loop_type"]
 
 
-def _consume_exit(pool: Dict[str, Any], event: Dict[str, Any]) -> bool:
-    current_qty = pool["qty"]
-    if current_qty <= 0:
-        return False
-    exit_qty = event["qty"]
-    matched_qty = exit_qty if exit_qty <= current_qty else current_qty
-    if matched_qty <= 0:
-        return False
-    if matched_qty == current_qty:
-        matched_cost = pool["cost"]
-    else:
-        with localcontext() as context:
-            context.prec = 50
-            matched_cost = pool["cost"] * matched_qty / current_qty
-    exit_value = event["avg_price"] * matched_qty
-    if event.get("pnl_mode") == PNL_SHORT:
-        realized_pnl = matched_cost - exit_value
-    else:
-        realized_pnl = exit_value - matched_cost
-    fee_fraction = matched_qty / exit_qty if exit_qty > 0 else Decimal("0")
-    fee_included = event["estimated_fee"] * fee_fraction
-
-    pool["qty"] = current_qty - matched_qty
-    pool["cost"] = Decimal("0") if pool["qty"] <= 0 else pool["cost"] - matched_cost
-    pool["gross_pnl"] += realized_pnl
-    pool["fee_total"] += fee_included
-    pool["source_keys"].append(str(event.get("source_key") or ""))
-    pool["source_refs"].append(
-        {
-            "history_record_id": str(event.get("source_history_record_id") or ""),
-            "fill_sequence": str(event.get("fill_sequence") or ""),
-            "role": EXIT,
-            "qty": _format_decimal(exit_qty),
-            "matched_qty": _format_decimal(matched_qty),
-            "avg_price": _format_decimal(event["avg_price"]),
-            "fee": _format_decimal(fee_included),
-        }
-    )
-    pool["end_time"] = str(event.get("record_time") or "")
-    return True
-
-
-def _create_pool(event: Dict[str, Any]) -> Dict[str, Any]:
+def _sample_source(event: Dict[str, Any], quantity: Decimal, fee: Decimal) -> Dict[str, Any]:
     return {
-        "category": str(event.get("category") or ""),
-        "market_type": str(event.get("market_type") or ""),
-        "instrument": str(event.get("instrument") or ""),
-        "instrument_key": str(event.get("instrument") or ""),
-        "close_loop_type": str(event.get("close_loop_type") or ""),
-        "pnl_mode": str(event.get("pnl_mode") or ""),
-        "qty": Decimal("0"),
-        "cost": Decimal("0"),
-        "gross_pnl": Decimal("0"),
-        "fee_total": Decimal("0"),
-        "start_time": str(event.get("record_time") or ""),
-        "end_time": "",
-        "source_refs": [],
-        "source_keys": [],
+        "history_record_id": event["source_history_record_id"],
+        "fill_sequence": event["fill_sequence"],
+        "role": event["side"],
+        "qty": _format_decimal(event["qty"]),
+        "matched_qty": _format_decimal(quantity),
+        "avg_price": _format_decimal(event["avg_price"]),
+        "fee": _format_decimal(fee),
     }
 
 
-def _sample_id_from_pool(pool: Dict[str, Any]) -> str:
-    source_keys = [str(item or "") for item in pool.get("source_keys", []) if str(item or "")]
-    basis = "|".join(
-        [
-            str(pool.get("category") or ""),
-            str(pool.get("instrument_key") or ""),
-            str(pool.get("close_loop_type") or ""),
-            *source_keys,
-        ]
-    )
+def _sample_from_exit(exit_event, matches) -> Dict[str, Any]:
+    entry_cost = Decimal("0")
+    exit_qty = exit_event["qty"]
+    fee_total = exit_event["estimated_fee"]
+    source_refs = []
+    source_keys = []
+    for entry, quantity, _, _ in matches:
+        entry_cost += quantity * entry["avg_price"]
+        fee = entry["estimated_fee"] * quantity / entry["qty"]
+        fee_total += fee
+        source_refs.append(_sample_source(entry, quantity, fee))
+        source_keys.append(entry["source_key"])
+
+    source_refs.append(_sample_source(exit_event, exit_qty, exit_event["estimated_fee"]))
+    source_keys.append(exit_event["source_key"])
+    category = exit_event["category"]
+    instrument = exit_event["instrument"]
+    close_loop_type = exit_event["close_loop_type"]
+    basis = "|".join((category, instrument, close_loop_type, *source_keys))
     digest = hashlib.sha1(basis.encode("utf-8")).hexdigest()[:18]
-    return f"bayes_sample_{digest}"
-
-
-def _sample_from_pool(pool: Dict[str, Any]) -> Dict[str, Any]:
-    gross_pnl = _to_decimal(pool.get("gross_pnl"))
-    fee_total = _to_decimal(pool.get("fee_total"))
+    gross_pnl = exit_qty * exit_event["avg_price"] - entry_cost
+    if exit_event["pnl_mode"] == PNL_SHORT:
+        gross_pnl = -gross_pnl
     realized_pnl = gross_pnl - fee_total
-    end_time = str(pool.get("end_time") or "")
+    end_time = exit_event["record_time"]
     return {
-        "id": _sample_id_from_pool(pool),
-        "category": str(pool.get("category") or ""),
-        "market_type": str(pool.get("market_type") or ""),
-        "instrument": str(pool.get("instrument") or ""),
-        "instrument_key": str(pool.get("instrument_key") or ""),
-        "close_loop_type": str(pool.get("close_loop_type") or ""),
+        "id": f"bayes_sample_{digest}",
+        "category": category,
+        "market_type": exit_event["market_type"],
+        "instrument": instrument,
+        "instrument_key": instrument,
+        "close_loop_type": close_loop_type,
         "gross_pnl": _format_decimal(gross_pnl),
         "gross_pnl_value": _decimal_to_float(gross_pnl),
         "fee_total": _format_decimal(fee_total),
         "fee_total_value": _decimal_to_float(fee_total),
         "realized_pnl": _format_decimal(realized_pnl),
         "realized_pnl_value": _decimal_to_float(realized_pnl),
-        "start_time": str(pool.get("start_time") or ""),
+        "start_time": matches[0][0]["record_time"],
         "end_time": end_time,
-        "source_refs": [dict(item) for item in pool.get("source_refs", []) if isinstance(item, dict)],
+        "source_refs": source_refs,
         "created_at": end_time,
     }
 
 
 def build_samples_from_history_records(history_records: Any) -> List[Dict[str, Any]]:
-    source_records = [
-        item
-        for item in (history_records if isinstance(history_records, list) else [])
-        if isinstance(item, dict)
-    ]
-    pools: Dict[Tuple[str, str, str, str], Dict[str, Any]] = {}
-    samples: List[Dict[str, Any]] = []
+    if not isinstance(history_records, list):
+        return []
 
-    for event in _iter_fill_events(source_records):
-        pool_key = (
-            str(event.get("category") or ""),
-            str(event.get("instrument") or ""),
-            str(event.get("position_key") or ""),
-            str(event.get("close_loop_type") or ""),
-        )
-        if event.get("side") == ENTRY:
-            pool = pools.get(pool_key)
-            if pool is None:
-                pool = _create_pool(event)
-                pools[pool_key] = pool
-            _apply_entry(pool, event)
-            continue
-
-        pool = pools.get(pool_key)
-        if pool is None:
-            continue
-        if not _consume_exit(pool, event):
-            continue
-        if pool["qty"] <= 0:
-            samples.append(_sample_from_pool(pool))
-            pools.pop(pool_key, None)
-
-    samples.sort(key=lambda item: (str(item.get("end_time") or ""), str(item.get("id") or "")), reverse=True)
-    seen_ids: Set[str] = set()
-    result: List[Dict[str, Any]] = []
-    for sample in samples:
-        sample_id = str(sample.get("id") or "")
-        if not sample_id or sample_id in seen_ids:
-            continue
-        seen_ids.add(sample_id)
-        result.append(sample)
-    return result
+    events = _iter_fill_events(history_records)
+    samples = {}
+    with localcontext() as context:
+        context.prec = 50
+        for exit_event, matches, _ in iter_fifo_matches(events, _match_key):
+            sample = _sample_from_exit(exit_event, matches)
+            samples.setdefault(sample["id"], sample)
+    return sorted(samples.values(), key=lambda item: (item["end_time"], item["id"]), reverse=True)
 
 
 def _sample_matches_range(sample: Dict[str, Any], sample_range: Dict[str, Any]) -> bool:

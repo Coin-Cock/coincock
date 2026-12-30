@@ -1,4 +1,5 @@
 from main_app.log_text import log_message
+from strategies.alert_modules.trigger_count import alert_trigger_count
 from exchanges.core.auth_failure import ExchangeAuthFailure
 # plans/plan_both_CPM.py | V10.1 - Cached reads with automatic refresh
 import asyncio
@@ -1253,10 +1254,7 @@ async def run(task_id: str, tasks_db: dict, cancel_event: asyncio.Event, **kwarg
                 for idx, task in alert_children.items():
                     if current_states.get(idx): continue
                     
-                    is_completed = task.get('status') == 'COMPLETED'
-                    is_signaled = task.get('trigger_signal') is True
-                    
-                    if is_completed or is_signaled:
+                    if alert_trigger_count(task) > 0:
                         current_states[idx] = True
                         dlog(f"CPM-{task_id}", log_message('plans_plan_both_cpm.run_05', f"{idx}", f"{task.get('status')}"))
 

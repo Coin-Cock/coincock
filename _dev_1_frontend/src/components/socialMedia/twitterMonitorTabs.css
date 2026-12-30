@@ -1,0 +1,76 @@
+.twitter-monitor-tabs-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 28px;
+  padding: 0;
+  border-bottom: 1px solid var(--border-color);
+  background-color: transparent;
+  position: relative;
+}
+
+.twitter-monitor-tab {
+  min-width: 0;
+  display: block;
+  position: relative;
+  top: -8.5px;
+  margin: 0 0 -4px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: normal;
+  cursor: pointer;
+  transition: all 0.2s;
+  user-select: none;
+}
+
+.twitter-monitor-tab.first-tab {
+  margin-left: 4px;
+}
+
+.twitter-monitor-tab.active {
+  z-index: 5;
+  border: 1px solid var(--border-color);
+  border-top: 2px solid var(--twitter-monitor-accent);
+  border-bottom: none;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 6px 0 0 var(--bg-card);
+}
+
+.twitter-monitor-tab.active::before,
+.twitter-monitor-tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  width: 6px;
+  height: 6px;
+  background-color: transparent;
+}
+
+.twitter-monitor-tab.active::before {
+  left: -6px;
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  border-bottom-right-radius: 6px;
+  box-shadow: 3px 3px 0 3px var(--bg-card);
+}
+
+.twitter-monitor-tab.active::after {
+  right: -6px;
+  border-left: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  border-bottom-left-radius: 6px;
+  box-shadow: -3px 3px 0 3px var(--bg-card);
+}
+
+.twitter-monitor-tab__label {
+  display: block;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

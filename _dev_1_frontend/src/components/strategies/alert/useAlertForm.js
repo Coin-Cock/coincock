@@ -382,26 +382,18 @@ export function useAlertForm(props, emit) {
       ? tGlobal('strategy.strategy_alert.text.confirm_configuration')
       : tGlobal('strategy.strategy_alert.text.set_alert')
   })
+  const { scheduledYear, scheduledMonth, scheduledDay, scheduledHour, scheduledMinute } =
+    useScheduledAlertState()
   const {
     alertScheduledTimeInputMode,
     alertScheduledTimeComplete,
     alertScheduledTimeAllowsRepeated,
   } = useScheduledAlertMode({
-    get scheduledYear() {
-      return scheduledYear
-    },
-    get scheduledMonth() {
-      return scheduledMonth
-    },
-    get scheduledDay() {
-      return scheduledDay
-    },
-    get scheduledHour() {
-      return scheduledHour
-    },
-    get scheduledMinute() {
-      return scheduledMinute
-    },
+    scheduledYear,
+    scheduledMonth,
+    scheduledDay,
+    scheduledHour,
+    scheduledMinute,
   })
   const { alertTimerHasAnyUnit } = useTimerAlertCompleteness({
     get timerHours() {
@@ -1102,8 +1094,6 @@ export function useAlertForm(props, emit) {
     alertPersistTimerInitialTrigger,
     alertMode,
   })
-  const { scheduledYear, scheduledMonth, scheduledDay, scheduledHour, scheduledMinute } =
-    useScheduledAlertState()
   const {
     alertReadStoredVolatilityDirection,
     volatilityDirection,

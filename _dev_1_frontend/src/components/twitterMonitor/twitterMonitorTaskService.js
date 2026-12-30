@@ -1,4 +1,5 @@
 import api from '@/services/api/client'
+import { createMonitorTaskDeletionGuard } from '@/composables/socialMedia/monitorTaskDeletion'
 import { getBackendI18nPayloadRawValue } from '@/i18n/backendI18nPayload'
 
 const normalizeList = (items) => (Array.isArray(items) ? items.filter(Boolean) : [])
@@ -34,7 +35,6 @@ const replaceAvatarCacheKey = (cardId, nextCacheKey) => {
 export const normalizeTwitterMonitorCard = (card) => ({
   ...card,
   twitter_card_id: String(card?.twitter_card_id || card?.twitterCardId || '').trim(),
-  twitter_account_id: String(card?.twitter_account_id || card?.twitterAccountId || '').trim(),
   twitter_card_type: String(card?.twitter_card_type || card?.twitterCardType || 'user').trim(),
   twitter_card_name: String(card?.twitter_card_name || card?.twitterCardName || '').trim(),
   twitter_rule_fragment: String(card?.twitter_rule_fragment || card?.twitterRuleFragment || '').trim(),
@@ -104,6 +104,7 @@ export const normalizeTwitterMonitorActivityLocalFilters = (value) => {
         .filter(Boolean)
       : [],
     use_global_keywords: Boolean(source.use_global_keywords ?? source.useGlobalKeywords ?? true),
+    ...(mode === 'off' && source.deleted_post_id ? { deleted_post_id: String(source.deleted_post_id) } : {}),
   }
 }
 
@@ -177,6 +178,7 @@ export const normalizeTwitterMonitorTask = (task) => ({
   twitter_task_runtime_status: String(task?.twitter_task_runtime_status || '').trim(),
   twitter_task_runtime_connected: Boolean(task?.twitter_task_runtime_connected),
   twitter_task_runtime_push_engine: String(task?.twitter_task_runtime_push_engine || '').trim(),
+  twitter_task_remote_stop_pending: Boolean(task?.twitter_task_remote_stop_pending),
 })
 
 const hasSnapshotKey = (data, key) => Object.prototype.hasOwnProperty.call(data || {}, key)
@@ -184,6 +186,9 @@ const hasSnapshotKey = (data, key) => Object.prototype.hasOwnProperty.call(data 
 const normalizeTwitterTaskSnapshot = (data) => {
   const source = data || {}
   const snapshot = {}
+  if (hasSnapshotKey(source, 'twitter_remote_stop_pending')) {
+    snapshot.remoteStopPending = Boolean(source.twitter_remote_stop_pending)
+  }
   if (hasSnapshotKey(source, 'tasks')) {
     snapshot.tasks = normalizeList(source.tasks).map(normalizeTwitterMonitorTask)
   }
@@ -199,18 +204,28 @@ const normalizeTwitterTaskSnapshot = (data) => {
   return snapshot
 }
 
-export const fetchTwitterMonitorCards = async () => {
-  const { data } = await api.get('/twitter-monitor/cards')
+export const fetchTwitterMonitorAccountBalance = async (twitterAccountId, signal) => {
+  const { data } = await api.get(
+    `/twitter-monitor/accounts/${encodeURIComponent(twitterAccountId)}/balance`,
+    { signal },
+  )
+  return Number.isFinite(data?.balance) ? data.balance : null
+}
+
+export const fetchTwitterMonitorCards = async (signal) => {
+  const { data } = await api.get('/twitter-monitor/cards', { signal })
   return normalizeList(data?.cards).map(normalizeTwitterMonitorCard)
 }
 
 export const generateTwitterMonitorCard = async (payload) => {
   const { data } = await api.post('/twitter-monitor/cards/generate', payload)
-  return normalizeTwitterMonitorCard(data?.card || {})
+  return { card: normalizeTwitterMonitorCard(data.card), updatedExisting: data.updated_existing }
 }
 
-export const refreshTwitterMonitorCard = async (twitterCardId) => {
-  const { data } = await api.post(`/twitter-monitor/cards/${encodeURIComponent(twitterCardId)}/refresh`)
+export const refreshTwitterMonitorCard = async (twitterCardId, twitterAccountId) => {
+  const { data } = await api.post(`/twitter-monitor/cards/${encodeURIComponent(twitterCardId)}/refresh`, null, {
+    params: { twitterAccountId },
+  })
   return normalizeTwitterMonitorCard(data?.card || {})
 }
 
@@ -219,8 +234,10 @@ export const updateTwitterMonitorCard = async (twitterCardId, payload) => {
   return normalizeTwitterMonitorCard(data?.card || {})
 }
 
-export const deleteTwitterMonitorCard = async (twitterCardId) => {
-  const { data } = await api.delete(`/twitter-monitor/cards/${encodeURIComponent(twitterCardId)}`)
+export const deleteTwitterMonitorCard = async (twitterCardId, deleteHistory = false) => {
+  const { data } = await api.delete(`/twitter-monitor/cards/${encodeURIComponent(twitterCardId)}`, {
+    params: { delete_history: deleteHistory },
+  })
   return normalizeTwitterMonitorCard(data?.card || {})
 }
 
@@ -279,9 +296,13 @@ export const revokeAllTwitterMonitorAvatarObjectUrls = () => {
   avatarCacheKeyByCardId.clear()
 }
 
-export const fetchTwitterMonitorTasks = async () => {
-  const { data } = await api.get('/twitter-monitor/tasks')
-  return normalizeTwitterTaskSnapshot(data || {})
+const { readSnapshot, deleteTask } = createMonitorTaskDeletionGuard(
+  (task) => task.twitter_monitor_task_id,
+  normalizeTwitterTaskSnapshot,
+)
+
+export const fetchTwitterMonitorTasks = async (signal) => {
+  return readSnapshot(api.get('/twitter-monitor/tasks', { signal }))
 }
 
 export const fetchTwitterMonitorGlobalKeywords = async () => {
@@ -335,30 +356,30 @@ export const updateTwitterMonitorTask = async (twitterMonitorTaskId, payload) =>
 }
 
 export const deleteTwitterMonitorTask = async (twitterMonitorTaskId) => {
-  const { data } = await api.delete(`/twitter-monitor/tasks/${encodeURIComponent(twitterMonitorTaskId)}`)
+  const { data } = await deleteTask(
+    twitterMonitorTaskId,
+    api.delete(`/twitter-monitor/tasks/${encodeURIComponent(twitterMonitorTaskId)}`),
+  )
   return normalizeTwitterMonitorTask(data?.task || {})
 }
 
 export const createTwitterMonitorTaskGroup = async (payload = {}) => {
-  const { data } = await api.post('/twitter-monitor/task-groups', payload)
-  return normalizeTwitterTaskSnapshot(data || {})
+  return readSnapshot(api.post('/twitter-monitor/task-groups', payload))
 }
 
 export const updateTwitterMonitorTaskGroup = async (twitterTaskGroupId, payload) => {
-  const { data } = await api.patch(
+  return readSnapshot(api.patch(
     `/twitter-monitor/task-groups/${encodeURIComponent(twitterTaskGroupId)}`,
     payload,
-  )
-  return normalizeTwitterTaskSnapshot(data || {})
+  ))
 }
 
 export const deleteTwitterMonitorTaskGroup = async (twitterTaskGroupId) => {
-  const { data } = await api.delete(`/twitter-monitor/task-groups/${encodeURIComponent(twitterTaskGroupId)}`)
-  return normalizeTwitterTaskSnapshot(data || {})
+  return readSnapshot(api.delete(`/twitter-monitor/task-groups/${encodeURIComponent(twitterTaskGroupId)}`))
 }
 
 export const saveTwitterMonitorTaskGroupLayout = async ({ groups, defaultGroupId }) => {
-  const { data } = await api.put('/twitter-monitor/task-groups/layout', {
+  return readSnapshot(api.put('/twitter-monitor/task-groups/layout', {
     taskGroups: normalizeList(groups).map((group) => ({
       id: group.id,
       title: group.title === group.titleOriginal ? group.titlePayload : group.title,
@@ -366,8 +387,7 @@ export const saveTwitterMonitorTaskGroupLayout = async ({ groups, defaultGroupId
       taskIds: normalizeList(group.taskIds),
     })),
     defaultTaskGroupId: defaultGroupId,
-  })
-  return normalizeTwitterTaskSnapshot(data || {})
+  }))
 }
 
 export const normalizeTwitterMonitorChatRecordSettings = (value) => ({
@@ -383,14 +403,23 @@ export const normalizeTwitterMonitorChatRecordStorageUsage = (value) => ({
   totalBytes: Number(value?.total_bytes ?? value?.totalBytes ?? 0) || 0,
 })
 
-export const fetchTwitterMonitorChatRecords = async ({ twitterAccountId, limit = 500 }) => {
+export const fetchTwitterMonitorChatRecords = async ({ page, pageSize, locateId }) => {
   const { data } = await api.get('/twitter-monitor/chat-records', {
-    params: { twitterAccountId, limit },
+    params: { page, page_size: pageSize, locate_id: locateId },
   })
   return {
     records: normalizeList(data?.records),
+    pagination: data?.pagination,
     storageUsage: normalizeTwitterMonitorChatRecordStorageUsage(data?.storage_usage || data?.storageUsage || {}),
   }
+}
+
+export const fetchTwitterMonitorMedia = async (recordId, index, preview, signal) => {
+  const { data } = await api.get(
+    `/twitter-monitor/chat-records/${encodeURIComponent(recordId)}/media/${index}`,
+    { params: { preview }, responseType: 'blob', signal },
+  )
+  return data
 }
 
 export const fetchTwitterMonitorChatRecordSettings = async () => {

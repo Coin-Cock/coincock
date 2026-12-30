@@ -1,0 +1,27 @@
+.telegram-monitor-account-panel {
+  padding: 0 6px 6px;
+}
+
+.telegram-monitor-account-panel__header {
+  margin-bottom: 0;
+  padding: 0;
+}
+
+.telegram-monitor-account-selector {
+  --account-selector-inline-end-reserve: 0;
+}
+
+.telegram-monitor-account-selector__chip {
+  --chip-accent: var(--telegram-monitor-accent, #3390ec);
+  border-color: color-mix(in srgb, var(--chip-accent) 72%, var(--border-color));
+  background: color-mix(in srgb, var(--chip-accent) 10%, var(--bg-input));
+  color: var(--text-primary);
+}
+
+.account-radio-input:checked + .telegram-monitor-account-selector__chip,
+.telegram-monitor-account-selector__chip[aria-pressed='true'] {
+  color: var(--chip-accent);
+  border-color: var(--chip-accent);
+  background: color-mix(in srgb, var(--chip-accent) 16%, var(--bg-card));
+  font-weight: 700;
+}

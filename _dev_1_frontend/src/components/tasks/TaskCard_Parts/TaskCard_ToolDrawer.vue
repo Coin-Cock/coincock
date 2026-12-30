@@ -2,9 +2,11 @@
 import HotkeyTaskIcon from '@/components/hotkeys/HotkeyTaskIcon.vue'
 import InstantOrderIcon from '@/components/shared/InstantOrderIcon.vue'
 import EntityLogButton from '@/components/debug/entityLogs/EntityLogButton.vue'
+import { tradingPanelPreferences } from '@/composables/user/tradingPanelPreferences'
 import { resolveStrategyTypeDisplayLabel } from '@/composables/user/useTradingPanelTabCustomNames'
 import InstantOrderTooltip from '@/components/shared/InstantOrderTooltip.vue'
-import { computed, nextTick, onUnmounted, ref, useSlots, watch } from 'vue'
+import { computed, nextTick, ref, useSlots, watch } from 'vue'
+import { useStatusActionDrawer } from '@/composables/shared/useStatusActionDrawer'
 import { tGlobal } from '@/i18n'
 import { isLadderTask, LADDER_FEED_REASON } from '@/components/strategies/ladder/ladderConfig'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
@@ -51,20 +53,28 @@ const resolveLogDetails = () => ({
 })
 
 const TASK_TERMINAL_STATUSES = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'PARTIAL'])
-const STATUS_ACTION_CLOSE_DELAY = 140
-
 const aliasInputRef = ref(null)
-const statusActionGroupRef = ref(null)
-let statusActionCloseTimer = null
 
 const canShowFeedModeControl = computed(() => !props.isSubSlot && !props.task?.parent_id)
 const shouldUseStatusActionDrawer = computed(() => canShowFeedModeControl.value || props.isSubSlot)
-const shouldShowPinControls = computed(() => !props.isSubSlot)
+const drawerActions = tradingPanelPreferences.taskCardDrawerActions.model
+const shouldShowPinControls = computed(() => !props.isSubSlot && drawerActions.value.includes('PIN'))
+const shouldShowDrawerFeed = computed(() => canShowFeedModeControl.value && drawerActions.value.includes('FEED'))
+const shouldShowDrawerAlias = computed(() => drawerActions.value.includes('ALIAS'))
+const shouldShowDrawerLogs = computed(() => drawerActions.value.includes('LOGS'))
 const hasDrawerExtraActions = computed(
   () => props.drawerExtraActionCount > 0 && !!slots['drawer-extra-actions'],
 )
+const hasDrawerActions = computed(
+  () =>
+    (shouldShowPinControls.value && !props.isPinned) ||
+    shouldShowDrawerFeed.value ||
+    shouldShowDrawerAlias.value ||
+    hasDrawerExtraActions.value ||
+    shouldShowDrawerLogs.value,
+)
 const statusActionGroupStyle = computed(() => ({
-  '--status-drawer-extra-width': `${Math.max(0, props.drawerExtraActionCount) * 17 + 20}px`,
+  '--status-drawer-extra-width': `calc(${props.drawerExtraActionCount} * (13px + var(--task-card-drawer-icon-gap)))`,
 }))
 const pinButtonTitle = computed(() =>
   props.isPinned ? tGlobal('ui.task_card.text.is_pinned') : tGlobal('ui.task_card.text.pin_to_top'),
@@ -298,47 +308,17 @@ const handleCloseAlias = () => {
   emit('close-alias')
 }
 
-const clearStatusActionCloseTimer = () => {
-  if (!statusActionCloseTimer) return
-  clearTimeout(statusActionCloseTimer)
-  statusActionCloseTimer = null
-}
-
-const scheduleStatusActionCleanup = () => {
-  clearStatusActionCloseTimer()
-  statusActionCloseTimer = setTimeout(() => {
-    const groupEl = statusActionGroupRef.value
-    if (!groupEl) {
-      handleCloseAlias()
-      return
-    }
-    const activeEl = typeof document !== 'undefined' ? document.activeElement : null
-    const isHovered = groupEl.matches(':hover')
-    const isFocusedInside = !!activeEl && groupEl.contains(activeEl)
-    if (!isHovered && !isFocusedInside) {
-      handleCloseAlias()
-    }
-  }, STATUS_ACTION_CLOSE_DELAY)
-}
-
-const handleStatusActionGroupEnter = () => {
-  clearStatusActionCloseTimer()
-}
-
-const handleStatusActionGroupLeave = () => {
-  scheduleStatusActionCleanup()
-}
-
-const handleStatusActionGroupFocusOut = (e) => {
-  const currentTarget = e.currentTarget
-  const nextTarget = e.relatedTarget
-  if (currentTarget && nextTarget && currentTarget.contains(nextTarget)) return
-  scheduleStatusActionCleanup()
-}
-
-onUnmounted(() => {
-  clearStatusActionCloseTimer()
+watch(shouldShowDrawerAlias, (visible) => {
+  if (!visible && props.showAliasInput) handleCloseAlias()
 })
+
+const {
+  statusActionGroupRef,
+  isStatusDrawerHoverOpen,
+  handleStatusActionGroupEnter,
+  handleStatusActionGroupLeave,
+  handleStatusActionGroupFocusOut,
+} = useStatusActionDrawer(handleCloseAlias)
 </script>
 
 <template>
@@ -346,11 +326,10 @@ onUnmounted(() => {
     v-if="shouldUseStatusActionDrawer"
     ref="statusActionGroupRef"
     class="status-action-group"
-    :class="{ 'alias-only': isSubSlot, 'has-persistent-pin': shouldShowPinControls && isPinned }"
+    :class="{ 'is-drawer-hover-open': hasDrawerActions && isStatusDrawerHoverOpen }"
     :style="statusActionGroupStyle"
     @mouseenter="handleStatusActionGroupEnter"
     @mouseleave="handleStatusActionGroupLeave"
-    @focusin="handleStatusActionGroupEnter"
     @focusout="handleStatusActionGroupFocusOut"
   >
     <span class="tag status" :class="statusClass">{{ statusText }}</span><HotkeyTaskIcon v-if="task.params?.hotkey_id" /><InstantOrderTooltip v-if="task.params?.instant === true" task><InstantOrderIcon /></InstantOrderTooltip>
@@ -376,7 +355,7 @@ onUnmounted(() => {
         </g>
       </svg>
     </div>
-    <div class="status-action-drawer">
+    <div v-if="hasDrawerActions" class="status-action-drawer trading-card-drawer-actions">
       <div
         v-if="shouldShowPinControls && !isPinned"
         class="tool-icon-btn pin-btn"
@@ -400,7 +379,7 @@ onUnmounted(() => {
         </svg>
       </div>
       <FloatingTooltip
-        v-if="canShowFeedModeControl"
+        v-if="shouldShowDrawerFeed"
         trigger-class="feed-mode-tooltip-trigger"
         placement="top"
         align="center"
@@ -432,7 +411,7 @@ onUnmounted(() => {
           <FeedModeTooltipContent :text="taskFeedModeTitle" :ws-last-locked="isForcedPrecisionHyperliquidLast" />
         </template>
       </FloatingTooltip>
-      <div class="tool-emoji-wrapper">
+      <div v-if="shouldShowDrawerAlias" class="tool-emoji-wrapper">
         <div class="tool-icon-btn alias-btn" :title="$t('ui.task_card.tooltip.set_alias')" @click="handleAliasClick">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -466,65 +445,70 @@ onUnmounted(() => {
           <button class="alias-confirm-btn" @click="$emit('save-alias')">OK</button>
         </div>
       </div>
-      <div v-if="hasDrawerExtraActions" class="status-action-extra-actions">
+      <div v-if="hasDrawerExtraActions" class="status-action-extra-actions trading-card-drawer-actions">
         <slot name="drawer-extra-actions" />
       </div>
-      <EntityLogButton kind="task" :record-id="task.task_id" :resolve-details="resolveLogDetails" />
+      <EntityLogButton v-if="shouldShowDrawerLogs" kind="task" :record-id="task.task_id" :resolve-details="resolveLogDetails" />
     </div>
   </div>
   <template v-else>
     <span class="tag status" :class="statusClass">{{ statusText }}</span><HotkeyTaskIcon v-if="task.params?.hotkey_id" /><InstantOrderTooltip v-if="task.params?.instant === true" task><InstantOrderIcon /></InstantOrderTooltip>
-    <div class="tool-icon-btn pin-btn" :class="{ active: isPinned }" :title="pinButtonTitle" @click="handlePinClick">
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.8"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <g transform="rotate(45 12 12)">
-          <path d="M16 3H8v2h1v6l-2 2v2h10v-2l-2-2V5h1V3z" />
-          <line x1="12" y1="15" x2="12" y2="22" />
-        </g>
-      </svg>
-    </div>
-    <div v-if="showAliasInFallback" class="tool-emoji-wrapper">
-      <div class="tool-icon-btn alias-btn" :title="$t('ui.task_card.tooltip.set_alias')" @click="handleAliasClick">
+    <div
+      v-if="shouldShowPinControls || (shouldShowDrawerAlias && showAliasInFallback) || shouldShowDrawerLogs"
+      class="fallback-actions trading-card-drawer-actions"
+    >
+      <div v-if="shouldShowPinControls" class="tool-icon-btn pin-btn" :class="{ active: isPinned }" :title="pinButtonTitle" @click="handlePinClick">
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 29 29"
+          viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
           stroke-width="1.8"
           stroke-linecap="round"
           stroke-linejoin="round"
         >
-          <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
-          <line x1="7" y1="7" x2="7.01" y2="7"></line>
+          <g transform="rotate(45 12 12)">
+            <path d="M16 3H8v2h1v6l-2 2v2h10v-2l-2-2V5h1V3z" />
+            <line x1="12" y1="15" x2="12" y2="22" />
+          </g>
         </svg>
       </div>
-      <div
-        v-if="showAliasInput"
-        class="alias-popup"
-        @click.stop
-        @keydown.esc.stop="handleCloseAlias"
-      >
-        <input
-          ref="aliasInputRef"
-          type="text"
-          :value="aliasInputValue"
-          :placeholder="$t('ui.task_card.placeholder.enter_alias')"
-          maxlength="32"
-          class="alias-input"
-          @input="handleAliasInput"
-          @keydown.enter.stop="$emit('save-alias')"
-        />
-        <button class="alias-confirm-btn" @click="$emit('save-alias')">OK</button>
+      <div v-if="shouldShowDrawerAlias && showAliasInFallback" class="tool-emoji-wrapper">
+        <div class="tool-icon-btn alias-btn" :title="$t('ui.task_card.tooltip.set_alias')" @click="handleAliasClick">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 29 29"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+            <line x1="7" y1="7" x2="7.01" y2="7"></line>
+          </svg>
+        </div>
+        <div
+          v-if="showAliasInput"
+          class="alias-popup"
+          @click.stop
+          @keydown.esc.stop="handleCloseAlias"
+        >
+          <input
+            ref="aliasInputRef"
+            type="text"
+            :value="aliasInputValue"
+            :placeholder="$t('ui.task_card.placeholder.enter_alias')"
+            maxlength="32"
+            class="alias-input"
+            @input="handleAliasInput"
+            @keydown.enter.stop="$emit('save-alias')"
+          />
+          <button class="alias-confirm-btn" @click="$emit('save-alias')">OK</button>
+        </div>
       </div>
+      <EntityLogButton v-if="shouldShowDrawerLogs" kind="task" :record-id="task.task_id" :resolve-details="resolveLogDetails" />
     </div>
-    <EntityLogButton kind="task" :record-id="task.task_id" :resolve-details="resolveLogDetails" />
   </template>
 </template>
 
@@ -637,18 +621,12 @@ onUnmounted(() => {
   align-items: center;
   position: relative;
   margin-left: -2px;
-  --status-gap-tag-to-pin: 10px;
-  --status-gap-pin-to-wifi: 8px;
-  --status-gap-wifi-to-alias: 10px;
-  --status-gap-alias-to-extra: 7px;
-  --status-gap-persistent-pin-to-wifi: 8px;
   --status-drawer-max-width: calc(
-    39px + var(--status-gap-tag-to-pin) + var(--status-gap-pin-to-wifi) +
-      var(--status-gap-wifi-to-alias) + var(--status-drawer-extra-width, 0px)
+    4 * (13px + var(--task-card-drawer-icon-gap)) + var(--status-drawer-extra-width)
   );
 }
 
-.status-action-group::after {
+.status-action-group:has(> .status-action-drawer)::after {
   content: '';
   position: absolute;
   top: -8px;
@@ -657,85 +635,8 @@ onUnmounted(() => {
   width: 24px;
 }
 
-.status-action-group.alias-only {
-  --status-gap-tag-to-pin: 8px;
-  --status-gap-pin-to-wifi: 0px;
-  --status-gap-wifi-to-alias: 0px;
-  --status-gap-persistent-pin-to-wifi: 0px;
-  --status-drawer-max-width: calc(13px + var(--status-gap-tag-to-pin) + var(--status-drawer-extra-width, 0px));
-}
-
-.status-action-group.has-persistent-pin {
-  --status-drawer-max-width: calc(
-    26px + var(--status-gap-persistent-pin-to-wifi) + var(--status-gap-wifi-to-alias) +
-      var(--status-drawer-extra-width, 0px)
-  );
-}
-
-.status-action-drawer {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  width: max-content;
-  max-width: 0;
-  padding-left: 0;
-  opacity: 0;
-  transform: translateX(-8px);
-  overflow: hidden;
-  pointer-events: none;
-  transition:
-    max-width 0.14s ease,
-    padding-left 0.14s ease,
-    opacity 0.14s ease,
-    transform 0.14s ease;
-}
-
-.status-action-group:hover .status-action-drawer,
-.status-action-group:focus-within .status-action-drawer {
-  max-width: var(--status-drawer-max-width);
-  opacity: 1;
-  transform: translateX(0);
-  overflow: visible;
-  pointer-events: auto;
-}
-
-.status-action-group:not(.has-persistent-pin):hover .status-action-drawer,
-.status-action-group:not(.has-persistent-pin):focus-within .status-action-drawer {
-  padding-left: var(--status-gap-tag-to-pin);
-}
-
-.status-action-group.has-persistent-pin:hover .status-action-drawer,
-.status-action-group.has-persistent-pin:focus-within .status-action-drawer {
-  padding-left: var(--status-gap-persistent-pin-to-wifi);
-}
-
-.status-action-drawer .tool-icon-btn {
+.trading-card-drawer-actions .tool-icon-btn {
   margin-left: 0;
-}
-
-.status-action-drawer > .feed-mode-tooltip-trigger {
-  margin-left: var(--status-gap-pin-to-wifi);
-}
-
-.status-action-group.has-persistent-pin .status-action-drawer > .feed-mode-tooltip-trigger {
-  margin-left: 0;
-}
-
-.status-action-drawer > .tool-emoji-wrapper {
-  margin-left: var(--status-gap-wifi-to-alias);
-}
-
-.status-action-extra-actions {
-  display: flex;
-  align-items: center;
-  margin-left: var(--status-gap-alias-to-extra);
-}
-
-.status-action-group:hover .status-action-extra-actions {
-  margin-left: 7px;
-  margin-bottom: 0.5px;
 }
 
 .status-action-extra-actions :deep(.copy-task-btn) {
@@ -776,12 +677,9 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-.status-action-group.alias-only .status-action-drawer > .tool-emoji-wrapper {
-  margin-left: 0;
-}
-
+.fallback-actions,
 .status-action-group > .pin-btn-persistent {
-  margin-left: var(--status-gap-tag-to-pin);
+  margin-left: var(--task-card-drawer-icon-gap);
 }
 
 .tool-icon-btn {

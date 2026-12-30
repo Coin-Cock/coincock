@@ -205,13 +205,12 @@ def alert_extract_child_numeric_value(task):
 
 
 def alert_extract_child_logic_value(task):
-    trigger_signal = task.get('trigger_signal') is True
     stats = task.get('realtime_stats', {}) or {}
     try:
         trigger_count = int(float(stats.get('trigger_count') or 0))
     except (TypeError, ValueError):
         trigger_count = 0
-    return 1 if trigger_signal or trigger_count > 0 else 0
+    return 1 if trigger_count > 0 else 0
 
 
 def alert_build_composite_arithmetic_eval_str(tokens, value_map):

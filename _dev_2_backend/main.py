@@ -34,6 +34,7 @@ from main_routers.market_rule_data import router as market_rule_data_router
 from main_routers.bayes_statistics import router as bayes_statistics_router
 from main_routers.discord_monitor import router as discord_monitor_router
 from main_routers.history_processes import router as history_processes_router
+from main_routers.kol_history import price_worker as kol_price_worker, router as kol_history_router
 from main_routers.notification_center import router as notification_center_router
 from main_routers.prediction_market import router as prediction_market_router
 from main_routers.position_stats import router as position_stats_router
@@ -71,6 +72,7 @@ async def startup_event():
     finish_software_update(getattr(app.state, "request_service_shutdown", None))
     app.state.auth_expiry_task = asyncio.create_task(expire_auth_codes_loop())
     lifecycle.spawn_startup_background_task(alert_web_push_loop())
+    lifecycle.spawn_startup_background_task(kol_price_worker())
 
 @app.on_event("shutdown")
 async def shutdown_event(): 
@@ -113,6 +115,7 @@ app.include_router(module_profit_loss_ledgers.router)
 app.include_router(profit_loss_ledger_import.router)
 app.include_router(bayes_statistics_router)
 app.include_router(history_processes_router)
+app.include_router(kol_history_router)
 app.include_router(notification_center_router)
 app.include_router(system_router)
 app.include_router(software_update_router)

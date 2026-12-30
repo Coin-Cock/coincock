@@ -49,7 +49,6 @@ pub fn run() {
         android_alert_monitor::android_alert_monitor_start,
         android_alert_monitor::android_alert_monitor_stop,
         android_alert_monitor::android_alert_monitor_status,
-        android_alert_monitor::android_alert_monitor_preferences,
         android_alert_monitor::android_alert_monitor_open_settings,
     ]);
     #[cfg(desktop)]

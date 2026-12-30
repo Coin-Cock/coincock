@@ -8,10 +8,8 @@ import {
 } from '@/utils/appDateTime'
 
 const props = defineProps({
-  ledgers: {
-    type: Array,
-    default: () => [],
-  },
+  scopedStats: Boolean,
+  pending: Boolean,
   profitLossSeries: {
     type: Array,
     default: () => [],
@@ -116,18 +114,6 @@ const normalizeLedgerNumeric = (value) => {
   return Number.isFinite(numeric) ? numeric : 0
 }
 
-const flattenRecords = computed(() =>
-  (Array.isArray(props.ledgers) ? props.ledgers : [])
-    .flatMap((ledger) =>
-      (Array.isArray(ledger?.records) ? ledger.records : []).map((record) => ({
-        timestamp: new Date(record?.created_at || '').getTime(),
-        pnl: normalizeLedgerNumeric(record?.realized_pnl_text ?? record?.realized_pnl),
-      })),
-    )
-    .filter((item) => Number.isFinite(item.timestamp))
-    .sort((left, right) => left.timestamp - right.timestamp),
-)
-
 const externalProfitLossPoints = computed(() =>
   (Array.isArray(props.profitLossSeries) ? props.profitLossSeries : [])
     .map((point) => ({
@@ -137,10 +123,6 @@ const externalProfitLossPoints = computed(() =>
     }))
     .filter((point) => Number.isFinite(point.timestamp))
     .sort((left, right) => left.timestamp - right.timestamp),
-)
-
-const hasExternalProfitLossPoints = computed(() =>
-  !isEquityChart.value && externalProfitLossPoints.value.length > 0,
 )
 
 const flattenEquitySnapshots = computed(() =>
@@ -162,13 +144,6 @@ const flattenEquitySnapshots = computed(() =>
     .sort((left, right) => left.timestamp - right.timestamp),
 )
 
-const totalInitialCapital = computed(() =>
-  (Array.isArray(props.ledgers) ? props.ledgers : []).reduce(
-    (sum, ledger) => sum + normalizeLedgerNumeric(ledger?.initial_capital_text ?? ledger?.initial_capital),
-    0,
-  ),
-)
-
 const getUtcDateParts = (value = new Date()) => {
   const date = value instanceof Date ? new Date(value.getTime()) : new Date(value)
   if (Number.isNaN(date.getTime())) return null
@@ -188,9 +163,7 @@ const chartTimestamps = computed(() => {
 
   const sourcePoints = isEquityChart.value
     ? flattenEquitySnapshots.value
-    : hasExternalProfitLossPoints.value
-      ? externalProfitLossPoints.value
-      : flattenRecords.value
+    : externalProfitLossPoints.value
   const earliestTimestamp = sourcePoints[0]?.timestamp
   if (rangeDays.value === RANGE_OPTION_ALL && Number.isFinite(earliestTimestamp)) {
     const startParts = getUtcDateParts(earliestTimestamp)
@@ -219,6 +192,8 @@ const chartTimestamps = computed(() => {
 })
 
 const seriesPoints = computed(() => {
+  if (props.pending) return []
+  if (props.scopedStats) return externalProfitLossPoints.value
   const timestamps = chartTimestamps.value
   if (!timestamps.length) return []
 
@@ -241,42 +216,20 @@ const seriesPoints = computed(() => {
     })
   }
 
-  if (hasExternalProfitLossPoints.value) {
-    const points = externalProfitLossPoints.value
-    let pointIndex = 0
-    let latestPoint = { pnl: 0, roi: 0 }
-
-    return timestamps.map((timestamp) => {
-      while (pointIndex < points.length && points[pointIndex].timestamp <= timestamp) {
-        latestPoint = points[pointIndex]
-        pointIndex += 1
-      }
-
-      return {
-        timestamp,
-        pnl: latestPoint.pnl,
-        roi: latestPoint.roi,
-      }
-    })
-  }
-
-  const records = flattenRecords.value
-  let recordIndex = 0
-  let cumulativePnl = 0
+  const points = externalProfitLossPoints.value
+  let pointIndex = 0
+  let latestPoint = { pnl: 0, roi: 0 }
 
   return timestamps.map((timestamp) => {
-    while (recordIndex < records.length && records[recordIndex].timestamp <= timestamp) {
-      cumulativePnl += records[recordIndex].pnl
-      recordIndex += 1
+    while (pointIndex < points.length && points[pointIndex].timestamp <= timestamp) {
+      latestPoint = points[pointIndex]
+      pointIndex += 1
     }
-
-    const roi =
-      totalInitialCapital.value > 0 ? (cumulativePnl / totalInitialCapital.value) * 100 : 0
 
     return {
       timestamp,
-      pnl: cumulativePnl,
-      roi,
+      pnl: latestPoint.pnl,
+      roi: latestPoint.roi,
     }
   })
 })
@@ -440,6 +393,13 @@ const xAxisTickIndexes = computed(() => {
   const total = chartPoints.value.length
   if (!total) return []
   if (total === 1) return [0]
+  if (props.scopedStats) {
+    const span = chartPoints.value.at(-1).timestamp - chartPoints.value[0].timestamp
+    if (!span) return [0]
+    const unit = span < 86400000 ? 60000 : 86400000
+    const ticks = Math.min(6, total, Math.max(2, Math.floor(span / unit) + 1))
+    return Array.from({ length: ticks }, (_, i) => Math.round(i * (total - 1) / (ticks - 1)))
+  }
   if (rangeDays.value === 7 && total <= 7) {
     return Array.from({ length: total }, (_, index) => index)
   }
@@ -468,6 +428,9 @@ const formatYAxisText = (value) => {
 const formatXAxisText = (timestamp) => {
   const parts = getDateTimePartsInAppTimeZone(timestamp)
   if (!parts) return '--'
+  if (props.scopedStats && chartPoints.value.at(-1).timestamp - chartPoints.value[0].timestamp < 86400000) {
+    return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
+  }
   return `${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`
 }
 
@@ -661,7 +624,7 @@ onUnmounted(() => {
             :class="{ 'is-active': chartMode === CHART_MODE_ROI }"
             @click="chartMode = CHART_MODE_ROI"
           >
-            {{ $t('ui.app.text.profit_loss_stats_chart_mode_roi') }}
+            {{ $t(scopedStats ? 'ui.app.text.profit_loss_stats_range_roi' : 'ui.app.text.profit_loss_stats_chart_mode_roi') }}
           </button>
           <button
             type="button"
@@ -669,12 +632,12 @@ onUnmounted(() => {
             :class="{ 'is-active': chartMode === CHART_MODE_PNL }"
             @click="chartMode = CHART_MODE_PNL"
           >
-            {{ $t('ui.app.text.profit_loss_stats_chart_mode_pnl') }}
+            {{ $t(scopedStats ? 'ui.app.text.profit_loss_stats_range_total_realized' : 'ui.app.text.profit_loss_stats_chart_mode_pnl') }}
           </button>
         </template>
       </div>
 
-      <div ref="rangeDropdownRef" class="profit-loss-trend-chart__range-select">
+      <div v-if="!scopedStats" ref="rangeDropdownRef" class="profit-loss-trend-chart__range-select">
         <button
           type="button"
           class="profit-loss-trend-chart__range-trigger"
@@ -719,7 +682,7 @@ onUnmounted(() => {
       @mouseleave="handleChartLeave"
       @click="handleChartClick"
     >
-      <svg
+      <svg v-if="!pending"
         class="profit-loss-trend-chart__svg"
         :viewBox="`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`"
         preserveAspectRatio="none"
@@ -818,7 +781,7 @@ onUnmounted(() => {
         </g>
       </svg>
 
-      <div v-if="!chartPoints.length" class="profit-loss-trend-chart__empty">
+      <div v-if="!pending && !chartPoints.length" class="profit-loss-trend-chart__empty">
         {{
           isEquityChart
             ? $t('ui.app.text.position_stats_equity_snapshot_chart_empty')

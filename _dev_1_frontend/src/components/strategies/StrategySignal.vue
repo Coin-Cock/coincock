@@ -1,6 +1,7 @@
 <!-- src/components/strategies/StrategySignal.vue -->
 <script setup>
 import SpotSellAccountHint from '@/components/shared/SpotSellAccountHint.vue'
+import GetPositionDataButton from '@/components/strategies/shared/GetPositionDataButton.vue'
 import OkxMarginModeButton from '@/components/shared/OkxMarginModeButton.vue'
 import { usePageConfigMemory } from '@/composables/user/usePageConfigMemory'
 import { tGlobal } from '@/i18n'
@@ -876,6 +877,11 @@ usePageConfigMemory('strategy:signal', {
             @click="isPredictionMarket ? signalFillPmMaxShares() : emit('fillMax')"
             >MAX</span
           >
+          <GetPositionDataButton
+            v-if="mode !== 'EMBEDDED' && !isPredictionMarket && showSignalAmountSlider && !isLocked('amount')"
+            :account-id="selectedAccount"
+            :market-type="marketType"
+          />
         </div>
       </div>
     </div>

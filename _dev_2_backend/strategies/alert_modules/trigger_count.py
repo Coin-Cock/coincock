@@ -5,6 +5,23 @@ import re
 from main_app.frontend_i18n import frontend_i18n
 
 
+def alert_trigger_count(task):
+    if task.get("strategy_name") != "alert":
+        return 0
+    return (task.get("realtime_stats") or {}).get("trigger_count", 0)
+
+
+def start_signal_listening(listener, source):
+    listener["_signal_seen_count"] = alert_trigger_count(source)
+
+
+def new_signal_triggers(listener, source):
+    previous = listener["_signal_seen_count"]
+    current = alert_trigger_count(source)
+    listener["_signal_seen_count"] = current
+    return range(previous + 1, current + 1)
+
+
 def alert_trigger_limit(params, *, force_once=False):
     raw = params.get("alertTriggerLimit")
     if params.get("alertTriggerCountMode") == "CUSTOM" and raw is None:

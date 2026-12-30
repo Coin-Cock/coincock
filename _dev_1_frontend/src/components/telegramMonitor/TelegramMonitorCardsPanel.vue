@@ -131,7 +131,6 @@ const requestDelete = (card) => {
     window.alert(tGlobal('ui.app.text.telegram_monitor_card_delete_in_use'))
     return
   }
-  if (!window.confirm(tGlobal('ui.app.text.telegram_monitor_card_delete_confirm'))) return
   emit('delete-card', getCardId(card))
 }
 

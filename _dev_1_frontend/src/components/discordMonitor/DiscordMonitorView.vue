@@ -1,5 +1,5 @@
 <script setup>
-import { useHotkeyPageTarget } from '@/components/hotkeys/hotkeyPages'
+import { useKolHistory } from '@/components/kolHistory/useKolHistory'
 import {
   computed,
   nextTick,
@@ -12,6 +12,7 @@ import { onPageRefreshMounted as onMounted, onPageRefreshActivated as onActivate
 import { tGlobal } from '@/i18n'
 import DiscordMonitorAccountSelector from '@/components/discordMonitor/DiscordMonitorAccountSelector.vue'
 import DiscordMonitorChatHistoryView from '@/components/discordMonitor/DiscordMonitorChatHistoryView.vue'
+import MonitorArchiveStorageNote from '@/components/socialMedia/MonitorArchiveStorageNote.vue'
 import DiscordMonitorObjectCaptureView from '@/components/discordMonitor/DiscordMonitorObjectCaptureView.vue'
 import DiscordMonitorTaskConfigView from '@/components/discordMonitor/DiscordMonitorTaskConfigView.vue'
 import TelegramMonitorStatusCard from '@/components/telegramMonitor/TelegramMonitorStatusCard.vue'
@@ -39,6 +40,7 @@ import {
   setPendingAccountManagementSection,
 } from '@/constants/account/accountManagementSections'
 
+const props = defineProps({ kolCardsOnly: Boolean })
 const DISCORD_MONITOR_SELECTED_ACCOUNT_STORAGE_KEY = 'trade_discord_monitor_selected_account'
 const DISCORD_MONITOR_ACTIVE_TAB_STORAGE_KEY = 'trade_discord_monitor_active_tab'
 const DISCORD_MONITOR_CHAT_RECORD_DEFAULT_MAX = 10000
@@ -341,8 +343,6 @@ const handleSelectTab = async (tabId) => {
   }
   if (tabId === 'history') {
     await loadChatRecordSettings()
-    await nextTick()
-    chatHistoryViewRef.value?.refresh?.()
   }
 }
 
@@ -431,11 +431,13 @@ const handleClearChatRecords = async () => {
   }
 }
 
+const kolTarget = useKolHistory()?.target
 watch(activeTabId, (tabId) => persistStoredValue(DISCORD_MONITOR_ACTIVE_TAB_STORAGE_KEY, tabId))
-watch(selectedDiscordAccountId, (accountId) =>
-  persistStoredValue(DISCORD_MONITOR_SELECTED_ACCOUNT_STORAGE_KEY, accountId),
-)
+watch(selectedDiscordAccountId, (accountId) => {
+  if (!props.kolCardsOnly) persistStoredValue(DISCORD_MONITOR_SELECTED_ACCOUNT_STORAGE_KEY, accountId)
+})
 watch([discordMonitorEnabled, discordMonitorRunning, discordMonitorRuntimeLoading], ([enabled]) => {
+  if (props.kolCardsOnly) return
   if (!enabled) {
     stopDiscordAccountPolling()
     clearPageData()
@@ -450,12 +452,26 @@ watch([discordMonitorEnabled, discordMonitorRunning, discordMonitorRuntimeLoadin
 })
 
 onMounted(async () => {
+  if (props.kolCardsOnly) {
+    const target = kolTarget?.value
+    try {
+      discordCards.value = await fetchDiscordMonitorCards()
+      selectedDiscordAccountId.value = discordCards.value.members.find(card =>
+        card.discord_card_id === target?.card_id)?.discord_account_id || ''
+    } catch {
+      discordCards.value = { guilds: [], channels: [], threads: [], members: [] }
+    } finally {
+      pageDataLoaded.value = true
+    }
+    return
+  }
   discordMonitorViewActive = true
   window.addEventListener(
     FRONTEND_POLLING_SETTINGS_UPDATED_EVENT,
     handleDiscordAccountPollingSettingsUpdated,
   )
-  activeTabId.value = readStoredActiveTab()
+  const target = kolTarget?.value
+  activeTabId.value = target?.platform === 'discord' ? target.tab : readStoredActiveTab()
   await ensureDiscordMonitorRuntimeLoaded()
   await loadPageData()
   startDiscordAccountPolling()
@@ -463,6 +479,7 @@ onMounted(async () => {
 })
 
 onActivated(() => {
+  if (props.kolCardsOnly) return
   discordMonitorViewActive = true
   startDiscordAccountPolling()
 })
@@ -474,22 +491,36 @@ onDeactivated(() => {
 
 onBeforeUnmount(() => {
   discordMonitorViewActive = false
+  pageDataLoadSeq += 1
   stopDiscordAccountPolling()
   window.removeEventListener(
     FRONTEND_POLLING_SETTINGS_UPDATED_EVENT,
     handleDiscordAccountPollingSettingsUpdated,
   )
 })
-useHotkeyPageTarget('social-media-monitor', (id) => {
-  const [platform, tab] = id.split(':')
-  if (platform === 'discord') void handleSelectTab(tab)
-})
+watch(pageDataLoaded, loaded => {
+  const target = kolTarget?.value
+  if (!props.kolCardsOnly && loaded && target?.platform === 'discord' && target.account_id) {
+    selectedDiscordAccountId.value = target.account_id
+  }
+}, { flush: 'sync' })
+defineExpose({ selectTab: handleSelectTab })
 </script>
 
 <template>
   <div class="discord-monitor-page__main">
+    <section v-if="kolCardsOnly" class="trade-panel discord-monitor-page__workspace">
+      <div class="discord-monitor-tabs-bar">
+        <span class="discord-monitor-tab active first-tab">{{ $t('ui.app.text.discord_monitor_tab_capture') }}</span>
+      </div>
+      <div class="discord-monitor-page__tab-content">
+        <DiscordMonitorObjectCaptureView v-if="pageDataLoaded" cards-only
+          :cards="discordCards" :selected-account-id="selectedDiscordAccountId" />
+        <span v-else>{{ $t('ui.app.text.loading') }}</span>
+      </div>
+    </section>
     <TelegramMonitorStatusCard
-      v-if="!discordMonitorEnabled"
+      v-else-if="!discordMonitorEnabled"
       title-key="ui.app.text.discord_account_service_notice_title"
       body-key="ui.app.text.discord_account_service_notice_body"
       button-key="ui.app.text.discord_account_service_start_button"
@@ -512,7 +543,7 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
       @action="handleGoDiscordAccounts"
     />
     <template v-else-if="discordMonitorRunning && hasActiveDiscordAccounts">
-      <section class="trade-panel discord-monitor-page__workspace">
+      <section class="trade-panel discord-monitor-page__workspace" :class="{ 'social-monitor-order-panel': activeTabId === 'tasks' }">
         <DiscordMonitorAccountSelector
           :accounts="activeDiscordAccounts"
           :rows="discordAccountRows"
@@ -583,6 +614,11 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
               </button>
             </div>
           </div>
+          <MonitorArchiveStorageNote
+            v-if="activeTabId === 'history'"
+            notice-key="ui.app.text.discord_monitor_history_media_delete_notice"
+            :usage="formattedChatRecordStorageUsage"
+          />
         </div>
       </section>
       <DiscordMonitorChatHistoryView
@@ -593,13 +629,6 @@ useHotkeyPageTarget('social-media-monitor', (id) => {
         @locate-task="handleLocateDiscordTask"
         @storage-usage-change="chatRecordStorageUsage = $event"
       />
-      <footer v-if="activeTabId === 'history'" class="discord-monitor-page__history-footer">
-        {{
-          $t('ui.app.text.discord_monitor_history_storage_usage_param0', {
-            p0: formattedChatRecordStorageUsage,
-          })
-        }}
-      </footer>
     </template>
     <section v-else class="trade-panel discord-monitor-page__loading">
       {{ $t('ui.app.text.discord_monitor_loading') }}

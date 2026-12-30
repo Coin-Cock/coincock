@@ -134,10 +134,9 @@ def accept_message(task_id, message, tasks_db):
     entry["count"] += 1
     messages.insert(0, entry)
     stats.update(trigger_count=count, last_trigger_ts=now, webhook_message=message)
-    task["trigger_signal"] = True
     task["progress"] = fi18n("ui.backend.text.triggered_count", {"p0": count})
     task["error"] = fi18n("strategy.strategy_alert.webhook.notification_message", {"message": message})
-    record_alert_notification_event(task_id, task["params"].get("enableNotify"), count)
+    record_alert_notification_event(task_id, task, count)
     if alert_trigger_limit_reached(runtime["limit"], count):
         task["status"] = "COMPLETED"
         runtime["finished"].set()

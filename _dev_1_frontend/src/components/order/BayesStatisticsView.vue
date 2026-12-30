@@ -3,6 +3,7 @@ import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onPageRefreshMounted as onMounted } from '@/composables/app/usePageRefresh'
 import { useI18n } from 'vue-i18n'
 import AccountPagination from '@/components/account/AccountPagination.vue'
+import { useAdjacentPageCache } from '@/composables/account/useAdjacentPageCache'
 import AppContextMenu from '@/components/shared/AppContextMenu.vue'
 import FloatingTooltip from '@/components/shared/FloatingTooltip.vue'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
@@ -117,7 +118,7 @@ const { resolvedBayesTotalSamplesPageSize } = useAccountRecordPaginationPreferen
 const models = ref([])
 const samples = ref([])
 const page = ref(1)
-const totalPages = ref(1)
+const totalPages = ref(0)
 const totalRecords = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -134,7 +135,18 @@ const modelDropPreview = ref({ index: -1, lineStartIndex: -1 })
 const modelContextMenu = ref({ visible: false, x: 0, y: 0, modelId: '' })
 const highlightedPoolSampleId = ref('')
 let highlightedPoolSampleTimerId = null
-let skipNextPageWatchLoad = false
+let samplePageRequest = 0
+
+const { clearPageCache, loadPageWindow, setPageEntry } = useAdjacentPageCache({
+  page,
+  totalPages: computed(() => totalPages.value || page.value),
+  fetchPage: async (targetPage) => {
+    const { data } = await api.get('/bayes-statistics', {
+      params: { page: targetPage, page_size: resolvedBayesTotalSamplesPageSize.value },
+    })
+    return data
+  },
+})
 
 const selectedModel = computed(
   () => models.value.find((model) => String(model?.id || '') === selectedModelId.value) || null,
@@ -352,34 +364,53 @@ function normalizeCloseLoopForRange(marketType, value) {
   return CLOSE_LOOP_BUY_SELL
 }
 
-function applySnapshot(snapshot) {
+function applyModels(snapshot) {
   models.value = Array.isArray(snapshot?.models) ? snapshot.models : []
-  samples.value = Array.isArray(snapshot?.samples) ? snapshot.samples : []
-  const pagination = snapshot?.pagination || {}
-  totalPages.value = Math.max(1, Number(pagination.total_pages) || 1)
-  totalRecords.value = Math.max(0, Number(pagination.total) || 0)
   if (selectedModelId.value && !models.value.some((model) => model.id === selectedModelId.value)) {
     persistSelectedModelId('')
   }
 }
 
-async function loadState({ targetPage = page.value, silent = false } = {}) {
+async function loadState({ targetPage = page.value, silent = false, force = false, reset = false } = {}) {
+  const request = ++samplePageRequest
+  if (reset) {
+    clearPageCache()
+    totalPages.value = 0
+  }
+  page.value = targetPage
   if (!silent) errorText.value = ''
   loading.value = true
   try {
-    const { data } = await api.get('/bayes-statistics', {
-      params: {
-        page: targetPage,
-        page_size: resolvedBayesTotalSamplesPageSize.value,
-      },
-    })
-    applySnapshot(data || {})
-    page.value = Number(data?.pagination?.page) || targetPage
+    const requests = loadPageWindow({ targetPage, force })
+    const result = await requests.get(targetPage)
+    if (request !== samplePageRequest) return
+    if (result?.status === 'rejected') throw result.reason
+    const data = result?.value
+    if (!data) return
+    applyModels(data)
+    samples.value = Array.isArray(data.samples) ? data.samples : []
+    totalPages.value = Math.max(1, Number(data.pagination?.total_pages) || 1)
+    totalRecords.value = Math.max(0, Number(data.pagination?.total) || 0)
+    page.value = Number(data.pagination?.page) || targetPage
+    if (page.value !== targetPage) {
+      clearPageCache()
+      setPageEntry(page.value, data)
+      loadPageWindow({ targetPage: page.value })
+    } else if (targetPage < totalPages.value && !requests.has(targetPage + 1)) {
+      loadPageWindow({ targetPage })
+    }
   } catch (error) {
-    errorText.value = error?.response?.data?.detail || error?.message || tGlobal('ui.app.text.bayes_load_failed')
+    if (request === samplePageRequest) {
+      errorText.value = error?.response?.data?.detail || error?.message || tGlobal('ui.app.text.bayes_load_failed')
+    }
   } finally {
-    loading.value = false
+    if (request === samplePageRequest) loading.value = false
   }
+}
+
+function refreshAfterModelChange(snapshot) {
+  applyModels(snapshot)
+  return loadState({ silent: true, reset: true })
 }
 
 function openCreateEditor() {
@@ -486,7 +517,7 @@ async function saveEditor() {
       editMode.value === 'create'
         ? await api.post('/bayes-statistics/models', requestPayload)
         : await api.patch(`/bayes-statistics/models/${encodeURIComponent(editDraft.value.id)}`, requestPayload)
-    applySnapshot(response.data || {})
+    await refreshAfterModelChange(response.data || {})
     if (editMode.value === 'create') {
       const newestModel = (response.data?.models || []).find((model) => !previousModelIds.has(String(model?.id || '')))
       if (newestModel) persistSelectedModelId(newestModel.id)
@@ -504,7 +535,7 @@ async function saveEditor() {
 async function patchModel(model, payload) {
   if (!model?.id) return
   const { data } = await api.patch(`/bayes-statistics/models/${encodeURIComponent(model.id)}`, payload)
-  applySnapshot(data || {})
+  await refreshAfterModelChange(data || {})
 }
 
 async function handleModelClick(model) {
@@ -536,7 +567,7 @@ async function deleteSelectedModel() {
   if (!window.confirm(tGlobal('ui.app.text.bayes_delete_confirm_second_param0', { p0: model.nickname }))) return
   try {
     const { data } = await api.delete(`/bayes-statistics/models/${encodeURIComponent(model.id)}`)
-    applySnapshot(data || {})
+    await refreshAfterModelChange(data || {})
     persistSelectedModelId('')
   } catch (error) {
     window.alert(error?.response?.data?.detail || error?.message || tGlobal('ui.app.text.bayes_delete_failed'))
@@ -785,10 +816,10 @@ async function persistModelOrder(nextModels) {
     const { data } = await api.put('/bayes-statistics/models/layout', {
       model_order: nextModels.map((model) => model.id),
     })
-    applySnapshot(data || {})
+    await refreshAfterModelChange(data || {})
   } catch (error) {
     window.alert(error?.response?.data?.detail || error?.message || tGlobal('ui.app.text.bayes_layout_save_failed'))
-    loadState({ silent: true }).catch(() => {})
+    loadState({ silent: true, force: true }).catch(() => {})
   }
 }
 
@@ -813,7 +844,7 @@ async function toggleSelectedModelSample(sample) {
   try {
     const url = `/bayes-statistics/models/${encodeURIComponent(model.id)}/samples/${encodeURIComponent(sample.id)}`
     const { data } = hasSample ? await api.delete(url) : await api.post(url)
-    applySnapshot(data || {})
+    await refreshAfterModelChange(data || {})
   } catch (error) {
     window.alert(error?.response?.data?.detail || error?.message || tGlobal('ui.app.text.bayes_save_failed'))
   }
@@ -848,8 +879,6 @@ async function jumpToPoolSample(sample) {
       targetPage = Number(data?.page) || 1
     }
     if (targetPage !== page.value) {
-      skipNextPageWatchLoad = true
-      page.value = targetPage
       await loadState({ targetPage })
     } else if (!samples.value.some((item) => String(item?.id || '') === sampleId)) {
       await loadState({ targetPage })
@@ -973,19 +1002,14 @@ function handleExternalLeaveRequest(event) {
   event.preventDefault()
 }
 
-watch(page, (nextPage) => {
-  if (skipNextPageWatchLoad) {
-    skipNextPageWatchLoad = false
-    return
-  }
+function selectSamplePage(nextPage) {
   clearPoolSampleHighlight()
-  loadState({ targetPage: nextPage }).catch(() => {})
-})
+  void loadState({ targetPage: nextPage })
+}
 
 watch(resolvedBayesTotalSamplesPageSize, () => {
   clearPoolSampleHighlight()
-  page.value = 1
-  loadState({ targetPage: 1 }).catch(() => {})
+  void loadState({ targetPage: 1, reset: true })
 })
 
 onMounted(() => {
@@ -996,6 +1020,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  samplePageRequest += 1
+  clearPageCache()
   removeDocumentDragListeners()
   window.removeEventListener('beforeunload', handleBeforeUnload)
   window.removeEventListener('pointerdown', handleGlobalPointerDown, true)
@@ -1477,7 +1503,7 @@ onBeforeUnmount(() => {
             type="button"
             class="bayes-statistics__action-btn"
             :disabled="loading"
-            @click="loadState({ targetPage: page })"
+            @click="loadState({ force: true })"
           >
             {{ $t('ui.app.text.history_processes_refresh') }}
           </button>
@@ -1619,8 +1645,9 @@ onBeforeUnmount(() => {
       </div>
 
       <AccountPagination
-        v-model="page"
+        :model-value="page"
         :total-pages="totalPages"
+        @update:model-value="selectSamplePage"
       />
     </section>
   </div>

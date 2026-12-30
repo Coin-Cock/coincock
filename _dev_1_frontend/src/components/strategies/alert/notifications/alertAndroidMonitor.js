@@ -3,7 +3,6 @@ import { shallowRef } from 'vue'
 import { tGlobal } from '@/i18n'
 import { isAndroidNative } from '@/services/api/clientPlatform'
 import { serverAddress } from '@/services/api/connection'
-import { readAlertNotificationOverrides } from '@/components/strategies/shared/alertTaskNotificationPrefs'
 import { requestMobileAlertPermission } from './alertMobileDelivery'
 
 export const androidAlertMonitor = shallowRef({ running: false, ready: false })
@@ -14,7 +13,9 @@ export function refreshAndroidAlertMonitor() {
   if (!pendingStatus) {
     pendingStatus = invoke('android_alert_monitor_status')
       .then((status) => {
-        androidAlertMonitor.value = { running: status.running, ready: status.ready && status.origin === serverAddress.value }
+        androidAlertMonitor.value = status.origin === serverAddress.value
+          ? status
+          : { running: status.running, ready: false }
       })
       .finally(() => { pendingStatus = null })
   }
@@ -44,13 +45,7 @@ export async function toggleAndroidAlertMonitor() {
       alertChannel: tGlobal('ui.alert_notifications.web_push_title'),
       monitorChannel: tGlobal('ui.alert_notifications.android_monitor_title'),
     },
-    preferences: readAlertNotificationOverrides(),
   })
   androidAlertMonitor.value = { running: true, ready: false }
   await openAndroidAlertSettings('app')
-}
-
-export function updateAndroidAlertMonitorPreferences() {
-  if (!isAndroidNative || !androidAlertMonitor.value.running) return
-  return invoke('android_alert_monitor_preferences', { preferences: readAlertNotificationOverrides() })
 }

@@ -46,6 +46,7 @@ const appContextMenuResolveSuffix = (item) => {
       :disabled="!!item.disabled"
       @click.stop="appContextMenuHandleSelect(item)"
     >
+      <slot name="item-prefix" :item="item" />
       <span class="app-context-menu__item-label">
         {{
           item?.labelKey ? $t(appContextMenuResolveLabel(item)) : appContextMenuResolveLabel(item)

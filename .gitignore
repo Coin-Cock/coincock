@@ -13,6 +13,8 @@ logs/
 *.log
 *.jsonl
 *.sqlite*
+.trading_bot/twitter_monitor/past_posts/
+**/.trading_bot/telegram_monitor/past_messages/
 *.db
 *.db-*
 *.session*

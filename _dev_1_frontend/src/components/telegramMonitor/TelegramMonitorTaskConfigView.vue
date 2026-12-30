@@ -1,4 +1,9 @@
 <script setup>
+import { orderEntryTitle as vOrderEntryTitle } from '@/directives/orderEntryTitle'
+import SocialMonitorNotificationFields from '@/components/socialMedia/SocialMonitorNotificationFields.vue'
+import MonitorKeywordRulePreview from '@/components/socialMedia/MonitorKeywordRulePreview.vue'
+import { keywordTextIsValid } from '@/components/socialMedia/socialMonitorKeywordRules.js'
+import { readSocialMonitorNotification, requestSocialMonitorNotificationPermission } from '@/components/socialMedia/socialMonitorNotificationSettings'
 import {
   computed,
   nextTick,
@@ -9,6 +14,7 @@ import {
   watch,
 } from 'vue'
 import { onPageRefreshMounted as onMounted, onPageRefreshActivated as onActivated } from '@/composables/app/usePageRefresh'
+import { useMonitorTaskJump } from '@/composables/socialMedia/useMonitorTaskJump'
 import { tGlobal } from '@/i18n'
 import CustomSelect from '@/components/shared/CustomSelect.vue'
 import InfoIcon from '@/components/shared/InfoIcon.vue'
@@ -63,11 +69,9 @@ const TELEGRAM_MONITOR_ANONYMOUS_ICON_HTML = `
 
 const TELEGRAM_MONITOR_KEYWORD_BLACKLIST_DRAFT_STORAGE_KEY = 'telegram_monitor_keyword_blacklist_field_draft'
 const TELEGRAM_MONITOR_KEYWORD_WHITELIST_DRAFT_STORAGE_KEY = 'telegram_monitor_keyword_whitelist_field_draft'
-const TELEGRAM_MONITOR_TASK_MESSAGE_RECORD_DEFAULT_STORAGE_KEY = 'telegram_monitor_task_message_record_default'
 const TELEGRAM_MONITOR_TASK_MEDIA_DOWNLOAD_DEFAULT_STORAGE_KEY = 'telegram_monitor_task_media_download_default'
 const TELEGRAM_MONITOR_TASK_KEYWORD_FILTER_ENABLED_STORAGE_KEY = 'telegram_monitor_task_keyword_filter_enabled'
 const TELEGRAM_MONITOR_KEYWORD_TEXTAREA_VISIBLE_ROWS = 5
-const TELEGRAM_MONITOR_TASK_JUMP_HIGHLIGHT_MS = 3000
 const TELEGRAM_MONITOR_CUSTOM_TOOLTIP_HIDE_DELAY_MS = 180
 
 const readTelegramMonitorBooleanStorage = (key, fallback) => {
@@ -91,8 +95,6 @@ const writeTelegramMonitorBooleanStorage = (key, value) => {
   }
 }
 
-const readDefaultMessageRecord = () =>
-  readTelegramMonitorBooleanStorage(TELEGRAM_MONITOR_TASK_MESSAGE_RECORD_DEFAULT_STORAGE_KEY, true)
 
 const readDefaultMediaDownload = () =>
   readTelegramMonitorBooleanStorage(TELEGRAM_MONITOR_TASK_MEDIA_DOWNLOAD_DEFAULT_STORAGE_KEY, false)
@@ -190,7 +192,6 @@ const draggingTaskId = ref('')
 const taskDropTargetGroupId = ref('')
 const taskDropTargetId = ref('')
 const taskDropPlacement = ref('after')
-const taskJumpHighlightId = ref('')
 const topicDropdownOpen = ref(false)
 const topicSelectRef = ref(null)
 const taskConfigTooltip = ref({
@@ -202,8 +203,6 @@ const taskConfigTooltip = ref({
 let taskPollingTimer = null
 let taskPollingActive = false
 let taskPollingRequestActive = false
-let pendingTaskJumpId = ''
-let taskJumpHighlightTimer = null
 let optimisticTelegramMonitorTaskSeq = 0
 let taskConfigTooltipHideTimer = null
 let taskConfigTooltipTargetHovered = false
@@ -216,7 +215,7 @@ const form = reactive({
   topicMatchMode: 'all',
   topicIds: [],
   keywordEnabled: readDefaultKeywordFilterEnabled(),
-  messageRecord: readDefaultMessageRecord(),
+  notification: readSocialMonitorNotification('telegram'),
   mediaDownload: readDefaultMediaDownload(),
 })
 
@@ -436,7 +435,6 @@ const showTargetPicker = computed(() => {
 const showTopicPicker = computed(() => effectiveTargetKind.value === 'group')
 const showTargetControls = computed(() => showTargetPicker.value || showTopicPicker.value)
 const showSingleTargetControl = computed(() => showTargetPicker.value !== showTopicPicker.value)
-const showActionsInTargetRow = computed(() => !showTargetControls.value && Boolean(form.senderOption))
 
 const effectiveTargetCardId = computed(() => {
   if (
@@ -482,67 +480,13 @@ const displayGroups = computed(() =>
   })),
 )
 
-function clearTaskJumpHighlightTimer() {
-  if (!taskJumpHighlightTimer) return
-  window.clearTimeout(taskJumpHighlightTimer)
-  taskJumpHighlightTimer = null
-}
-
-function findDisplayGroupByTaskId(taskId) {
-  const normalizedTaskId = String(taskId || '').trim()
-  if (!normalizedTaskId) return null
-  return displayGroups.value.find((group) =>
-    group.tasks.some((task) => String(task?.telegram_monitor_task_id || '').trim() === normalizedTaskId),
-  ) || null
-}
-
-function expandTaskJumpGroupLocally(groupId) {
-  const normalizedGroupId = String(groupId || '').trim()
-  if (!normalizedGroupId) return
-  taskGroups.value = taskGroups.value.map((group) => (
-    String(group?.id || '').trim() === normalizedGroupId
-      ? { ...group, collapsed: false }
-      : group
-  ))
-}
-
-function findTaskJumpElement(taskId) {
-  const normalizedTaskId = String(taskId || '').trim()
-  if (!normalizedTaskId || typeof document === 'undefined') return null
-  return Array.from(document.querySelectorAll('[data-telegram-monitor-task-id]'))
-    .find((element) => element?.dataset?.telegramMonitorTaskId === normalizedTaskId) || null
-}
-
-async function tryFocusPendingTaskJump() {
-  const normalizedTaskId = String(pendingTaskJumpId || '').trim()
-  if (!normalizedTaskId) return false
-  const group = findDisplayGroupByTaskId(normalizedTaskId)
-  if (!group) return false
-  if (group.collapsed) {
-    expandTaskJumpGroupLocally(group.id)
-    await nextTick()
-  }
-  taskJumpHighlightId.value = normalizedTaskId
-  await nextTick()
-  const targetElement = findTaskJumpElement(normalizedTaskId)
-  if (!(targetElement instanceof HTMLElement)) return false
-  targetElement.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
-  pendingTaskJumpId = ''
-  clearTaskJumpHighlightTimer()
-  taskJumpHighlightTimer = window.setTimeout(() => {
-    taskJumpHighlightId.value = ''
-    taskJumpHighlightTimer = null
-  }, TELEGRAM_MONITOR_TASK_JUMP_HIGHLIGHT_MS)
-  return true
-}
-
-async function focusTaskFromHistory(taskId) {
-  const normalizedTaskId = String(taskId || '').trim()
-  if (!normalizedTaskId) return false
-  pendingTaskJumpId = normalizedTaskId
-  await nextTick()
-  return tryFocusPendingTaskJump()
-}
+const { focusTaskFromHistory, highlightedTaskId, isGroupCollapsed, clearGroupExpansion } =
+  useMonitorTaskJump({
+    accountId: () => props.selectedAccountId,
+    groups: displayGroups,
+    getTaskId: (task) => String(task.telegram_monitor_task_id || '').trim(),
+    elementAttribute: 'data-telegram-monitor-task-id',
+  })
 
 const targetLabelKey = computed(() => {
   if (effectiveTargetKind.value === 'group') return 'ui.app.text.telegram_monitor_task_select_group'
@@ -589,7 +533,7 @@ const buildTelegramMonitorTaskSignature = ({
   telegramTopicMatchMode = '',
   telegramTopicIds = [],
   telegramEnableMedia = false,
-  telegramEnableMessageRecord = false,
+  notification,
   telegramKeywordMode = 'off',
   telegramKeywordText = '',
   telegramKeywordBlacklistText = '',
@@ -608,7 +552,7 @@ const buildTelegramMonitorTaskSignature = ({
     telegramTopicMatchMode: String(telegramTopicMatchMode || '').trim(),
     telegramTopicIds: normalizeTelegramMonitorTaskSignatureList(telegramTopicIds, true),
     telegramEnableMedia: Boolean(telegramEnableMedia),
-    telegramEnableMessageRecord: Boolean(telegramEnableMessageRecord),
+    notification,
     telegramKeywordMode: String(telegramKeywordMode || 'off').trim(),
     telegramKeywordText: String(telegramKeywordText || ''),
     telegramKeywordBlacklistText: String(telegramKeywordBlacklistText || ''),
@@ -628,7 +572,7 @@ const buildTelegramMonitorTaskSignatureFromTask = (task) =>
     telegramTopicMatchMode: task?.telegram_topic_match_mode,
     telegramTopicIds: task?.telegram_topic_ids,
     telegramEnableMedia: task?.telegram_enable_media,
-    telegramEnableMessageRecord: task?.telegram_enable_message_record,
+    notification: task?.notification,
     telegramKeywordMode: task?.telegram_keyword_mode,
     telegramKeywordText: task?.telegram_keyword_text,
     telegramKeywordBlacklistText: task?.telegram_keyword_blacklist_text,
@@ -659,7 +603,7 @@ const buildTelegramMonitorTaskPayload = () => {
     telegramTopicMatchMode,
     telegramTopicIds,
     telegramEnableMedia: form.mediaDownload,
-    telegramEnableMessageRecord: form.messageRecord,
+    notification: { ...form.notification },
     telegramKeywordMode,
     telegramKeywordText: '',
     telegramKeywordBlacklistText,
@@ -682,7 +626,7 @@ const buildOptimisticTelegramMonitorTask = (tempTaskId, payload) => ({
   telegram_topic_match_mode: payload.telegramTopicMatchMode,
   telegram_topic_ids: [...payload.telegramTopicIds],
   telegram_enable_media: payload.telegramEnableMedia,
-  telegram_enable_message_record: payload.telegramEnableMessageRecord,
+  notification: payload.notification,
   telegram_keyword_mode: payload.telegramKeywordMode,
   telegram_keyword_text: payload.telegramKeywordText,
   telegram_keyword_blacklist_text: payload.telegramKeywordBlacklistText,
@@ -982,6 +926,10 @@ const addKeywordField = (type) => {
   const isWhitelist = type === 'whitelist'
   const draft = isWhitelist ? whitelistKeywordDraft.value : blacklistKeywordDraft.value
   if (!String(draft || '').trim()) return
+  if (!keywordTextIsValid(draft)) {
+    window.alert(tGlobal('ui.app.text.social_monitor_keyword_rule_invalid'))
+    return
+  }
   if (isWhitelist) {
     whitelistKeywordRows.value = mergeTelegramMonitorKeywordRows(whitelistKeywordRows.value, draft)
     return
@@ -1015,14 +963,6 @@ const selectAllTopics = () => {
   form.topicIds = []
 }
 
-const setMessageRecord = (value) => {
-  form.messageRecord = Boolean(value)
-  writeTelegramMonitorBooleanStorage(TELEGRAM_MONITOR_TASK_MESSAGE_RECORD_DEFAULT_STORAGE_KEY, form.messageRecord)
-}
-
-const toggleMessageRecord = () => {
-  setMessageRecord(!form.messageRecord)
-}
 
 const confirmMediaDownloadEnable = () => {
   if (typeof window === 'undefined') return true
@@ -1060,6 +1000,7 @@ const submitTask = async () => {
   }
   saving.value = true
   const payload = buildTelegramMonitorTaskPayload()
+  void requestSocialMonitorNotificationPermission(payload.notification)?.catch(() => {})
   const tempTaskId = `telegram_monitor_task_pending_${Date.now()}_${++optimisticTelegramMonitorTaskSeq}`
   insertOptimisticTelegramMonitorTask(buildOptimisticTelegramMonitorTask(tempTaskId, payload))
   try {
@@ -1097,7 +1038,7 @@ const closeGlobalKeywordModal = () => {
 }
 
 const saveGlobalKeywordSettings = async () => {
-  if (globalKeywordSaving.value) return
+  if (globalKeywordSaving.value || !keywordTextIsValid(globalKeywordDraft.blacklistText, globalKeywordDraft.whitelistText)) return
   globalKeywordSaving.value = true
   try {
     const blacklistKeywords = flattenTelegramMonitorKeywordRows(
@@ -1132,8 +1073,8 @@ const replaceTask = (task) => {
   if (!taskId) return
   const nextTasks = [...tasks.value]
   const taskIndex = nextTasks.findIndex((item) => item.telegram_monitor_task_id === taskId)
-  if (taskIndex >= 0) nextTasks.splice(taskIndex, 1, task)
-  else nextTasks.push(task)
+  if (taskIndex < 0) return
+  nextTasks.splice(taskIndex, 1, task)
   tasks.value = nextTasks
 }
 
@@ -1149,8 +1090,10 @@ const removeLocalTask = (taskId) => {
 
 const addGroup = async () => applySnapshot(await createTelegramMonitorTaskGroup())
 const setDefaultGroup = async (group) => applySnapshot(await updateTelegramMonitorTaskGroup(group.id, { default: true }))
-const toggleGroup = async (group) =>
-  applySnapshot(await updateTelegramMonitorTaskGroup(group.id, { telegramTaskGroupCollapsed: !group.collapsed }))
+const toggleGroup = async (group) => {
+  applySnapshot(await updateTelegramMonitorTaskGroup(group.id, { telegramTaskGroupCollapsed: !isGroupCollapsed(group) }))
+  clearGroupExpansion(group.id)
+}
 
 const startEditGroup = (group) => {
   editingGroupId.value = group.id
@@ -1425,9 +1368,18 @@ const toggleTaskEnabled = async (task) => {
 }
 
 const removeTask = async (task) => {
+  const taskId = getTaskId(task)
+  if (!taskId || isOptimisticTelegramMonitorTask(task)) return
   if (!window.confirm(tGlobal('ui.app.text.telegram_monitor_task_delete_confirm'))) return
-  const deletedTask = await deleteTelegramMonitorTask(task.telegram_monitor_task_id)
-  removeLocalTask(deletedTask.telegram_monitor_task_id || task.telegram_monitor_task_id)
+  removeLocalTask(taskId)
+  try {
+    await deleteTelegramMonitorTask(taskId)
+  } catch (error) {
+    void runTelegramMonitorTaskPollingTick()
+    window.alert(tGlobal('ui.task_list.dialog.operation_failed_param0_2', {
+      p0: error?.response?.data?.detail || error?.message || '--',
+    }))
+  }
 }
 
 const saveTaskAlias = async (task, alias) => {
@@ -1449,7 +1401,7 @@ const copyTaskToForm = async (task) => {
   const senderMode = String(task?.telegram_sender_match_mode || '').trim()
   form.senderOption = senderMode === 'anonymous' ? 'anonymous' : senderCardId || targetCardId || 'anonymous'
   form.targetKind = String(task?.telegram_target_kind || 'private_chat').trim() || 'private_chat'
-  form.messageRecord = Boolean(task?.telegram_enable_message_record)
+  form.notification = { ...readSocialMonitorNotification(), ...task.notification }
   form.mediaDownload = Boolean(task?.telegram_enable_media)
   const keywordMode = String(task?.telegram_keyword_mode || 'off').trim()
   selectKeywordFilterMode(keywordMode === 'on' ? 'on' : 'off')
@@ -1513,26 +1465,9 @@ watch(
 watch(
   () => props.selectedAccountId,
   () => {
-    pendingTaskJumpId = ''
-    taskJumpHighlightId.value = ''
-    clearTaskJumpHighlightTimer()
     form.senderOption = 'anonymous'
-    form.messageRecord = readDefaultMessageRecord()
     form.mediaDownload = readDefaultMediaDownload()
   },
-)
-
-watch(
-  () => displayGroups.value
-    .map((group) => `${group.id}:${group.collapsed}:${group.tasks.map((task) => task.telegram_monitor_task_id).join(',')}`)
-    .join('|'),
-  () => {
-    if (!pendingTaskJumpId) return
-    nextTick(() => {
-      tryFocusPendingTaskJump()
-    })
-  },
-  { flush: 'post' },
 )
 
 watch(
@@ -1580,9 +1515,7 @@ onBeforeUnmount(() => {
   topicDropdownOpen.value = false
   showGlobalKeywordModal.value = false
   stopTelegramMonitorTaskPolling()
-  clearTaskJumpHighlightTimer()
   clearTaskConfigTooltipHideTimer()
-  pendingTaskJumpId = ''
   window.removeEventListener(FRONTEND_POLLING_SETTINGS_UPDATED_EVENT, handleTaskPollingSettingsUpdated)
   document.removeEventListener('click', handleTopicDropdownDocumentClick)
 })
@@ -1592,6 +1525,7 @@ defineExpose({ focusTaskFromHistory })
 
 <template>
   <section
+    v-order-entry-title
     class="telegram-monitor-task-config"
     @pointerover="showTaskConfigTooltip"
     @pointermove="moveTaskConfigTooltip"
@@ -1815,25 +1749,13 @@ defineExpose({ focusTaskFromHistory })
             </div>
           </div>
         </div>
-        <div
-          v-else-if="showActionsInTargetRow"
-          class="telegram-monitor-task-config__inline telegram-monitor-task-config__inline--with-action telegram-monitor-task-config__inline--actions-row"
-        >
-          <div class="telegram-monitor-task-config__field">
-            <label class="telegram-monitor-task-config__label">{{ $t('ui.app.text.telegram_monitor_task_message_record') }}</label>
-            <button
-              type="button"
-              class="toggle-button telegram-monitor-task-config__state-btn"
-              :class="{ 'is-active': form.messageRecord }"
-              :title="getTaskToggleTooltip('ui.app.text.telegram_monitor_task_message_record', form.messageRecord)"
-              :aria-pressed="form.messageRecord ? 'true' : 'false'"
-              @click="toggleMessageRecord"
-            >
-              {{ form.messageRecord ? $t('ui.app.text.telegram_monitor_task_toggle_on') : $t('ui.app.text.telegram_monitor_task_toggle_off') }}
-            </button>
-          </div>
-          <div class="telegram-monitor-task-config__field">
-            <label class="telegram-monitor-task-config__label">{{ $t('ui.app.text.telegram_monitor_task_media_download') }}</label>
+      </div>
+      <div class="social-monitor-order-actions">
+        <SocialMonitorNotificationFields v-model="form.notification" kind="audio" storage-scope="telegram" />
+        <div class="telegram-monitor-task-config__inline telegram-monitor-task-config__inline--with-action">
+          <SocialMonitorNotificationFields v-model="form.notification" kind="notify" storage-scope="telegram" />
+          <div class="telegram-monitor-task-config__field social-monitor-labeled-control">
+            <label>{{ $t('ui.app.text.telegram_monitor_task_media_download') }}</label>
             <button
               type="button"
               class="toggle-button telegram-monitor-task-config__state-btn"
@@ -1859,136 +1781,90 @@ defineExpose({ focusTaskFromHistory })
         </div>
       </div>
 
-      <div class="telegram-monitor-task-config__half">
-        <template v-if="form.keywordEnabled">
-          <div class="telegram-monitor-task-config__keyword-entry-grid">
-            <div class="telegram-monitor-task-config__keyword-entry-field">
-              <div class="telegram-monitor-task-config__label-row">
-                <label class="telegram-monitor-task-config__label">{{ $t('ui.app.text.telegram_monitor_task_blacklist_field') }}</label>
-                <button
-                  type="button"
-                  class="telegram-monitor-task-config__entry-btn is-blacklist"
-                  :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
-                  @click="addKeywordField('blacklist')"
-                >
-                  {{ $t('ui.app.text.telegram_monitor_task_add_field_button') }}
-                </button>
-              </div>
-              <div class="telegram-monitor-task-config__entry">
-                <pre
-                  ref="blacklistKeywordDraftHighlightRef"
-                  class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-highlight"
-                  aria-hidden="true"
-                ><span
-                  v-for="(segment, segmentIndex) in buildTelegramMonitorKeywordInputSegments(blacklistKeywordDraft)"
-                  :key="`telegram-monitor-task-blacklist-keyword-input-segment-${segmentIndex}`"
-                  :class="[
-                    'telegram-monitor-task-config__keyword-textarea-highlight-segment',
-                    `is-${segment.type}`,
-                  ]"
-                >{{ segment.text }}</span></pre>
-                <textarea
-                  ref="blacklistKeywordDraftTextareaRef"
-                  v-model="blacklistKeywordDraft"
-                  class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-input"
-                  :placeholder="$t('ui.app.text.telegram_monitor_task_field_placeholder')"
-                  rows="1"
-                  @focus="syncKeywordTextareaHeight"
-                  @click="syncKeywordTextareaHeight"
-                  @input="syncKeywordTextareaHeight"
-                  @scroll="syncTelegramMonitorKeywordTextareaHighlightScroll(blacklistKeywordDraftTextareaRef, blacklistKeywordDraftHighlightRef)"
-                  @keydown.ctrl.enter.prevent="addKeywordField('blacklist')"
-                ></textarea>
-              </div>
+      <template v-if="form.keywordEnabled">
+        <div class="telegram-monitor-task-config__keyword-entry-grid">
+          <div class="telegram-monitor-task-config__keyword-entry-field">
+            <div class="telegram-monitor-task-config__label-row">
+              <label class="telegram-monitor-task-config__label">{{ $t('ui.app.text.telegram_monitor_task_blacklist_field') }}</label>
+              <button
+                type="button"
+                class="telegram-monitor-task-config__entry-btn is-blacklist"
+                :title="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
+                @click="addKeywordField('blacklist')"
+              >
+                {{ $t('ui.app.text.telegram_monitor_task_add_field_button') }}
+              </button>
             </div>
-            <div class="telegram-monitor-task-config__keyword-entry-field">
-              <div class="telegram-monitor-task-config__label-row">
-                <label class="telegram-monitor-task-config__label">
-                  {{ $t('ui.app.text.telegram_monitor_task_whitelist_field') }}
-                </label>
-                <button
-                  type="button"
-                  class="telegram-monitor-task-config__entry-btn is-whitelist"
-                  :data-position-stats-tooltip="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
-                  @click="addKeywordField('whitelist')"
-                >
-                  {{ $t('ui.app.text.telegram_monitor_task_add_field_button') }}
-                </button>
-              </div>
-              <div class="telegram-monitor-task-config__entry">
-                <pre
-                  ref="whitelistKeywordDraftHighlightRef"
-                  class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-highlight"
-                  aria-hidden="true"
-                ><span
-                  v-for="(segment, segmentIndex) in buildTelegramMonitorKeywordInputSegments(whitelistKeywordDraft)"
-                  :key="`telegram-monitor-task-whitelist-keyword-input-segment-${segmentIndex}`"
-                  :class="[
-                    'telegram-monitor-task-config__keyword-textarea-highlight-segment',
-                    `is-${segment.type}`,
-                  ]"
-                >{{ segment.text }}</span></pre>
-                <textarea
-                  ref="whitelistKeywordDraftTextareaRef"
-                  v-model="whitelistKeywordDraft"
-                  class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-input"
-                  :placeholder="$t('ui.app.text.telegram_monitor_task_field_placeholder')"
-                  rows="1"
-                  @focus="syncKeywordTextareaHeight"
-                  @click="syncKeywordTextareaHeight"
-                  @input="syncKeywordTextareaHeight"
-                  @scroll="syncTelegramMonitorKeywordTextareaHighlightScroll(whitelistKeywordDraftTextareaRef, whitelistKeywordDraftHighlightRef)"
-                  @keydown.ctrl.enter.prevent="addKeywordField('whitelist')"
-                ></textarea>
-              </div>
+            <div class="telegram-monitor-task-config__entry">
+              <pre
+                ref="blacklistKeywordDraftHighlightRef"
+                class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-highlight"
+                aria-hidden="true"
+              ><span
+                v-for="(segment, segmentIndex) in buildTelegramMonitorKeywordInputSegments(blacklistKeywordDraft)"
+                :key="`telegram-monitor-task-blacklist-keyword-input-segment-${segmentIndex}`"
+                :class="[
+                  'telegram-monitor-task-config__keyword-textarea-highlight-segment',
+                  `is-${segment.type}`,
+                ]"
+              >{{ segment.text }}</span></pre>
+              <textarea
+                ref="blacklistKeywordDraftTextareaRef"
+                v-model="blacklistKeywordDraft"
+                class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-input"
+                :placeholder="$t('ui.app.text.telegram_monitor_task_field_placeholder')"
+                rows="1"
+                @focus="syncKeywordTextareaHeight"
+                @click="syncKeywordTextareaHeight"
+                @input="syncKeywordTextareaHeight"
+                @scroll="syncTelegramMonitorKeywordTextareaHighlightScroll(blacklistKeywordDraftTextareaRef, blacklistKeywordDraftHighlightRef)"
+                @keydown.ctrl.enter.prevent="addKeywordField('blacklist')"
+              ></textarea>
             </div>
           </div>
-        </template>
-      </div>
-      <div class="telegram-monitor-task-config__half">
-        <div
-          v-if="!showActionsInTargetRow"
-          class="telegram-monitor-task-config__inline telegram-monitor-task-config__inline--with-action"
-        >
-          <div class="telegram-monitor-task-config__field">
-            <label class="telegram-monitor-task-config__label">{{ $t('ui.app.text.telegram_monitor_task_message_record') }}</label>
-            <button
-              type="button"
-              class="toggle-button telegram-monitor-task-config__state-btn"
-              :class="{ 'is-active': form.messageRecord }"
-              :title="getTaskToggleTooltip('ui.app.text.telegram_monitor_task_message_record', form.messageRecord)"
-              :aria-pressed="form.messageRecord ? 'true' : 'false'"
-              @click="toggleMessageRecord"
-            >
-              {{ form.messageRecord ? $t('ui.app.text.telegram_monitor_task_toggle_on') : $t('ui.app.text.telegram_monitor_task_toggle_off') }}
-            </button>
-          </div>
-          <div class="telegram-monitor-task-config__field">
-            <label class="telegram-monitor-task-config__label">{{ $t('ui.app.text.telegram_monitor_task_media_download') }}</label>
-            <button
-              type="button"
-              class="toggle-button telegram-monitor-task-config__state-btn"
-              :class="{ 'is-active': form.mediaDownload }"
-              :title="getTaskToggleTooltip('ui.app.text.telegram_monitor_task_media_download', form.mediaDownload)"
-              :aria-pressed="form.mediaDownload ? 'true' : 'false'"
-              @click="toggleMediaDownload"
-            >
-              {{ form.mediaDownload ? $t('ui.app.text.telegram_monitor_task_toggle_on') : $t('ui.app.text.telegram_monitor_task_toggle_off') }}
-            </button>
-          </div>
-          <div class="telegram-monitor-task-config__field telegram-monitor-task-config__field--action">
-            <button
-              type="button"
-              class="action-btn btn-purple telegram-monitor-task-config__create-task-btn"
-              :class="{ 'is-keyword-empty': keywordFilterMissingSubmittedFields }"
-              :disabled="!canSubmit || saving"
-              @click="submitTask"
-            >
-              {{ $t('ui.app.text.telegram_monitor_task_create_button') }}
-            </button>
+          <div class="telegram-monitor-task-config__keyword-entry-field">
+            <div class="telegram-monitor-task-config__label-row">
+              <label class="telegram-monitor-task-config__label">
+                {{ $t('ui.app.text.telegram_monitor_task_whitelist_field') }}
+              </label>
+              <button
+                type="button"
+                class="telegram-monitor-task-config__entry-btn is-whitelist"
+                :title="$t('ui.app.text.telegram_monitor_task_add_field_tooltip')"
+                @click="addKeywordField('whitelist')"
+              >
+                {{ $t('ui.app.text.telegram_monitor_task_add_field_button') }}
+              </button>
+            </div>
+            <div class="telegram-monitor-task-config__entry">
+              <pre
+                ref="whitelistKeywordDraftHighlightRef"
+                class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-highlight"
+                aria-hidden="true"
+              ><span
+                v-for="(segment, segmentIndex) in buildTelegramMonitorKeywordInputSegments(whitelistKeywordDraft)"
+                :key="`telegram-monitor-task-whitelist-keyword-input-segment-${segmentIndex}`"
+                :class="[
+                  'telegram-monitor-task-config__keyword-textarea-highlight-segment',
+                  `is-${segment.type}`,
+                ]"
+              >{{ segment.text }}</span></pre>
+              <textarea
+                ref="whitelistKeywordDraftTextareaRef"
+                v-model="whitelistKeywordDraft"
+                class="telegram-monitor-task-config__input telegram-monitor-task-config__keyword-textarea telegram-monitor-task-config__keyword-textarea-input"
+                :placeholder="$t('ui.app.text.telegram_monitor_task_field_placeholder')"
+                rows="1"
+                @focus="syncKeywordTextareaHeight"
+                @click="syncKeywordTextareaHeight"
+                @input="syncKeywordTextareaHeight"
+                @scroll="syncTelegramMonitorKeywordTextareaHighlightScroll(whitelistKeywordDraftTextareaRef, whitelistKeywordDraftHighlightRef)"
+                @keydown.ctrl.enter.prevent="addKeywordField('whitelist')"
+              ></textarea>
+            </div>
           </div>
         </div>
-      </div>
+      </template>
 
       <template v-if="form.keywordEnabled">
         <div class="telegram-monitor-task-config__keyword-chip-area">
@@ -2038,14 +1914,19 @@ defineExpose({ focusTaskFromHistory })
                 </svg>
               </button>
             </div>
+            <MonitorKeywordRulePreview
+              :blacklist="[...blacklistKeywordFields, ...telegramMonitorGlobalKeywords.blacklistKeywords]"
+              :whitelist="[...whitelistKeywordFields, ...telegramMonitorGlobalKeywords.whitelistKeywords]"
+            />
           </div>
         </div>
       </template>
       </div>
     </div>
 
-    <Teleport :to="groupsTeleportTarget || 'body'" :disabled="!groupsTeleportTarget">
+    <Teleport defer :to="groupsTeleportTarget || 'body'" :disabled="!groupsTeleportTarget">
       <section
+        v-order-entry-title
         class="telegram-monitor-task-config telegram-monitor-task-config--detached-groups"
         @pointerover="showTaskConfigTooltip"
         @pointermove="moveTaskConfigTooltip"
@@ -2100,8 +1981,8 @@ defineExpose({ focusTaskFromHistory })
                 <button
                   type="button"
                   class="telegram-monitor-task-config__group-leading-btn telegram-monitor-task-config__fold"
-                  :class="{ collapsed: group.collapsed }"
-                  :data-position-stats-tooltip="$t(group.collapsed ? 'ui.app.text.telegram_monitor_task_group_expand_tooltip' : 'ui.app.text.telegram_monitor_task_group_collapse_tooltip')"
+                  :class="{ collapsed: isGroupCollapsed(group) }"
+                  :data-position-stats-tooltip="$t(isGroupCollapsed(group) ? 'ui.app.text.telegram_monitor_task_group_expand_tooltip' : 'ui.app.text.telegram_monitor_task_group_collapse_tooltip')"
                   @click="toggleGroup(group)"
                 >
                   <svg viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5"></path></svg>
@@ -2160,7 +2041,7 @@ defineExpose({ focusTaskFromHistory })
               </button>
             </header>
             <div
-              v-if="!group.collapsed && (group.tasks.length || draggingTaskId)"
+              v-if="!isGroupCollapsed(group) && (group.tasks.length || draggingTaskId)"
               class="telegram-monitor-task-config__task-list"
               data-telegram-monitor-task-list="true"
               :data-telegram-monitor-task-group-id="group.id"
@@ -2187,7 +2068,7 @@ defineExpose({ focusTaskFromHistory })
                 :global-keywords="telegramMonitorGlobalKeywords"
                 :dragging="draggingTaskId === task.telegram_monitor_task_id"
                 :drop-placement="taskDropTargetId === task.telegram_monitor_task_id ? taskDropPlacement : ''"
-                :jump-highlighted="taskJumpHighlightId === task.telegram_monitor_task_id"
+                :jump-highlighted="highlightedTaskId === task.telegram_monitor_task_id"
                 @toggle-enabled="toggleTaskEnabled"
                 @delete-task="removeTask"
                 @save-alias="saveTaskAlias"
@@ -2206,6 +2087,7 @@ defineExpose({ focusTaskFromHistory })
       v-if="showGlobalKeywordModal"
       :title="$t('ui.app.text.telegram_monitor_global_keyword_title')"
       title-icon="global-keyword"
+      :save-disabled="globalKeywordSaving || !keywordTextIsValid(globalKeywordDraft.blacklistText, globalKeywordDraft.whitelistText)"
       @close="closeGlobalKeywordModal"
       @save="saveGlobalKeywordSettings"
     >
@@ -2269,6 +2151,11 @@ defineExpose({ focusTaskFromHistory })
           </div>
         </div>
       </div>
+      <MonitorKeywordRulePreview
+        compact-title
+        :blacklist-text="globalKeywordDraft.blacklistText"
+        :whitelist-text="globalKeywordDraft.whitelistText"
+      />
     </TelegramMonitorTaskSettingsModal>
     <Teleport to="body">
       <div
@@ -2311,7 +2198,7 @@ defineExpose({ focusTaskFromHistory })
 .telegram-monitor-task-config__form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 11px 14px;
+  gap: var(--order-entry-row-gap) var(--order-entry-column-gap);
   padding: 0;
 }
 
@@ -2321,7 +2208,8 @@ defineExpose({ focusTaskFromHistory })
 
 .telegram-monitor-task-config__label {
   display: block;
-  margin-bottom: 5px;
+  margin-bottom: var(--order-entry-label-gap, 4px);
+  line-height: var(--order-entry-label-height, 18px);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 400;
@@ -2332,10 +2220,6 @@ defineExpose({ focusTaskFromHistory })
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-}
-
-.telegram-monitor-task-config__label-row .telegram-monitor-task-config__label {
-  margin-bottom: 5px;
 }
 
 .telegram-monitor-task-config__label--right {
@@ -2448,12 +2332,9 @@ defineExpose({ focusTaskFromHistory })
 }
 
 .telegram-monitor-task-config__inline--with-action {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: var(--alert-notification-track) minmax(0, 1fr) auto;
+  gap: var(--alert-notification-gap);
   align-items: end;
-}
-
-.telegram-monitor-task-config__inline--actions-row {
-  height: 100%;
 }
 
 .telegram-monitor-task-config__field {
@@ -2462,8 +2343,9 @@ defineExpose({ focusTaskFromHistory })
 
 .telegram-monitor-task-config__keyword-entry-grid {
   display: grid;
+  grid-column: 1 / -1;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--order-entry-column-gap);
 }
 
 .telegram-monitor-task-config__keyword-entry-field {
@@ -2471,12 +2353,19 @@ defineExpose({ focusTaskFromHistory })
 }
 
 .telegram-monitor-task-config__keyword-entry-field .telegram-monitor-task-config__label-row {
-  align-items: center;
-  margin-bottom: 5px;
+  align-items: baseline;
+  min-height: var(--order-entry-label-height, 18px);
+  margin-bottom: var(--order-entry-label-gap, 4px);
 }
 
 .telegram-monitor-task-config__keyword-entry-field .telegram-monitor-task-config__label {
   margin-bottom: 0;
+}
+
+.telegram-monitor-task-config__keyword-entry-field .telegram-monitor-task-config__entry-btn {
+  min-height: var(--order-entry-label-height, 18px);
+  line-height: var(--order-entry-label-height, 18px);
+  margin: 0;
 }
 
 .telegram-monitor-task-config__field--action {
@@ -3389,7 +3278,7 @@ defineExpose({ focusTaskFromHistory })
 .telegram-monitor-task-config__task-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 12px;
   padding: 10px 0 0;
 }
 
@@ -3418,11 +3307,14 @@ defineExpose({ focusTaskFromHistory })
   }
 
   .telegram-monitor-task-config__inline--with-action {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: var(--alert-notification-track) repeat(2, minmax(0, 1fr));
   }
 
   .telegram-monitor-task-config__create-task-btn {
     width: 100%;
+    min-width: 0;
+    padding-inline: 3px;
+    white-space: normal;
   }
 
   .telegram-monitor-task-config__groups-toolbar {

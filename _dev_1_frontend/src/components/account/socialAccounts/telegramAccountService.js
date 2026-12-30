@@ -34,8 +34,8 @@ export const normalizeTelegramAccountResponse = (account) => {
   }
 }
 
-export const fetchTelegramAccounts = async () => {
-  const { data } = await api.get('/telegram-monitor/accounts')
+export const fetchTelegramAccounts = async (signal) => {
+  const { data } = await api.get('/telegram-monitor/accounts', { signal })
   return {
     accounts: (Array.isArray(data?.accounts) ? data.accounts : []).map(normalizeTelegramAccountResponse),
     rows: normalizeLayoutRows(data?.layout_rows),

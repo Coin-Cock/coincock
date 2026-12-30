@@ -246,7 +246,10 @@ async def get_discord_monitor_global_keywords_api() -> Any:
 
 @router.put("/discord-monitor/global-keywords")
 async def update_discord_monitor_global_keywords_api(payload: DiscordMonitorGlobalKeywordsRequest) -> Any:
-    return get_discord_monitor_service().update_discord_monitor_global_keywords(payload)
+    try:
+        return get_discord_monitor_service().update_discord_monitor_global_keywords(payload)
+    except ValueError as exc:
+        _raise_service_error(exc)
 
 
 @router.get("/discord-monitor/tasks")
@@ -310,9 +313,10 @@ async def save_discord_monitor_task_group_layout_api(payload: DiscordMonitorTask
 @router.get("/discord-monitor/chat-records")
 def list_discord_monitor_chat_records_api(
     discordAccountId: str = Query(default=""),
-    limit: int = Query(default=500),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=0, le=100000),
 ) -> Any:
-    return get_discord_monitor_service().list_discord_monitor_chat_records(discordAccountId, limit)
+    return get_discord_monitor_service().list_discord_monitor_chat_records(discordAccountId, page, page_size)
 
 
 @router.get("/discord-monitor/chat-record-settings")

@@ -1,4 +1,4 @@
-"""持久化发送给已授权设备的 Alert 网页推送。"""
+"""存储任务触发事件，唤醒已授权客户端并安排 Apple 网页推送。"""
 
 import asyncio
 import base64
@@ -22,6 +22,8 @@ from main_app.two_step_secret_storage import load_key
 
 
 _TTL = 300
+_EVENT_TTL = 7 * 24 * 60 * 60
+_MAX_EVENTS = 32768
 _MAX_SUBSCRIPTIONS = 128
 _MAX_PENDING = 4096
 _BATCH_SIZE = 8
@@ -31,7 +33,7 @@ _WRAPPING_KEY = Path(__file__).resolve().parents[2] / "data" / "security" / "ale
 _KEY_CONTEXT = b"coincock:alert-web-push:vapid:v1"
 _NONCE_LENGTH = 12
 _initialized_db = None
-_mobile_events_changed = asyncio.Event()
+_events_changed = asyncio.Event()
 _push_queue_changed = asyncio.Event()
 _last_storage_errors = {}
 
@@ -68,12 +70,6 @@ def database():
                 body TEXT NOT NULL,
                 UNIQUE (grant_id, client_id)
             );
-            CREATE TABLE IF NOT EXISTS alert_web_push_task_prefs (
-                device_id INTEGER NOT NULL REFERENCES alert_web_push_devices(id) ON DELETE CASCADE,
-                task_id TEXT NOT NULL,
-                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-                PRIMARY KEY (device_id, task_id)
-            ) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS alert_web_push_outbox (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 device_id INTEGER NOT NULL REFERENCES alert_web_push_devices(id) ON DELETE CASCADE,
@@ -82,13 +78,19 @@ def database():
                 expires_at INTEGER NOT NULL,
                 UNIQUE (device_id, event)
             );
-            CREATE TABLE IF NOT EXISTS alert_mobile_events (
+            CREATE TABLE IF NOT EXISTS alert_trigger_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 event TEXT NOT NULL UNIQUE,
+                platform TEXT NOT NULL,
                 task_id TEXT NOT NULL,
-                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+                notify INTEGER NOT NULL,
+                audio_file TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                trigger_count INTEGER,
                 created_at INTEGER NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS alert_trigger_events_created ON alert_trigger_events(created_at);
         """)
         _initialized_db = db
     return db
@@ -137,7 +139,7 @@ def subscription_fingerprint(endpoint, public_key, auth_secret):
     return hashlib.sha256(payload).hexdigest()
 
 
-def register_device(grant_id, client_id, endpoint, public_key, auth_secret, title, body, task_prefs, *, expected=None):
+def register_device(grant_id, client_id, endpoint, public_key, auth_secret, title, body, *, expected=None):
     db = database()
     store = get_authorization_store()
     with store.transaction():
@@ -159,90 +161,72 @@ def register_device(grant_id, client_id, endpoint, public_key, auth_secret, titl
         )
         if not known and db.execute("SELECT COUNT(*) FROM alert_web_push_devices").fetchone()[0] >= _MAX_SUBSCRIPTIONS:
             return False
-        device_id = db.execute("""
+        db.execute("""
             INSERT INTO alert_web_push_devices (grant_id, client_id, endpoint, public_key, auth_secret, title, body)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (grant_id, client_id) DO UPDATE SET endpoint=excluded.endpoint,
                 public_key=excluded.public_key, auth_secret=excluded.auth_secret, title=excluded.title, body=excluded.body
-            RETURNING id
-        """, (grant_id, client_id, endpoint, public_key, auth_secret, title, body)).fetchone()[0]
-        if expected is not None:
-            return True
-        db.execute("DELETE FROM alert_web_push_task_prefs WHERE device_id=?", (device_id,))
-        db.executemany(
-            "INSERT INTO alert_web_push_task_prefs VALUES (?, ?, ?)",
-            ((device_id, task, enabled) for task, enabled in task_prefs.items()),
-        )
+        """, (grant_id, client_id, endpoint, public_key, auth_secret, title, body))
         return True
 
 
-def update_task_preference(grant_id, client_id, task_id, enabled):
-    db = database()
-    with get_authorization_store().transaction():
-        device = db.execute(
-            "SELECT id FROM alert_web_push_devices WHERE grant_id=? AND client_id=?", (grant_id, client_id),
-        ).fetchone()
-        if not device:
-            return False
-        device_id = device[0]
-        db.execute("""
-            INSERT INTO alert_web_push_task_prefs VALUES (?, ?, ?)
-            ON CONFLICT (device_id, task_id) DO UPDATE SET enabled=excluded.enabled
-        """, (device_id, task_id, enabled))
-        if not enabled:
-            prefix = f"{task_id}:"
-            db.execute(
-                "DELETE FROM alert_web_push_outbox WHERE device_id=? AND substr(event, 1, ?)=?",
-                (device_id, len(prefix), prefix),
-            )
-        return True
+def record_alert_notification_event(task_id, task, count):
+    _record_trigger("alert", task_id, f"{task_id}:{count}", task["params"],
+                    count=count, detail=task.get("error") or "")
 
 
-def record_alert_notification_event(task_id, enabled, count):
-    global _mobile_events_changed
+def record_social_monitor_notification(platform, task_id, event_id, settings):
+    _record_trigger(platform, task_id, f"social-{platform}-{event_id}", settings)
+
+
+def _record_trigger(platform, task_id, event, settings, *, count=None, detail=""):
+    global _events_changed
     try:
         db = database()
         now = int(time.time())
-        event = f"{task_id}:{count}"
-        mobile_event = db.execute(
-            "INSERT OR IGNORE INTO alert_mobile_events (event, task_id, enabled, created_at) VALUES (?, ?, ?, ?)",
-            (event, task_id, enabled is True, now),
-        )
-        if mobile_event.rowcount:
+        notify = settings.get("enableNotify") is True
+        audio = settings.get("audioFile") or "tv_alert_single_tone.mp3"
+        with get_authorization_store().transaction():
+            inserted = db.execute("""
+                INSERT OR IGNORE INTO alert_trigger_events
+                    (event, platform, task_id, notify, audio_file, symbol, detail, trigger_count, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (event, platform, task_id, notify, audio if settings.get("enableAudio") is True else "",
+                  settings.get("symbol") or "", detail, count, now))
+            if not inserted.rowcount:
+                return
             db.execute(
-                "DELETE FROM alert_mobile_events WHERE id<=? OR created_at<=?",
-                (mobile_event.lastrowid - 4096, now - _TTL),
+                "DELETE FROM alert_trigger_events WHERE id<=? OR created_at<=?",
+                (inserted.lastrowid - _MAX_EVENTS, now - _EVENT_TTL),
             )
-            _mobile_events_changed.set()
-            _mobile_events_changed = asyncio.Event()
-        queued = db.execute("""
-            INSERT OR IGNORE INTO alert_web_push_outbox (device_id, event, next_at, expires_at)
-            SELECT device.id, ?, ?, ? FROM alert_web_push_devices AS device
-            LEFT JOIN alert_web_push_task_prefs AS prefs ON prefs.device_id=device.id AND prefs.task_id=?
-            WHERE COALESCE(prefs.enabled, ?)=1
-            ORDER BY device.id LIMIT MAX(0, ? - (SELECT COUNT(*) FROM alert_web_push_outbox))
-        """, (event, now, now + _TTL, task_id, enabled is True, _MAX_PENDING))
-        if queued.rowcount:
+            if notify:
+                db.execute("""
+                    INSERT OR IGNORE INTO alert_web_push_outbox (device_id, event, next_at, expires_at)
+                    SELECT id, ?, ?, ? FROM alert_web_push_devices
+                    ORDER BY id LIMIT MAX(0, ? - (SELECT COUNT(*) FROM alert_web_push_outbox))
+                """, (event, now, now + _TTL, _MAX_PENDING))
+        _events_changed.set()
+        _events_changed = asyncio.Event()
+        if notify:
             _push_queue_changed.set()
+        _last_storage_errors.pop("alert_web_push.record_failed", None)
     except sqlite3.Error as exc:
         _log_storage_failure("alert_web_push.record_failed", exc)
-    else:
-        _last_storage_errors.pop("alert_web_push.record_failed", None)
 
 
-async def read_mobile_events(after):
+async def read_trigger_events(after):
     db = database()
     if after is None:
-        cursor = db.execute("SELECT COALESCE(MAX(id), 0) FROM alert_mobile_events").fetchone()[0]
+        cursor = db.execute("SELECT COALESCE(MAX(id), 0) FROM alert_trigger_events").fetchone()[0]
         return {"cursor": cursor, "events": []}
 
     def collect():
         return db.execute("""
-            SELECT id, task_id, enabled FROM alert_mobile_events
+            SELECT * FROM alert_trigger_events
             WHERE id>? AND created_at>? ORDER BY id LIMIT 100
-        """, (after, int(time.time()) - _TTL)).fetchall()
+        """, (after, int(time.time()) - _EVENT_TTL)).fetchall()
 
-    change = _mobile_events_changed
+    change = _events_changed
     events = collect()
     if not events:
         try:
@@ -271,7 +255,8 @@ def _send(row, pem):
         with _PushSession() as session:
             response = webpush(
                 {"endpoint": row["endpoint"], "keys": {"p256dh": row["public_key"], "auth": row["auth_secret"]}},
-                data=json.dumps({"event": row["event"], "title": row["title"], "body": row["body"]}),
+                data=json.dumps({"event": row["event"], "title": row["title"], "body": row["body"],
+                                 "sound": bool(row["audio_file"])}),
                 vapid_private_key=Vapid.from_pem(pem),
                 vapid_claims={"sub": "https://coincock.app"},
                 ttl=max(0, row["expires_at"] - int(time.time())), timeout=8, requests_session=session,
@@ -303,9 +288,10 @@ async def alert_web_push_loop():
                 key = None
             if key is not None:
                 rows = db.execute("""
-                    SELECT outbox.*, device.endpoint, device.public_key, device.auth_secret, device.title, device.body
+                    SELECT outbox.*, trigger.audio_file, device.endpoint, device.public_key, device.auth_secret, device.title, device.body
                     FROM alert_web_push_outbox AS outbox
                     JOIN alert_web_push_devices AS device ON device.id=outbox.device_id
+                    LEFT JOIN alert_trigger_events AS trigger ON trigger.event=outbox.event
                     WHERE outbox.next_at<=? ORDER BY outbox.id LIMIT ?
                 """, (now, _BATCH_SIZE)).fetchall()
                 pem = _unwrap_vapid_key(key[0])

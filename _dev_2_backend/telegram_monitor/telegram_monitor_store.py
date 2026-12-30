@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 from main_modules.monitor_task_group_titles import next_task_group_title, task_group_title_identity
+from main_modules.social_monitor_keyword_rules import validate_keyword_fields
 from main_app.atomic_json import write_json_atomically
 from main_app.frontend_i18n import frontend_i18n as fi18n
 from main_app.monitor_credentials import MonitorCredentialError
+from strategies.alert_modules.social_monitor_notifications import SocialMonitorNotification
 
 
 from copy import deepcopy
@@ -130,45 +132,10 @@ def _telegram_monitor_mask_secret(secret_value: str) -> str:
     return f"{text[:4]}***{text[-4:]}"
 
 
-def _telegram_monitor_keyword_expression_terms(raw_value: Any) -> List[str]:
-    text = str(raw_value or "").strip()
-    terms: List[str] = []
-    current = ""
-    index = 0
-    while index < len(text):
-        char = text[index]
-        next_char = text[index + 1] if index + 1 < len(text) else ""
-        if char == "\\" and next_char == "+":
-            current += "+"
-            index += 2
-            continue
-        if char == "+":
-            term = current.strip()
-            if term:
-                terms.append(term)
-            current = ""
-            index += 1
-            continue
-        current += char
-        index += 1
-    tail = current.strip()
-    if tail:
-        terms.append(tail)
-    return terms
-
-
-def _telegram_monitor_normalize_keyword_expression(raw_value: Any) -> str:
-    return "+".join(term.replace("+", "\\+") for term in _telegram_monitor_keyword_expression_terms(raw_value))
-
-
 def _telegram_monitor_clean_text_list(raw_values: Any) -> List[str]:
     if not isinstance(raw_values, list):
         return []
-    return [
-        normalized
-        for item in raw_values
-        if (normalized := _telegram_monitor_normalize_keyword_expression(item))
-    ]
+    return [text for item in raw_values if (text := str(item or "").strip())]
 
 
 def _telegram_monitor_clean_keyword_text(raw_value: Any) -> str:
@@ -762,6 +729,7 @@ class TelegramMonitorStore:
                 payload,
                 updated_at=telegram_monitor_utc_now_iso(),
             )
+            validate_keyword_fields(global_keywords["blacklist_keywords"], global_keywords["whitelist_keywords"])
             self.telegram_payload["telegram_monitor_global_keywords"] = global_keywords
             self._write_telegram_payload_locked()
             return deepcopy(global_keywords)
@@ -815,6 +783,8 @@ class TelegramMonitorStore:
             if not isinstance(telegram_task, dict):
                 raise KeyError("telegram_monitor_task_not_found")
             update_payload = {key: value for key, value in payload.items() if value is not None}
+            if "notification" in update_payload:
+                update_payload["notification"] = {**telegram_task["notification"], **update_payload["notification"]}
             normalized_update = self._normalize_telegram_monitor_task_payload({**telegram_task, **update_payload})
             normalized_group_id = self._append_telegram_task_to_group_locked(
                 normalized_id,
@@ -884,6 +854,8 @@ class TelegramMonitorStore:
         telegram_keyword_mode = _telegram_monitor_keyword_mode(payload)
         telegram_keywords = _telegram_monitor_clean_text_list(payload.get("telegram_keywords"))
         telegram_negative_keywords = _telegram_monitor_clean_text_list(payload.get("telegram_negative_keywords"))
+        if telegram_keyword_mode == "on":
+            validate_keyword_fields(telegram_negative_keywords, telegram_keywords)
         telegram_keyword_blacklist_text = _telegram_monitor_clean_keyword_text(
             payload.get("telegram_keyword_blacklist_text")
         )
@@ -899,10 +871,6 @@ class TelegramMonitorStore:
             telegram_topic_ids = []
             telegram_topic_match_mode = "all"
 
-        telegram_enable_message_record = bool(payload.get("telegram_enable_message_record"))
-        telegram_message_record_ever_enabled = bool(
-            payload.get("telegram_message_record_ever_enabled") or telegram_enable_message_record
-        )
         return {
             "description": str(payload.get("description") or "").strip(),
             "enabled": bool(payload.get("enabled", True)),
@@ -923,8 +891,8 @@ class TelegramMonitorStore:
             "telegram_topic_ids": telegram_topic_ids,
             "telegram_is_anonymous": telegram_sender_match_mode in {"anonymous", "channel_broadcast"},
             "telegram_enable_media": bool(payload.get("telegram_enable_media", True)),
-            "telegram_enable_message_record": telegram_enable_message_record,
-            "telegram_message_record_ever_enabled": telegram_message_record_ever_enabled,
+            "notification": SocialMonitorNotification.model_validate(payload.get("notification", {})).model_dump(),
+            "telegram_enable_message_record": True,
             "telegram_keyword_mode": telegram_keyword_mode,
             "telegram_enable_keyword": telegram_enable_keyword,
             "telegram_keyword_text": telegram_keyword_text,
